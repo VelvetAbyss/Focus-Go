@@ -34,25 +34,18 @@ export const taskNoteLinksRepo = {
         links = await db.taskNoteLinks.where('taskId').equals(taskId).toArray()
       }
     }
-    const notes = await db.notes.toArray()
-    const noteMap = new Map(notes.map((note) => [note.id, note] as const))
+    if (!links.length) return []
+    const ordered = sortByOrder(links)
+    const notes = await db.notes.bulkGet(ordered.map(link => link.noteId))
     const items: Array<{ link: TaskNoteLink; note: NoteItem }> = []
     const orphanLinkIds: string[] = []
-    for (const link of links) {
-      const note = noteMap.get(link.noteId)
-      if (!note || note.deletedAt) {
-        if (!note) orphanLinkIds.push(link.id)
-        continue
-      }
-      items.push({ link, note })
-    }
-    if (orphanLinkIds.length) {
-      await db.taskNoteLinks.bulkDelete(orphanLinkIds)
-    }
-    return sortByOrder(items.map((item) => item.link)).map((link) => {
-      const note = noteMap.get(link.noteId)!
-      return { link, note }
+    ordered.forEach((link, index) => {
+      const note = notes[index]
+      if (!note) orphanLinkIds.push(link.id)
+      else if (!note.deletedAt) items.push({ link, note })
     })
+    if (orphanLinkIds.length) await db.taskNoteLinks.bulkDelete(orphanLinkIds)
+    return items
   },
 
   async listLinksByNote(noteId: string): Promise<TaskNoteLink[]> {

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { IDatabaseService } from '@focus-go/core'
 import { createDexieDatabaseService } from './DexieDatabaseService'
 import { db } from '../db'
+import { focusRepo } from '../repositories/focusRepo'
+import { createDefaultNoiseSettings } from '../../features/focus/noise'
 import { publishDomainEvent } from '../events/publisher'
 
 describe('DexieDatabaseService', () => {
@@ -29,6 +31,35 @@ describe('DexieDatabaseService', () => {
     expect(typeof service.lifePodcasts.list).toBe('function')
     expect(typeof service.lifePeople.list).toBe('function')
     expect(typeof service.habits.listHabits).toBe('function')
+  })
+
+  it('merges simultaneous timer and noise updates without stale settings overwriting either', async () => {
+    const timer = { status: 'paused' as const, durationMinutes: 25, remainingSeconds: 111, activeSessionId: null }
+    const noise = { ...createDefaultNoiseSettings(), masterVolume: 0.31 }
+    await Promise.all([focusRepo.updateTimer(timer), focusRepo.updateNoise(noise)])
+    expect(await focusRepo.get()).toMatchObject({ timer, noise })
+  })
+
+  it('preserves both an autosave and a simultaneous pin of the same note', async () => {
+    const { notes } = createDexieDatabaseService()
+    const note = await notes.create({ contentMd: 'before', crdtState: 'old-state' })
+    await Promise.all([notes.update(note.id, { contentMd: 'after' }), notes.update(note.id, { pinned: true })])
+    const stored = await db.notes.get(note.id)
+    expect(stored).toMatchObject({ contentMd: 'after', pinned: true, contentJson: null })
+    expect(stored?.crdtState).toBeUndefined()
+  })
+
+  it('invalidates obsolete rich text only when a Markdown edit replaces the body', async () => {
+    const { notes } = createDexieDatabaseService()
+    const contentJson = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'old' }] }] }
+    const note = await notes.create({ contentMd: 'old', contentJson, crdtState: 'old-state' })
+    expect(await notes.update(note.id, { title: 'Renamed', contentMd: 'old' })).toMatchObject({ contentJson, crdtState: 'old-state' })
+    await notes.update(note.id, { contentMd: 'new from task' })
+    const stored = await db.notes.get(note.id)
+    expect(stored).toMatchObject({ contentMd: 'new from task', contentJson: null })
+    expect(stored?.crdtState).toBeUndefined()
+    expect(await notes.update(note.id, { contentMd: 'old', contentJson, crdtState: 'new-state' }))
+      .toMatchObject({ contentJson, crdtState: 'new-state' })
   })
 
   it('persists life dashboard layout independently from main dashboard', async () => {

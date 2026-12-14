@@ -410,7 +410,11 @@ export function FocusTimer({
   // Keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (showBreathing || showDuration || showShortcuts) return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable ||
+        e.target.closest('input, textarea, select, [role="dialog"], [role="textbox"]') ||
+        (e.code === "Space" && e.target.closest('button, a, [role="button"], [role="switch"], [role="slider"]')))) return;
       if (e.code === "Space") {
         e.preventDefault();
         if (status === "idle" || status === "completed") void handleStart();
@@ -427,7 +431,7 @@ export function FocusTimer({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, duration]);
+  }, [status, duration, showBreathing, showDuration, showShortcuts, requireAuth]);
 
   useVisibleInterval(() => {
     setQuoteIndex((prev) => (prev + 1) % quotes.length);

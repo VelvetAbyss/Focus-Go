@@ -38,6 +38,7 @@ export const SharedNoiseProvider = ({ children }: { children: ReactNode }) => {
   const [noise, setNoise] = useState<NoiseSettings>(createDefaultNoiseSettings())
   const [ready, setReady] = useState(false)
   const readyRef = useRef(false)
+  const persistedNoiseRef = useRef<NoiseSettings | null>(null)
 
   useEffect(() => {
     readyRef.current = ready
@@ -61,6 +62,7 @@ export const SharedNoiseProvider = ({ children }: { children: ReactNode }) => {
         tracks: { ...preset.tracks, ...storedNoise.tracks },
       }
 
+      persistedNoiseRef.current = mergedNoise
       setNoise(mergedNoise)
 
       const needsNoisePreset = !settings?.noisePreset
@@ -72,8 +74,6 @@ export const SharedNoiseProvider = ({ children }: { children: ReactNode }) => {
           longBreakMinutes: settings?.longBreakMinutes ?? 15,
           noise: mergedNoise,
           noisePreset: settings?.noisePreset ?? DEFAULT_NOISE_PRESET,
-          volume: settings?.volume,
-          timer: settings?.timer,
         })
       }
 
@@ -86,7 +86,8 @@ export const SharedNoiseProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   useEffect(() => {
-    if (!ready) return
+    if (!ready || noise === persistedNoiseRef.current) return
+    persistedNoiseRef.current = noise
     void focusRepo.updateNoise(noise)
   }, [noise, ready])
 

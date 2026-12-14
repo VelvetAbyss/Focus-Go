@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import type { DiaryEntry } from '../../../data/models/types'
@@ -51,9 +51,10 @@ vi.mock('../../weather/weatherRuntime', () => ({
 
 // Stub TipTap editor
 vi.mock('../components/DiaryEditor', () => ({
-  default: ({ onChange }: { onChange: (v: { contentMd: string; contentJson: null }) => void }) => (
+  default: ({ value, onChange }: { value: { contentMd: string }; onChange: (v: { contentMd: string; contentJson: null }) => void }) => (
     <textarea
       data-testid="diary-editor"
+      value={value.contentMd}
       onChange={(e) => onChange({ contentMd: e.target.value, contentJson: null })}
     />
   ),
@@ -76,6 +77,48 @@ describe('DiaryPage', () => {
 
   afterEach(() => {
     cleanup()
+  })
+
+  it('keeps the recovery copy on failure and refreshes the timeline after a successful retry', async () => {
+    const entry = await diaryRepoMock.add({
+      dateKey: todayKey, entryAt: now, contentMd: 'Previous version', contentJson: null, tags: [],
+      deletedAt: null, expiredAt: null, weatherSnapshot: null,
+    })
+    const key = 'focusgo.diary.unsavedEdit'
+    localStorage.setItem(key, JSON.stringify({ id: entry.id, patch: { contentMd: 'Recovered entry' }, at: now + 1 }))
+    diaryRepoMock.update.mockRejectedValueOnce(new Error('write failed'))
+    const first = renderPage()
+    expect(await screen.findByText('Previous version')).toBeVisible()
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(localStorage.getItem(key)).toContain('Recovered entry')
+    fireEvent.click(screen.getByText('Previous version'))
+    expect(await screen.findByTestId('diary-editor')).toHaveValue('Recovered entry')
+    first.unmount()
+    diaryRepoMock.update.mockImplementationOnce(async (saved) => Object.assign(entry, saved))
+    renderPage()
+    expect(await screen.findByText('Recovered entry')).toBeVisible()
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
+  it('saves a visible entry even if the all-entries read fails, keeping failed writes across switches', async () => {
+    const entry = await diaryRepoMock.add({
+      dateKey: todayKey, entryAt: now, contentMd: 'Original', contentJson: null, tags: [],
+      deletedAt: null, expiredAt: null, weatherSnapshot: null,
+    })
+    diaryRepoMock.listActive.mockRejectedValueOnce(new Error('read failed'))
+    diaryRepoMock.listByRange.mockResolvedValueOnce([entry, { ...entry, id: 'second', contentMd: 'Second' }])
+    diaryRepoMock.update.mockRejectedValueOnce(new Error('write failed'))
+    renderPage()
+    fireEvent.click(await screen.findByText('Original'))
+    fireEvent.change(await screen.findByTestId('diary-editor'), { target: { value: 'Still here' } })
+    await waitFor(() => expect(localStorage.getItem('focusgo.diary.unsavedEdit')).toContain('Still here'))
+    fireEvent.click(screen.getByText('Second'))
+    await waitFor(() => expect(screen.getByTestId('diary-editor')).toHaveValue('Second'))
+    fireEvent.click(screen.getByText('Original'))
+    await waitFor(() => expect(screen.getByTestId('diary-editor')).toHaveValue('Still here'))
+    fireEvent.change(screen.getByTestId('diary-editor'), { target: { value: 'Saved now' } })
+    await waitFor(() => expect(localStorage.getItem('focusgo.diary.unsavedEdit')).toBeNull())
+    expect(diaryRepoMock.update).toHaveBeenCalledTimes(2)
   })
 
   it('renders the stats panel', async () => {
