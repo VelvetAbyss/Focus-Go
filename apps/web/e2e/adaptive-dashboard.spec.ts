@@ -153,6 +153,8 @@ test('default desktop task cards and mobile summaries retain the working data', 
   await page.setViewportSize({width:390,height:844})
   await expect(page.locator('[data-widget="tasks"]')).toHaveAttribute('data-mode','summary')
   await expect(page.locator('[data-widget="tasks"] .widget-glance__value')).toHaveText('3')
+  await expect(page.locator('[data-widget="tasks"] .widget-glance__list > span')).toHaveCount(3)
+  await expect(page.locator('[data-widget="tasks"] .widget-glance__detail')).toHaveText('未完成')
   await page.screenshot({path:resolve(artifacts,'phone-focus.png')})
   await page.getByRole('tab',{name:'生活',exact:true}).click()
   await expect(page.locator('[data-widget="library"] .widget-glance__value')).toHaveText('1')

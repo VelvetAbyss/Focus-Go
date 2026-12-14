@@ -57,6 +57,12 @@ describe('sidebar tools', () => {
     expect(screen.getByRole('button', { name: 'focus.playNoise' })).toBeVisible()
   })
 
+  it.each(['running', 'paused'])('locks the mode when %s', (status) => {
+    mocks.timer = { ...mocks.timer, running: status === 'running', status }
+    render(<SidebarFocusTimer collapsed={false} />)
+    expect(screen.getByRole('combobox', { name: 'focus.modes' })).toBeDisabled()
+  })
+
   it('retains duration selection and start/pause/resume behavior in the new layout', () => {
     const view = render(<SidebarFocusTimer collapsed={false} />)
     fireEvent.change(screen.getByRole('combobox', { name: 'focus.modes' }), { target: { value: 'deep-work' } })

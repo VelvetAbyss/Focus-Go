@@ -1,10 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   canAccessFeature,
-  ensureLabsSeed,
-  getFeatureCatalog,
-  getSubscription,
+  loadLabsSnapshot,
   installFeature,
   removeFeature,
   restoreFeature,
@@ -39,24 +37,31 @@ export const LabsProvider = ({ children }: { children: React.ReactNode }) => {
   const [subscription, setSubscription] = useState<UserSubscriptionRecord | null>(null)
   const [catalog, setCatalog] = useState<FeatureCatalogItem[]>([])
 
+  const generation = useRef(0)
   const refresh = useCallback(async () => {
-    await ensureLabsSeed()
-    const [nextSubscription, nextCatalog] = await Promise.all([getSubscription(), getFeatureCatalog()])
-    setSubscription(nextSubscription)
-    setCatalog(nextCatalog)
+    const request = ++generation.current
+    try {
+      const next = await loadLabsSnapshot()
+      if (request !== generation.current) return
+      setSubscription(next.subscription)
+      setCatalog(next.catalog)
+    } finally {
+      if (request === generation.current) setReady(true)
+    }
   }, [])
-
-  useEffect(() => {
-    void refresh().finally(() => setReady(true))
-  }, [refresh])
 
   useEffect(() => subscribeAuth(() => void refresh()), [refresh])
 
   useEffect(() => {
-    const subscription = liveQuery(() => db.featureInstallations.toArray()).subscribe({
+    // liveQuery emits once on subscribe as well as on installation changes.
+    const changes = liveQuery(() => db.featureInstallations.toArray()).subscribe({
       next: () => { void refresh() },
+      error: () => { setReady(true) },
     })
-    return () => subscription.unsubscribe()
+    return () => {
+      generation.current += 1
+      changes.unsubscribe()
+    }
   }, [refresh])
 
   const habitState = (catalog.find((item) => item.featureKey === 'habit-tracker')?.state ?? defaultHabitState)

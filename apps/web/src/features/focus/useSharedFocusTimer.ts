@@ -38,6 +38,8 @@ const getOrCreateSessionId = () => {
 }
 
 // Every mounted timer (sidebar + focus page) notices the end of the same session.
+const completingSessions = new Set<string>()
+let startingSession = false
 let lastAnnouncedEndsAt: number | null = null
 
 /** Chime and, when the window isn't in front, a system notification — once per session. */
@@ -126,7 +128,7 @@ const normalizeSnapshot = (
   if (base.status === 'paused' || base.status === 'completed' || base.status === 'idle') {
     return {
       ...base,
-      remainingSeconds: clampRemaining(base.remainingSeconds || durationMinutes * 60),
+      remainingSeconds: clampRemaining(base.remainingSeconds ?? durationMinutes * 60),
       activeSessionId: base.activeSessionId ?? null,
     }
   }
@@ -150,7 +152,7 @@ type UseSharedFocusTimerOptions = {
 export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTimerOptions) => {
   const pageActivity = usePageActivity()
   const sessionIdRef = useRef<string | null>(null)
-  const completingRef = useRef(false)
+  const revisionRef = useRef(0)
   const [snapshot, setSnapshot] = useState<FocusTimerSnapshot>(() => ({
     status: 'idle',
     durationMinutes: clampDuration(defaultDurationMinutes),
@@ -163,36 +165,38 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
     snapshotRef.current = snapshot
   }, [snapshot])
 
-  const emitTimerUpdate = useCallback(() => {
-    window.dispatchEvent(new CustomEvent(FOCUS_TIMER_EVENT))
+  const applySnapshot = useCallback((next: FocusTimerSnapshot) => {
+    revisionRef.current += 1
+    snapshotRef.current = next
+    setSnapshot(next)
+    showInTray(next)
   }, [])
 
   const persistSnapshot = useCallback(async (next: FocusTimerSnapshot) => {
-    showInTray(next)
     await focusRepo.updateTimer(next)
+    // Share the durable snapshot directly, without N more reads from mounted timers.
+    window.dispatchEvent(new CustomEvent(FOCUS_TIMER_EVENT, { detail: next }))
   }, [])
 
   const loadFromStorage = useCallback(async () => {
+    const revision = ++revisionRef.current
     const sessionId = sessionIdRef.current ?? getOrCreateSessionId()
     sessionIdRef.current = sessionId
     const settings = await focusRepo.get()
-    const next = normalizeSnapshot(settings?.timer, settings?.focusMinutes ?? defaultDurationMinutes, sessionId, Date.now())
-    setSnapshot(next)
-    showInTray(next)
-    if (!settings?.timer || JSON.stringify(settings.timer) !== JSON.stringify(next)) {
-      await persistSnapshot(next)
-      emitTimerUpdate()
-    }
-  }, [defaultDurationMinutes, emitTimerUpdate, persistSnapshot])
+    if (revision !== revisionRef.current) return
+    // This tab's idle view and derived seconds must never replace another tab's timer.
+    applySnapshot(normalizeSnapshot(settings?.timer, settings?.focusMinutes ?? defaultDurationMinutes, sessionId, Date.now()))
+  }, [applySnapshot, defaultDurationMinutes])
 
   const completeIfNeeded = useCallback(async () => {
     const current = snapshotRef.current
-    if (completingRef.current) return
     if (current.status !== 'running') return
     const remaining = deriveRemainingSeconds(current, Date.now())
     if (remaining > 0) return
 
-    completingRef.current = true
+    const key = current.activeSessionId ?? String(current.endsAt)
+    if (completingSessions.has(key)) return
+    completingSessions.add(key)
     try {
       if (current.activeSessionId) {
         await focusRepo.completeSession(current.activeSessionId, {
@@ -211,26 +215,26 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
         lastCompletedAt: finishedAt,
         sessionId: sessionIdRef.current ?? current.sessionId,
       }
-      setSnapshot(next)
       await persistSnapshot(next)
-      emitTimerUpdate()
       announceCompletion(current.endsAt)
     } finally {
-      completingRef.current = false
+      completingSessions.delete(key)
     }
-  }, [emitTimerUpdate, persistSnapshot])
+  }, [persistSnapshot])
 
   useEffect(() => {
     void loadFromStorage()
   }, [loadFromStorage])
 
   useEffect(() => {
-    const onExternalUpdate = () => {
-      void loadFromStorage()
+    const onExternalUpdate = (event: Event) => {
+      const next = (event as CustomEvent<FocusTimerSnapshot>).detail
+      if (next?.status) applySnapshot(next)
+      else void loadFromStorage()
     }
     window.addEventListener(FOCUS_TIMER_EVENT, onExternalUpdate)
     return () => window.removeEventListener(FOCUS_TIMER_EVENT, onExternalUpdate)
-  }, [loadFromStorage])
+  }, [applySnapshot, loadFromStorage])
 
   const tick = useCallback(() => {
     const current = snapshotRef.current
@@ -260,36 +264,40 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
   }, [completeIfNeeded, pageActivity, snapshot])
 
   const start = useCallback(async (durationMinutes: number) => {
-    const sessionId = sessionIdRef.current ?? getOrCreateSessionId()
-    sessionIdRef.current = sessionId
-    const normalizedDuration = clampDuration(durationMinutes)
-    const now = Date.now()
-    const endsAt = now + normalizedDuration * 60 * 1000
-    const existingActiveSessionId = snapshotRef.current.activeSessionId ?? null
-    let activeSessionId = existingActiveSessionId
-    if (!activeSessionId) {
-      const startedSession = await focusRepo.startSession({
-        plannedMinutes: normalizedDuration,
-        taskId: readFocusTaskId(),
-      })
-      activeSessionId = startedSession.id
+    if (startingSession || snapshotRef.current.status === 'running' || snapshotRef.current.status === 'paused') return
+    startingSession = true
+    try {
+      const sessionId = sessionIdRef.current ?? getOrCreateSessionId()
+      sessionIdRef.current = sessionId
+      const normalizedDuration = clampDuration(durationMinutes)
+      const now = Date.now()
+      const endsAt = now + normalizedDuration * 60 * 1000
+      const existingActiveSessionId = snapshotRef.current.activeSessionId ?? null
+      let activeSessionId = existingActiveSessionId
+      if (!activeSessionId) {
+        const startedSession = await focusRepo.startSession({
+          plannedMinutes: normalizedDuration,
+          taskId: readFocusTaskId(),
+        })
+        activeSessionId = startedSession.id
+      }
+      const next: FocusTimerSnapshot = {
+        status: 'running',
+        durationMinutes: normalizedDuration,
+        remainingSeconds: normalizedDuration * 60,
+        startedAt: now,
+        endsAt,
+        pausedAt: undefined,
+        activeSessionId,
+        sessionId,
+        lastCompletedAt: snapshotRef.current.lastCompletedAt,
+      }
+      await persistSnapshot(next)
+      playInteractionSound('start')
+    } finally {
+      startingSession = false
     }
-    const next: FocusTimerSnapshot = {
-      status: 'running',
-      durationMinutes: normalizedDuration,
-      remainingSeconds: normalizedDuration * 60,
-      startedAt: now,
-      endsAt,
-      pausedAt: undefined,
-      activeSessionId,
-      sessionId,
-      lastCompletedAt: snapshotRef.current.lastCompletedAt,
-    }
-    setSnapshot(next)
-    await persistSnapshot(next)
-    emitTimerUpdate()
-    playInteractionSound('start')
-  }, [emitTimerUpdate, persistSnapshot])
+  }, [persistSnapshot])
 
   const pause = useCallback(async () => {
     const current = snapshotRef.current
@@ -304,11 +312,9 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
       endsAt: undefined,
       sessionId: sessionIdRef.current ?? current.sessionId,
     }
-    setSnapshot(next)
     await persistSnapshot(next)
-    emitTimerUpdate()
     playInteractionSound('pause')
-  }, [emitTimerUpdate, persistSnapshot])
+  }, [persistSnapshot])
 
   const resume = useCallback(async () => {
     const current = snapshotRef.current
@@ -336,11 +342,9 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
       activeSessionId,
       sessionId,
     }
-    setSnapshot(next)
     await persistSnapshot(next)
-    emitTimerUpdate()
     playInteractionSound(current.status === 'paused' ? 'resume' : 'start')
-  }, [defaultDurationMinutes, emitTimerUpdate, persistSnapshot])
+  }, [defaultDurationMinutes, persistSnapshot])
 
   const reset = useCallback(async () => {
     const current = snapshotRef.current
@@ -348,26 +352,23 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
     sessionIdRef.current = sessionId
     const targetDuration = clampDuration(current.durationMinutes || defaultDurationMinutes)
     const next = buildIdleSnapshot(targetDuration, sessionId)
-    setSnapshot(next)
     await persistSnapshot(next)
-    emitTimerUpdate()
     if (current.status !== 'idle') playInteractionSound('reset')
-  }, [defaultDurationMinutes, emitTimerUpdate, persistSnapshot])
+  }, [defaultDurationMinutes, persistSnapshot])
 
   const setDuration = useCallback(async (minutes: number) => {
     const current = snapshotRef.current
+    if (startingSession || current.status === 'running' || current.status === 'paused') return
     const durationMinutes = clampDuration(minutes)
     const next: FocusTimerSnapshot = {
       ...current,
       durationMinutes,
-      remainingSeconds:
-        current.status === 'running' ? current.remainingSeconds : durationMinutes * 60,
+      status: 'idle',
+      remainingSeconds: durationMinutes * 60,
       sessionId: sessionIdRef.current ?? current.sessionId,
     }
-    setSnapshot(next)
     await persistSnapshot(next)
-    emitTimerUpdate()
-  }, [emitTimerUpdate, persistSnapshot])
+  }, [persistSnapshot])
 
   const state = useMemo<SharedFocusTimerState>(() => ({
     status: snapshot.status,

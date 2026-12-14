@@ -472,7 +472,7 @@ describe('TasksBoard sync', () => {
     listMock.mockResolvedValue([makeTask('task-1', 'Unassigned task')])
     render(<TasksBoard />)
     expect(await screen.findByText('Unassigned task')).toBeInTheDocument()
-    expect(window.localStorage.getItem('tasks_project_filter_v1')).toBe('[]')
+    await waitFor(() => expect(window.localStorage.getItem('tasks_project_filter_v1')).toBe('[]'))
   })
 
   it('keeps dashboard card layout separate from the plain tasks page layout', async () => {

@@ -95,6 +95,7 @@ const SidebarFocusTimer = ({ collapsed }: Props) => {
             <span className="sidebar-timer-mini__time-text sidebar-reveal">{timeText}</span>
             <select
               className="sidebar-tool__select sidebar-timer-mini__mode-select sidebar-reveal"
+              disabled={active}
               value={activeMode}
               aria-label={t('focus.modes')}
               title={t('focus.modes')}

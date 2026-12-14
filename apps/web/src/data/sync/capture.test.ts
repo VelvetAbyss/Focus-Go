@@ -1,8 +1,17 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db'
 import { SYNC_ENTITY_TABLES } from './constants'
 import { suppressSyncCapture } from './capture'
+import { createDexieDatabaseService } from '../services/DexieDatabaseService'
+
+// Keep the captured rows available for inspection instead of draining to the network queue.
+vi.mock('./repository', () => ({
+  requestSyncHandoff: vi.fn(),
+  enqueueSyncOperationInBackground: vi.fn(),
+  enqueueSyncOperation: async (...args: Parameters<typeof import('./pendingChanges').persistPendingSyncChange>) =>
+    (await import('./pendingChanges')).persistPendingSyncChange(...args),
+}))
 
 beforeEach(async () => { await db.delete({ disableAutoOpen: false }); await db.open() })
 
@@ -18,6 +27,26 @@ describe('atomic local sync capture', () => {
     expect(entries.every(entry => entry.entityType === entityType)).toBe(true)
     expect(entries[1].payload).toMatchObject({ title: 'Edited' })
     expect(entries[2].deletedAt).toBeGreaterThan(2)
+  })
+
+  it('records each task mutation once and rolls the task and event back on interruption', async () => {
+    const { tasks } = createDexieDatabaseService()
+    const task = await tasks.add({ title: 'Captured once', priority: null, status: 'todo' })
+    await tasks.update({ ...task, title: 'Changed' })
+    await tasks.updateStatus(task.id, 'done')
+    await tasks.remove(task.id)
+    const rows = await db.pendingSyncChanges.where('[entityType+entityId]').equals(['tasks', task.id]).toArray()
+    expect(rows.map(row => row.op)).toEqual(['upsert', 'upsert', 'upsert', 'delete'])
+    expect(rows[2].payload).toMatchObject({ title: 'Changed', status: 'done' })
+    expect(rows[3].deletedAt).toBeGreaterThan(0)
+
+    const before = [await db.pendingSyncChanges.count(), await db.domainEvents.count()]
+    await expect(db.transaction('rw', db.tasks, db.domainEvents, db.pendingSyncChanges, async () => {
+      await tasks.add({ title: 'Interrupted', priority: null, status: 'todo' })
+      throw new Error('interrupted')
+    })).rejects.toThrow('interrupted')
+    expect(await db.tasks.count()).toBe(0)
+    expect([await db.pendingSyncChanges.count(), await db.domainEvents.count()]).toEqual(before)
   })
 
   it('rolls back notes and outbox together on interruption, even when caller did not include outbox in scope', async () => {

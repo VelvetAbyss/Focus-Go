@@ -3,6 +3,7 @@ import { useNavigationSound } from '../../shared/sound/useNavigationSound'
 import { playInterfaceSound } from '../../shared/sound/interactionSounds'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import {
+  Search,
   Languages,
   Users,
   ArrowLeftRight,
@@ -58,6 +59,7 @@ type SidebarProps = {
   collapsed: boolean
   onToggle: () => void
   drawer?: boolean
+  onOpenSearch?: () => void
 }
 
 const ICONS: Record<RouteKey, LucideIcon> = {
@@ -139,7 +141,7 @@ const StaticSidebarNav = ({
   </nav>
 )
 
-const Sidebar = ({ collapsed, onToggle, drawer = false }: SidebarProps) => {
+const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarProps) => {
   const { catalog } = useLabs()
   const i18n = useLabsI18n()
   const { t } = useI18n()
@@ -291,6 +293,16 @@ const Sidebar = ({ collapsed, onToggle, drawer = false }: SidebarProps) => {
           {collapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
         </button>
       </div>
+
+      {!drawer && onOpenSearch && (
+        <button type="button" className="focus-sidebar__search" onClick={onOpenSearch}
+          aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k"
+          aria-label={t('commandPalette.search')} title={t('commandPalette.search')}>
+          <Search size={16} aria-hidden="true" />
+          {!collapsed && <><span>{t('commandPalette.search')}</span>
+            <kbd aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></>}
+        </button>
+      )}
 
       {dragNavReady && !drawer ? (
         <Suspense

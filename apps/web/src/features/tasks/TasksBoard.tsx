@@ -304,13 +304,9 @@ const TasksBoard = ({
       const target = event.target as HTMLElement | null
       const tag = target?.tagName
       const isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable
-      const isCmdK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'
-      if (isCmdK) {
-        event.preventDefault()
-        composerRef.current?.focus()
-        return
-      }
-      if (isEditable) return
+      // The global command palette owns Cmd/Ctrl+K. N is local to the visible board.
+      if (isEditable || event.isComposing || event.keyCode === 229 || event.repeat) return
+      if (target instanceof Element && target.closest('[role="dialog"]')) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key === 'n' || event.key === 'N') {
         event.preventDefault()
@@ -845,13 +841,14 @@ const TasksBoard = ({
 
   const isFirstTimeEmpty = tasks.length === 0
   const tasksEmptyState = isFirstTimeEmpty ? (
-    <div className="px-1 py-8">
+    <div className={asCard ? "tasks-fg__welcome" : "px-1 py-8"}>
       <DiscoveryEmptyState
         variant="first-time"
         illustration="coffee"
+        illustrationHeight={asCard ? 70 : undefined}
         title={t('emptyState.tasks.title')}
         body={t('emptyState.tasks.body')}
-        relatedFeature={{ label: t('emptyState.tasks.related') }}
+        relatedFeature={asCard ? undefined : { label: t('emptyState.tasks.related') }}
       />
     </div>
   ) : topView === 'today' ? (
@@ -1301,11 +1298,6 @@ const TasksBoard = ({
 
       {topView !== 'analytics' ? (
         <div className="flex flex-col">
-          {showTasksEmptyState ? (
-            <div className="px-4 pt-2 pb-1 text-label text-muted-foreground/80">
-              {t('modules.tasks.addPlaceholder')} ↓
-            </div>
-          ) : null}
           <TaskAddComposer
             ref={composerRef}
             onSubmit={(title, attachments, projectId) => {
@@ -1327,7 +1319,8 @@ const TasksBoard = ({
     </div>
   )
 
-  useWidgetSummary({ value: String(tasks.filter(isTaskOpen).length), detail: t('tasks.status.todo'), items: tasks.filter(isTaskOpen).slice(0, 3).map(task => task.title) })
+  const openTasks = useMemo(() => tasks.filter(isTaskOpen), [tasks])
+  useWidgetSummary({ value: String(openTasks.length), detail: t('tasks.board.openCountLabel'), items: openTasks.slice(0, 3).map(task => task.title) })
 
   return (
     <>

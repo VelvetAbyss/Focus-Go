@@ -53,7 +53,7 @@ test('personal workflow stays connected with a realistic local dataset', async (
   await expect(taskUrl).toMatch(/\/tasks\?task=[^&]+$/)
   const taskId = new URL(taskUrl).searchParams.get('task')!
   acted(); await page.getByRole('button', { name: 'New note' }).click()
-  acted(); await page.locator('.task-drawer-panel').getByRole('button', { name: 'More' }).last().click()
+  acted(); await page.locator('.task-drawer-panel').getByRole('button', { name: 'More', exact: true }).click()
   acted(); await page.getByRole('button', { name: 'Open in Notes' }).click()
   await expect(page).toHaveURL(/\/note\?note=[^&]+&from=/)
   const noteId = new URL(page.url()).searchParams.get('note')!

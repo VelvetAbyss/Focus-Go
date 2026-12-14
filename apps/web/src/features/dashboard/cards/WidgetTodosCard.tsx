@@ -782,7 +782,12 @@ const WidgetTodosCard = () => {
     )
   }
 
-  useWidgetSummary({ value: `${completionStats.done}/${completionStats.total}`, detail: completionLabel, items: scopeItems.filter(item => !item.done).slice(0, 3).map(item => item.title), progress: completionRatio * 100 })
+  useWidgetSummary(completionStats.total ? {
+    value: completionStats.done + '/' + completionStats.total,
+    detail: scopes[activeIndex]?.label,
+    items: scopeItems.filter(item => !item.done).slice(0, 3).map(item => item.title),
+    progress: completionRatio * 100,
+  } : { detail: activeScope === 'day' ? t('todo.addHabit') : t('todo.addTask') })
 
   return (
     <Card

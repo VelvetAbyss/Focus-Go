@@ -28,9 +28,6 @@ export const focusRepo = {
       focusMinutes: nextFocusMinutes,
       breakMinutes: nextBreakMinutes,
       longBreakMinutes: nextLongBreakMinutes,
-      noise: existing?.noise,
-      noisePreset: existing?.noisePreset,
-      volume: existing?.volume,
       timer,
     }
     return dbService.focus.upsert(payload as unknown as FocusUpsertInput) as Promise<FocusSettingsWithTimer>
@@ -42,9 +39,6 @@ export const focusRepo = {
       breakMinutes: existing?.breakMinutes ?? 5,
       longBreakMinutes: existing?.longBreakMinutes ?? 15,
       noise,
-      noisePreset: existing?.noisePreset,
-      volume: existing?.volume,
-      timer: existing?.timer,
     }
     return dbService.focus.upsert(payload as unknown as FocusUpsertInput) as Promise<FocusSettingsWithTimer>
   },

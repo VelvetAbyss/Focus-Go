@@ -1,4 +1,3 @@
-import imageCompression from 'browser-image-compression'
 import { db } from '../../../data/db'
 import type { TaskAttachment, TaskAttachmentMime } from '../../../data/models/types'
 import type { SyncBlobCacheEntry, SyncWireBlobContentType } from '../../../data/sync/types'
@@ -74,6 +73,7 @@ export const processFile = async (file: File): Promise<ProcessFileResult> => {
     return { ok: false, reason: 'too-large', file }
   }
   try {
+    const { default: imageCompression } = await import('browser-image-compression')
     const compressed = await imageCompression(file, COMPRESS_OPTIONS)
     const arrayBuffer = await compressed.arrayBuffer()
     const bytes = new Uint8Array(arrayBuffer)

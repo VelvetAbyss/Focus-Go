@@ -69,13 +69,49 @@ describe('shared focus audio', () => {
     await act(() => result.current.reset())
     expect(mocks.play.mock.calls.map(([cue]) => cue)).toEqual(['start', 'pause', 'resume', 'reset'])
   })
+  it('creates only one session when both controls start at once', async () => {
+    const first = await mount()
+    const second = await mount()
+    await act(async () => { await Promise.all([first.result.current.start(25), second.result.current.start(25)]) })
+    expect(mocks.start).toHaveBeenCalledTimes(1)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(second.result.current.state.status).toBe('running')
+  })
   it('announces completion only once with two mounted timers', async () => {
     const first = await mount()
-    await mount()
+    const second = await mount()
     await act(() => first.result.current.start(25))
+    mocks.update.mockClear()
     mocks.play.mockClear()
     await finish()
     expect(mocks.play).toHaveBeenCalledExactlyOnceWith('finish')
+    expect(mocks.complete).toHaveBeenCalledExactlyOnceWith('session-1', { actualMinutes: 25 })
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    for (const hook of [first, second]) {
+      expect(hook.result.current.state).toMatchObject({ status: 'completed', remainingSeconds: 0 })
+    }
+  })
+  it('never overwrites a running timer while reading it in this or another tab', async () => {
+    timer = { status: 'running', sessionId: 'original', activeSessionId: 'work', durationMinutes: 25, remainingSeconds: 1500, endsAt: date + 45000 }
+    const other = await mount()
+    expect(other.result.current.state.status).toBe('idle')
+    sessionStorage.setItem('focusgo.timer.sessionId', 'original')
+    const original = await mount()
+    expect(original.result.current.state).toMatchObject({ status: 'running', remainingSeconds: 45 })
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+  it('preserves the original deadline and paused remainder until reset', async () => {
+    const { result } = await mount()
+    await act(() => result.current.start(25))
+    date += 17000
+    await act(() => result.current.setDuration(90))
+    expect(result.current.state.durationMinutes).toBe(25)
+    await act(() => result.current.pause())
+    await act(() => result.current.setDuration(50))
+    expect(result.current.state).toMatchObject({ status: 'paused', durationMinutes: 25, remainingSeconds: 1483 })
+    await act(() => result.current.reset())
+    await act(() => result.current.setDuration(50))
+    expect(result.current.state.remainingSeconds).toBe(3000)
   })
   it('honors the separate completion sound preference', async () => {
     const { result } = await mount()

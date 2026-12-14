@@ -38,28 +38,24 @@ const snippetAround = (text: string, needle: string) => {
 export const searchDocs = (docs: SearchDoc[], query: string, perKind = 5): SearchHit[] => {
   const needle = query.trim().toLowerCase()
   if (!needle) return []
-  const scored: Array<{ hit: SearchHit; score: number }> = []
+  const scored: Array<{ doc: SearchDoc; score: number; bodyMatch: boolean }> = []
   for (const doc of docs) {
     const title = doc.title.toLowerCase()
-    let score = 0
-    let snippet: string | undefined
-    if (title.startsWith(needle)) score = 3
-    else if (title.includes(needle)) score = 2
-    else if (doc.body.toLowerCase().includes(needle)) {
-      snippet = snippetAround(doc.body, needle)
-      if (snippet) score = 1
-    }
-    if (!score) continue
-    scored.push({ hit: { ...doc, snippet }, score: score - (doc.closed ? 1.5 : 0) })
+    const score = title.startsWith(needle) ? 3 : title.includes(needle) ? 2 : doc.body.toLowerCase().includes(needle) ? 1 : 0
+    if (score) scored.push({ doc, score: score - (doc.closed ? 1.5 : 0), bodyMatch: score === 1 })
   }
-  scored.sort((a, b) => b.score - a.score || b.hit.updatedAt - a.hit.updatedAt)
+  scored.sort((a, b) => b.score - a.score || b.doc.updatedAt - a.doc.updatedAt)
   const perKindCount = new Map<SearchKind, number>()
   const hits: SearchHit[] = []
-  for (const { hit } of scored) {
-    const count = perKindCount.get(hit.kind) ?? 0
+  for (const { doc, bodyMatch } of scored) {
+    const count = perKindCount.get(doc.kind) ?? 0
     if (count >= perKind) continue
-    perKindCount.set(hit.kind, count + 1)
-    hits.push(hit)
+    // Skip Markdown rendering beyond the visible quota. A URL-only match
+    // must not consume a slot that could display a visible match.
+    const snippet = bodyMatch ? snippetAround(doc.body, needle) : undefined
+    if (bodyMatch && !snippet) continue
+    perKindCount.set(doc.kind, count + 1)
+    hits.push({ ...doc, snippet })
   }
   return hits
 }

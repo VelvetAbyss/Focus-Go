@@ -325,7 +325,12 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
       : periodOffset === -1
         ? t(period === 'week' ? 'taskRecap.title.lastWeek' : 'taskRecap.title.lastMonth')
         : t(period === 'week' ? 'taskRecap.title.weeksAgo' : 'taskRecap.title.monthsAgo', { count: Math.abs(periodOffset) })
-  useWidgetSummary({ value: String(summary.totals.completedTaskCount), detail: headlineText, items: summary.projects.slice(0, 3).map(project => `${project.projectTitle} · ${project.completedTaskCount}`) })
+  useWidgetSummary({
+    value: String(summary.totals.completedTaskCount),
+    detail: headlineText,
+    items: summary.projects.slice(0, 3).map(project => project.projectTitle + ' · ' + project.completedTaskCount),
+    week: weekGrid ? { counts: weekGrid.map(day => day.cells.length), today: todayIndex } : undefined,
+  })
 
   const tasksDirection = directionFromDelta(summary.delta.completedTaskCount)
   const subtasksDirection = directionFromDelta(summary.delta.completedSubtaskCount)

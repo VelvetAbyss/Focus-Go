@@ -57,7 +57,7 @@ import { areTaskNoteBlocksEqual, normalizeTaskNoteBlocks } from '../../features/
 import { resolveTaskNoteRichText } from '../../features/tasks/model/taskNoteRichText'
 import { normalizeTaskRecurrence } from '../../features/tasks/domain/taskRecurrence'
 import { safeSourceUrl } from '../../features/tasks/domain/taskFollowUp'
-import { enqueueSyncOperation } from '../sync/repository'
+import { enqueueSyncOperation, requestSyncHandoff } from '../sync/repository'
 
 const statusLabelMap: Record<TaskStatus, string> = {
   todo: '待办',
@@ -679,9 +679,10 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
         },
       ]
       let event: DomainEvent | undefined
+      // installSyncCapture already logs each mutation in the same IDB transaction.
+      // A second async enqueue here can outlive that transaction during bulk creation.
       await db.transaction('rw', db.tasks, db.domainEvents, db.pendingSyncChanges, async () => {
         await db.tasks.add(task)
-        await enqueueUpsert('tasks', task)
         event = await publishDomainEvent({
           type: 'task.created',
           occurredAt: task.createdAt,
@@ -696,6 +697,7 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
           dedupeKey: `task.created:${task.id}`,
         })
       })
+      requestSyncHandoff()
       finalizeDomainEventInBackground(event)
       return task
     },
@@ -707,20 +709,13 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
         ...normalized,
         activityLogs: subtaskLogs.length > 0 ? [...normalized.activityLogs, ...subtaskLogs] : normalized.activityLogs,
       })
-      await db.transaction('rw', db.tasks, db.pendingSyncChanges, async () => {
-        await db.tasks.put(next)
-        await enqueueUpsert('tasks', next)
-      })
+      await db.tasks.put(next)
+      requestSyncHandoff()
       return next
     },
     async remove(id) {
-      const existing = await db.tasks.get(id)
-      if (!existing) return
-      const deletedAt = Date.now()
-      await db.transaction('rw', db.tasks, db.pendingSyncChanges, async () => {
-        await db.tasks.delete(id)
-        await enqueueDelete('tasks', { id, updatedAt: deletedAt, title: existing.title }, deletedAt)
-      })
+      await db.tasks.delete(id)
+      requestSyncHandoff()
     },
     async updateStatus(id, status) {
       const task = await db.tasks.get(id)
@@ -744,7 +739,6 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       let event: DomainEvent | undefined
       await db.transaction('rw', db.tasks, db.domainEvents, db.pendingSyncChanges, async () => {
         await db.tasks.put(next)
-        await enqueueUpsert('tasks', next)
         if (status === 'done') {
           event = await publishDomainEvent({
             type: 'task.completed',
@@ -761,6 +755,7 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
           })
         }
       })
+      requestSyncHandoff()
       finalizeDomainEventInBackground(event)
       return next
     },
@@ -769,10 +764,8 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       const tagged = tasks.map((task) => normalizeTask(task)).filter((task) => task.tags.length > 0)
       if (tagged.length === 0) return
       const nextRows = tagged.map((task) => touch({ ...task, tags: [] }))
-      await db.transaction('rw', db.tasks, db.pendingSyncChanges, async () => {
-        await db.tasks.bulkPut(nextRows)
-        await Promise.all(nextRows.map((row) => enqueueUpsert('tasks', row)))
-      })
+      await db.tasks.bulkPut(nextRows)
+      requestSyncHandoff()
     },
   },
   notes: {
@@ -823,31 +816,36 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       return normalizeNote(note)
     },
     async update(id: string, patch: NoteUpdateInput) {
-      const current = await db.notes.get(id)
-      if (!current) return undefined
-      const contentMd = patch.contentMd ?? current.contentMd
-      const stats = buildNoteStats(contentMd)
-      const next = touch(
-        normalizeNote({
-          ...current,
-          ...patch,
-          id,
-          excerpt: typeof patch.excerpt === 'string' ? patch.excerpt : buildNoteExcerpt(patch.contentMd ?? current.contentMd),
-          wordCount: typeof patch.wordCount === 'number' ? patch.wordCount : stats.wordCount,
-          charCount: typeof patch.charCount === 'number' ? patch.charCount : stats.charCount,
-          paragraphCount: typeof patch.paragraphCount === 'number' ? patch.paragraphCount : stats.paragraphCount,
-          imageCount: typeof patch.imageCount === 'number' ? patch.imageCount : stats.imageCount,
-          fileCount: typeof patch.fileCount === 'number' ? patch.fileCount : stats.fileCount,
-          headings: Array.isArray(patch.headings) ? patch.headings : stats.headings,
-          deletedAt: current.deletedAt ?? null,
-        }),
-      )
-      const changedFields = (['title', 'contentMd', 'tags', 'collection'] as const).filter((field) => {
-        if (!(field in patch)) return false
-        return JSON.stringify(current[field]) !== JSON.stringify(next[field])
-      })
+      // Edits and quick actions (e.g. pin) must merge against the latest committed body.
       let event: DomainEvent | undefined
-      await db.transaction('rw', db.notes, db.domainEvents, async () => {
+      const next = await db.transaction('rw', db.notes, db.domainEvents, async () => {
+        const current = await db.notes.get(id)
+        if (!current) return undefined
+        const contentMd = patch.contentMd ?? current.contentMd
+        // Task notes can replace Markdown without sending a rich-text projection.
+        // Never let an older editor snapshot win when reopening the note.
+        const bodyChanged = contentMd !== current.contentMd
+        const stats = buildNoteStats(contentMd)
+        const next = touch(
+          normalizeNote({
+            ...current,
+            ...patch,
+            id,
+            ...(bodyChanged ? { contentJson: patch.contentJson ?? null, crdtState: patch.crdtState } : {}),
+            excerpt: typeof patch.excerpt === 'string' ? patch.excerpt : buildNoteExcerpt(patch.contentMd ?? current.contentMd),
+            wordCount: typeof patch.wordCount === 'number' ? patch.wordCount : stats.wordCount,
+            charCount: typeof patch.charCount === 'number' ? patch.charCount : stats.charCount,
+            paragraphCount: typeof patch.paragraphCount === 'number' ? patch.paragraphCount : stats.paragraphCount,
+            imageCount: typeof patch.imageCount === 'number' ? patch.imageCount : stats.imageCount,
+            fileCount: typeof patch.fileCount === 'number' ? patch.fileCount : stats.fileCount,
+            headings: Array.isArray(patch.headings) ? patch.headings : stats.headings,
+            deletedAt: current.deletedAt ?? null,
+          }),
+        )
+        const changedFields = (['title', 'contentMd', 'tags', 'collection'] as const).filter((field) => {
+          if (!(field in patch)) return false
+          return JSON.stringify(current[field]) !== JSON.stringify(next[field])
+        })
         await db.notes.put(next)
         if (changedFields.length > 0) {
           event = await publishDomainEvent({
@@ -861,7 +859,9 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
             dedupeKey: `note.updated:${next.id}:${next.updatedAt}:${changedFields.join(',')}`,
           })
         }
+        return next
       })
+      if (!next) return undefined
       // The Dexie transaction is durable now. Do not hold the editor's save
       // acknowledgement behind RxDB's serialized queue; its next cycle also
       // backfills newer Dexie rows if this background enqueue is interrupted.
@@ -1014,24 +1014,23 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       return existing ?? null
     },
     async upsert(data) {
-      const existing = await db.focusSettings.get('focus_settings')
-      if (!existing) {
-        const next = withBase({ ...(data as Omit<FocusSettings, 'id' | 'createdAt' | 'updatedAt'>), id: 'focus_settings' })
-        await db.focusSettings.put(next)
-        await enqueueUpsert('focusSettings', next)
-        return next
-      }
-      const next = touch({ ...existing, ...(data as Partial<FocusSettings>) })
-      await db.focusSettings.put(next)
-      await enqueueUpsert('focusSettings', next)
+      // Noise and timer controls can write simultaneously. Merge only the supplied fields.
+      const next = await db.transaction('rw', db.focusSettings, async () => {
+        const existing = await db.focusSettings.get('focus_settings')
+        const settings = existing
+          ? touch({ ...existing, ...(data as Partial<FocusSettings>) })
+          : withBase({ ...(data as Omit<FocusSettings, 'id' | 'createdAt' | 'updatedAt'>), id: 'focus_settings' })
+        await db.focusSettings.put(settings)
+        return settings
+      })
+      requestSyncHandoff()
       return next
     },
   },
   focusSessions: {
     async list(limit) {
-      const rows = await db.focusSessions.orderBy('createdAt').reverse().toArray()
-      if (!limit || limit <= 0) return rows
-      return rows.slice(0, limit)
+      const sessions = db.focusSessions.orderBy('createdAt').reverse()
+      return limit && limit > 0 ? sessions.limit(limit).toArray() : sessions.toArray()
     },
     async start(data) {
       const session: FocusSession = withBase({

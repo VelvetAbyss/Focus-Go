@@ -29,6 +29,23 @@ html .focus-shell .focus-sidebar {
   box-shadow: 0 5px 20px -12px rgb(35 29 23 / 32%);
 }
 
+.focus-sidebar__search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  margin: 12px 10px 0;
+  padding: 0 11px;
+  min-height: 38px;
+  background: var(--paper-sunken);
+  color: var(--ink-2);
+  font-size: var(--fs-ui);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+}
+.focus-sidebar__search:hover, .focus-sidebar__search:focus-visible { background: var(--paper-raised); color: var(--ink-1); }
+.focus-sidebar__search kbd { margin-left: auto; font: inherit; font-size: var(--fs-meta); color: var(--ink-3); }
+.focus-sidebar.is-collapsed .focus-sidebar__search { justify-content: center; }
 html .focus-shell .focus-sidebar__nav { gap: 5px; padding-block: 16px; }
 html .focus-shell .focus-sidebar__nav--system { padding-block: 8px; }
 html .focus-shell .focus-sidebar__item { min-height: 42px; font-weight: 400; }
@@ -36,7 +53,10 @@ html .focus-shell .focus-sidebar__item.is-active { font-weight: 600; }
 html .focus-shell .focus-sidebar__item.is-active > svg { color: var(--workspace-rail-accent); }
 html .focus-shell .focus-sidebar__tools { padding-block: 10px; }
 html .focus-shell .focus-sidebar__top { padding-block: 16px; }
-html .focus-shell .sidebar-user-panel__hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html .focus-shell .sidebar-user-panel--guest { container-type: inline-size; }
+@container (max-width: 93px) {
+  html .focus-shell .sidebar-user-panel--guest .sidebar-user-panel__hint { display: none; }
+}
 
 /* Keep environment selection as a real alternative palette. */
 html[data-ambient-scene]:not([data-ambient-scene='idle']):not([data-ambient-scene='window-light']):not([data-theme-pack-preview]) {

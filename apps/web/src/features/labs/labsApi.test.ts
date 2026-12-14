@@ -4,6 +4,7 @@ import { db } from '../../data/db'
 import {
   CURRENT_USER_ID,
   ensureLabsSeed,
+  loadLabsSnapshot,
   getFeatureCatalog,
   getSubscription,
   installFeature,
@@ -45,6 +46,22 @@ describe('labsApi', () => {
     expect(habits?.requiresPremium).toBe(false)
     expect(aiDigest?.state).toBe('available')
     expect(aiDigest?.requiresPremium).toBe(false)
+  })
+
+  it('reads each source once per dashboard refresh with an existing subscription', async () => {
+    await ensureLabsSeed()
+    const subscriptionReads = vi.spyOn(db.userSubscriptions, 'where')
+    const installationReads = vi.spyOn(db.featureInstallations, 'where')
+    try {
+      const snapshot = await loadLabsSnapshot()
+      expect(snapshot.subscription.userId).toBe(CURRENT_USER_ID)
+      expect(snapshot.catalog.length).toBeGreaterThan(0)
+      expect(subscriptionReads).toHaveBeenCalledTimes(1)
+      expect(installationReads).toHaveBeenCalledTimes(1)
+    } finally {
+      subscriptionReads.mockRestore()
+      installationReads.mockRestore()
+    }
   })
 
   it('keeps translation opt-in and supports free install, remove and restore', async () => {
