@@ -1,4 +1,3 @@
-import imageCompression from 'browser-image-compression'
 import { db } from '../../data/db'
 import type { SyncBlobCacheEntry, SyncWireBlobContentType } from '../../data/sync/types'
 
@@ -45,6 +44,7 @@ export const uploadAvatar = async (file: File): Promise<AvatarUploadResult> => {
   if (!file.type.startsWith('image/')) return { ok: false, reason: 'invalid-mime' }
   if (file.size > AVATAR_MAX_RAW_BYTES) return { ok: false, reason: 'too-large' }
   try {
+    const { default: imageCompression } = await import('browser-image-compression')
     const compressed = await imageCompression(file, COMPRESS_OPTIONS)
     const buffer = await compressed.arrayBuffer()
     const bytes = new Uint8Array(buffer)

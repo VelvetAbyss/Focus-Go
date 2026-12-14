@@ -124,6 +124,7 @@ describe('NewsDashboard', () => {
   })
 
   it('keeps source loading active after a stale source-list request is aborted', async () => {
+    let finishRequest!: () => void
     fetchApiMock.mockImplementation((path: string, init?: RequestInit) => {
       if (path !== '/news/sources') return pending()
       const signal = init?.signal
@@ -131,7 +132,7 @@ describe('NewsDashboard', () => {
         signal?.addEventListener('abort', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
         })
-        setTimeout(() => resolve(jsonResponse({ sources })), 40)
+        finishRequest = () => resolve(jsonResponse({ sources }))
       })
     })
 
@@ -149,6 +150,8 @@ describe('NewsDashboard', () => {
 
     expect(await screen.findByTestId('news-source-loader')).toBeInTheDocument()
     expect(screen.queryByText('No sources yet')).not.toBeInTheDocument()
+    await waitFor(() => expect(finishRequest).toBeDefined())
+    finishRequest()
     expect(await screen.findByText('知乎')).toBeInTheDocument()
   })
 

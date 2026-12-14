@@ -104,10 +104,10 @@ const upsertSubscription = async (tier: SubscriptionTier, role: AccountRole = CU
   return next
 }
 
-const removeLegacyRssInstallations = async () => {
+const readInstallations = async () => {
   const rows = await db.featureInstallations.where('userId').equals(CURRENT_USER_ID).toArray()
   const rssRows = rows.filter((item) => (item as { featureKey: string }).featureKey === 'rss')
-  if (rssRows.length === 0) return
+  if (rssRows.length === 0) return rows
   await db.featureInstallations.bulkDelete(rssRows.map((item) => item.id))
   const deletedAt = Date.now()
   rssRows.forEach((item) => {
@@ -118,18 +118,12 @@ const removeLegacyRssInstallations = async () => {
       deletedAt,
     )
   })
+  return rows.filter(row => !rssRows.includes(row))
 }
 
 const readAuthPlan = (): SubscriptionTier => 'free'
 
-export const ensureLabsSeed = async () => {
-  const existing = await db.userSubscriptions.where('userId').equals(CURRENT_USER_ID).first()
-  if (!existing) await upsertSubscription(readAuthPlan())
-  await removeLegacyRssInstallations()
-}
-
-export const getSubscription = async () => {
-  await ensureLabsSeed()
+const readSubscription = async () => {
   const current = await db.userSubscriptions.where('userId').equals(CURRENT_USER_ID).first()
   if (!current) {
     return upsertSubscription(readAuthPlan())
@@ -141,14 +135,9 @@ export const getSubscription = async () => {
   return current as UserSubscriptionRecord
 }
 
-export const getFeatureCatalog = async (): Promise<FeatureCatalogItem[]> => {
-  await ensureLabsSeed()
-  const [, installations] = await Promise.all([
-    getSubscription(),
-    db.featureInstallations.where('userId').equals(CURRENT_USER_ID).toArray(),
-  ])
-
-  return FEATURE_META.map((meta) => {
+export const loadLabsSnapshot = async () => {
+  const [subscription, installations] = await Promise.all([readSubscription(), readInstallations()])
+  const catalog = FEATURE_META.map((meta): FeatureCatalogItem => {
     const record = installations.find((item) => item.featureKey === meta.featureKey)
     const state = deriveFeatureState(
       record
@@ -170,7 +159,12 @@ export const getFeatureCatalog = async (): Promise<FeatureCatalogItem[]> => {
       requiresPremium: false,
     }
   })
+  return { subscription, catalog }
 }
+
+export const ensureLabsSeed = async () => { await loadLabsSnapshot() }
+export const getSubscription = async () => (await loadLabsSnapshot()).subscription
+export const getFeatureCatalog = async () => (await loadLabsSnapshot()).catalog
 
 const mutateFeature = async (featureKey: FeatureKey, action: 'install' | 'remove' | 'restore') => {
   const now = Date.now()
@@ -201,7 +195,7 @@ export const removeFeature = async (featureKey: FeatureKey) => mutateFeature(fea
 export const restoreFeature = async (featureKey: FeatureKey) => mutateFeature(featureKey, 'restore')
 
 export const canAccessFeature = async (featureKey: FeatureKey) => {
-  const [, catalog] = await Promise.all([getSubscription(), getFeatureCatalog()])
+  const catalog = await getFeatureCatalog()
   const feature = catalog.find((item) => item.featureKey === featureKey)
   if (!feature) return false
   return feature.state === 'installed'

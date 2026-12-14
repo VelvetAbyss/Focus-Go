@@ -5,7 +5,6 @@ import { useSyncActions } from '../../data/sync/service'
 import { db } from '../../data/db'
 import { DB_NAME, DB_VERSION, TABLES } from '../../data/db/schema'
 import { prepareAppUpdate } from '../../shared/runtime/updateLifecycle'
-import { createBackupDownload, createBrowserStorageAdapter, createTableDatabaseAdapter, downloadBackupFile, exportLocalBackup } from '../../shared/backup/localBackup'
 
 export default function DataSafetyNotice({ onClose }: { onClose: () => void }) {
   const { language } = useI18n()
@@ -16,6 +15,7 @@ export default function DataSafetyNotice({ onClose }: { onClose: () => void }) {
   const exportBackup = async () => {
     setBusy(true)
     try {
+      const { createBackupDownload, createBrowserStorageAdapter, createTableDatabaseAdapter, downloadBackupFile, exportLocalBackup } = await import('../../shared/backup/localBackup')
       await prepareAppUpdate()
       const tableNames = Object.values(TABLES)
       downloadBackupFile(await createBackupDownload(await exportLocalBackup({

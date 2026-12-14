@@ -1,6 +1,6 @@
 import AdaptiveDashboardGrid from './AdaptiveDashboardGrid'
 import { reflowDashboardLayout } from './responsiveLayout'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
@@ -13,7 +13,6 @@ import { useDashboardGridEdit } from './useDashboardGridEdit'
 import type { DashboardLayoutItem } from '../../data/models/types'
 import { useSearchParams } from 'react-router-dom'
 import DashboardHeader, { type DashboardPage as DashboardPageKind } from './DashboardHeader'
-import CustomDashboard from './CustomDashboard'
 import HangingNotes from './hanging-notes/HangingNotes'
 import { appendViewWidget, readCustomViews, saveCustomViews, uniqueViewName, viewNameError, type CustomView } from './customViews'
 import { Input } from '@/components/ui/input'
@@ -30,14 +29,16 @@ import {
 } from '../../data/defaultDashboardLayout'
 import { usePremiumGate } from '../premium/PremiumProvider'
 import { useLabs } from '../labs/LabsContext'
-import LifeDashboard from '../life/LifeDashboard'
 import { initialDashboardPage, rememberManualPage } from './autoPage'
-import NewsDashboard from '../news/NewsDashboard'
 import { readLayoutLocked, writeLayoutLocked } from '../../shared/prefs/dashboardLayoutLock'
 import { syncedPreferencesRepo, SYNCED_PREFERENCES_UPDATED_EVENT } from '../../data/repositories/syncedPreferencesRepo'
 import { DiscoveryNewBadge } from '../../shared/ui/DiscoveryNewBadge'
 import { markDiscoveryNewTargetSeen } from '../../shared/discovery/discoveryNewTargetActions'
 import { DASHBOARD_CARD_DISCOVERY_TARGET_BY_ID } from '../../shared/discovery/newTargets'
+
+const NewsDashboard = lazy(() => import('../news/NewsDashboard'))
+const CustomDashboard = lazy(() => import('./CustomDashboard'))
+const LifeDashboard = lazy(() => import('../life/LifeDashboard'))
 
 const DashboardPage = () => {
   const { t, language } = useI18n()
@@ -372,11 +373,11 @@ const DashboardPage = () => {
         <div aria-live="polite" aria-atomic="true">
         </div>
 
-        {page === 'custom' && selectedView && <CustomDashboard key={selectedView.id} view={selectedView} views={views} isNew={Boolean(newView)} onDirtyChange={setCustomDirty}
+        {page === 'custom' && selectedView && <Suspense fallback={<DashboardSkeleton columns={columns} rowHeight={60} margin={18} />}><CustomDashboard key={selectedView.id} view={selectedView} views={views} isNew={Boolean(newView)} onDirtyChange={setCustomDirty}
           onSave={view => { storeViews(views.some(v => v.id === view.id) ? views.map(v => v.id === view.id ? view : v) : [...views, view]); setNewView(null); setCustomDirty(false) }}
           onCopy={view => { storeViews([...views, view]); setSelectedViewId(view.id) }}
           onDelete={() => { storeViews(views.filter(view => view.id !== selectedView.id)); setSelectedViewId(''); setPage('main'); setCustomDirty(false) }}
-          onCancel={() => { setNewView(null); setPage('main'); setCustomDirty(false) }} />}
+          onCancel={() => { setNewView(null); setPage('main'); setCustomDirty(false) }} /></Suspense>}
         <ViewDialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent><DialogTitle>{zh ? '新建视图' : 'New view'}</DialogTitle><DialogDescription>{zh ? '按自己的节奏组合组件。每个视图拥有独立布局。' : 'Combine widgets your way. Each view has its own layout.'}</DialogDescription>
           <form className="custom-view__create" onSubmit={event => { event.preventDefault(); createView() }}>
             <label htmlFor="new-view-name">{zh ? '视图名字' : 'View name'}</label><Input id="new-view-name" autoFocus maxLength={40} value={createName} onChange={event => setCreateName(event.target.value)} />
@@ -386,11 +387,10 @@ const DashboardPage = () => {
         </DialogContent></ViewDialog>
         <ViewDialog open={Boolean(pendingSwitch)} onOpenChange={open => { if (!open) setPendingSwitch(null) }}><DialogContent><DialogTitle>{zh ? '放弃未保存的修改？' : 'Discard unsaved changes?'}</DialogTitle><DialogDescription>{zh ? '保存后的视图会保留。当前修改尚未保存。' : 'Your saved view will be kept. Current edits have not been saved.'}</DialogDescription><Button variant="outline" onClick={() => setPendingSwitch(null)}>{zh ? '继续编辑' : 'Keep editing'}</Button><Button onClick={() => { pendingSwitch?.(); setPendingSwitch(null); setCustomDirty(false) }}>{zh ? '放弃修改' : 'Discard changes'}</Button></DialogContent></ViewDialog>
 
-        {/* Life page */}
-        {page === 'life' && <LifeDashboard layoutEdit={layoutEdit} widgetsPanelOpen={widgetsPanelOpen} />}
-
-        {/* News page */}
-        {page === 'news' && <NewsDashboard />}
+        <Suspense fallback={<DashboardSkeleton columns={columns} rowHeight={60} margin={18} />}>
+          {page === 'life' && <LifeDashboard layoutEdit={layoutEdit} widgetsPanelOpen={widgetsPanelOpen} />}
+          {page === 'news' && <NewsDashboard />}
+        </Suspense>
 
         {symbolicError && <p role="alert">{symbolicError}</p>}
         {/* Main dashboard */}

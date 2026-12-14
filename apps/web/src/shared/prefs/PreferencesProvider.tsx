@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { loadLanguage } from '../i18n/loader'
 import { PreferencesContext } from './PreferencesContext'
 import { syncedPreferencesRepo, SYNCED_PREFERENCES_UPDATED_EVENT } from '../../data/repositories/syncedPreferencesRepo'
 import {
@@ -50,7 +51,19 @@ const readInitialUiAnimationsEnabled = () => {
 }
 
 export const PreferencesProvider = ({ children }: { children: React.ReactNode }) => {
-  const [language, setLanguageState] = useState<LanguageCode>(() => readLanguage())
+  const [requestedLanguage, setLanguageState] = useState<LanguageCode>(() => readLanguage())
+  const [language, setDisplayLanguage] = useState(requestedLanguage)
+  // Publish the locale and its translations together, even for cross-tab changes.
+  useEffect(() => {
+    if (requestedLanguage === language) return
+    let current = true
+    void loadLanguage(requestedLanguage).then(() => {
+      if (current) setDisplayLanguage(requestedLanguage)
+    }).catch(() => {
+      if (current) setLanguageState(language)
+    })
+    return () => { current = false }
+  }, [language, requestedLanguage])
   const [uiAnimationsEnabled, setUiAnimationsEnabledState] = useState(() => readInitialUiAnimationsEnabled())
   const [numberAnimationsEnabled, setNumberAnimationsEnabledState] = useState(() => readNumberAnimationsEnabled())
   const [defaultCurrency, setDefaultCurrencyState] = useState<CurrencyCode>(() => readDefaultCurrency())
