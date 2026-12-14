@@ -33,6 +33,12 @@ describe('searchDocs', () => {
     expect(hits[0].snippet).toBe('Weekly Review ship it')
   })
 
+  it('fills the visible slots after excluding Markdown-only matches', () => {
+    const hidden = doc({ id: 'url', title: 'Link', body: '[Read](https://host/weekly)', updatedAt: 7 })
+    const visible = doc({ id: 'text', title: 'Plan', body: 'A **weekly** review' })
+    expect(searchDocs([hidden, visible], 'weekly', 1)).toMatchObject([{ id: 'text', snippet: 'A weekly review' }])
+  })
+
   it('returns nothing for a blank query', () => {
     expect(searchDocs([doc({ id: 'a', title: 'a' })], '   ')).toEqual([])
   })

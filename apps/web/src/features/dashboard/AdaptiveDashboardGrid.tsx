@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpRight, Maximize2, X } from 'lucide-react'
+import Doodle from '../../shared/ui/Doodle'
 import Dialog from '../../shared/ui/Dialog'
 import { useI18n } from '../../shared/i18n/useI18n'
 import type { DashboardLayoutItem } from '../../data/models/types'
@@ -9,6 +10,23 @@ import { fitDashboardLayout, type WidgetRect } from './fitDashboardLayout'
 import { WidgetExpandedContext, WidgetPresentationContext, type WidgetSummary } from './widgetPresentation'
 import { widgetProfiles } from './widgetCatalog'
 import './adaptive-dashboard.css'
+
+function WeekGlance({ week, zh }: { week: NonNullable<WidgetSummary['week']>; zh: boolean }) {
+  const peak = Math.max(1, ...week.counts)
+  const labels = zh ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+  return (
+    <span className="widget-week" aria-hidden="true">
+      {week.counts.map((count, index) => (
+        <span key={index} data-today={index === week.today} className="widget-week__day">
+          <span className="widget-week__track">
+            {count > 0 && <span style={{ height: Math.max(4, count / peak * 100) + '%' }} />}
+          </span>
+          <span>{labels[index]}</span>
+        </span>
+      ))}
+    </span>
+  )
+}
 
 function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: WidgetRect; overview: boolean }) {
   const { language } = useI18n()
@@ -23,7 +41,9 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
     || rect.width < (profile?.minWidth ?? 320) || rect.height < (profile?.minHeight ?? 300)
   const density = rect.height < 76 ? 'micro' : rect.height < 145 ? 'small' : 'comfortable'
   const [summary, setSummary] = useState<WidgetSummary>({})
-  const summaryRows = density === 'comfortable' ? Math.max(0, Math.min(3, Math.floor((rect.height - (summary.value ? 132 : 105)) / 34))) : 0
+  const showTaskList = card.id === 'tasks' && rect.width >= 274 && rect.height >= 164 && Boolean(summary.items?.length)
+  const availableHeight = rect.height - (summary.value ? 132 : 105)
+  const summaryRows = showTaskList ? 3 : Math.max(0, Math.min(3, Math.floor(availableHeight / 34)))
   const [expanded, setExpanded] = useState(false)
   const [host] = useState(() => {
     const element = document.createElement('div')
@@ -74,6 +94,8 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
       restoreTriggerFocus()
     }
   }, [expanded, restoreTriggerFocus])
+  const showWeek = summary.week && rect.width >= 420 && rect.height >= 138
+  const showRoutineArt = card.id === 'widget-todos' && !summary.value && summary.detail && rect.height >= 174 && rect.width >= 172
   const detailVariant = card.id === 'spend' || card.id === 'weather' ? ` widget-detail--${card.id}` : ''
   const content = useMemo(() => card.render(), [card])
   const openLabel = zh ? `展开${title}` : `Open ${title}`
@@ -82,13 +104,15 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }} aria-label={title}>
       <div ref={inlineRef} className="adaptive-widget__inline" hidden={compact || expanded} />
       {compact ? (
-        <button ref={triggerRef} type="button" className="widget-glance" title={title} onClick={() => setExpanded(true)} aria-label={openLabel} data-auth-preview-allowed="true">
+        <button ref={triggerRef} type="button" className="widget-glance" data-task-list={showTaskList || undefined} title={title} onClick={() => setExpanded(true)} aria-label={openLabel} aria-description={[summary.value, summary.detail, ...(summary.items ?? [])].filter(Boolean).join(' · ')} data-auth-preview-allowed="true">
           <span className="widget-glance__heading"><Icon size={17} aria-hidden="true" /><span>{title}</span><ArrowUpRight size={15} className="widget-glance__arrow" aria-hidden="true" /></span>
+          {showRoutineArt && <Doodle name="sitting" height={60} className="widget-glance__art" />}
           <span className="widget-glance__body">
             {summary.value ? <strong className="widget-glance__value">{summary.value}</strong> : null}
             <span className="widget-glance__detail">{summary.detail || hint}</span>
           </span>
-          {summaryRows > 0 && summary.items?.length ? <span className="widget-glance__list">{summary.items.slice(0, summaryRows).map((item, index) => <span key={index}>{item}</span>)}</span> : null}
+          {showWeek && summary.week && <WeekGlance week={summary.week} zh={zh} />}
+          {!showWeek && summaryRows > 0 && summary.items?.length ? <span className="widget-glance__list">{summary.items.slice(0, summaryRows).map((item, index) => <span key={index}>{item}</span>)}</span> : null}
           {typeof summary.progress === 'number' ? <span className="widget-glance__progress" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, summary.progress))}%` }} /></span> : null}
         </button>
       ) : <button ref={triggerRef} type="button" className="adaptive-widget__expand" aria-label={openLabel} title={openLabel} onClick={() => setExpanded(true)} data-auth-preview-allowed="true"><Maximize2 size={16} /></button>}

@@ -211,7 +211,7 @@ const AppShell = ({ children }: AppShellProps) => {
             <div id="workspace-navigation" ref={navigationRef} className="focus-shell__navigation" inert={drawerLayout && !navigationOpen} role={drawerLayout && navigationOpen ? 'dialog' : undefined} aria-modal={drawerLayout && navigationOpen ? true : undefined} aria-label={drawerLayout ? (zh ? '工作区导航' : 'Workspace navigation') : undefined}
               onClickCapture={(event) => { if (drawerLayout && (event.target as HTMLElement).closest('a[href]')) setNavigationOpen(false) }}>
               <button className="focus-shell__nav-close" ref={navigationCloseRef} type="button" aria-label={zh ? '关闭导航' : 'Close navigation'} onClick={() => setNavigationOpen(false)}><X size={20} /></button>
-              <Sidebar collapsed={drawerLayout ? false : compactViewport ? !compactSidebarExpanded : sidebarCollapsed} onToggle={() => drawerLayout ? setNavigationOpen(false) : compactViewport ? setCompactSidebarExpanded((prev) => !prev) : setSidebarCollapsed((prev) => !prev)} drawer={drawerLayout} />
+              <Sidebar onOpenSearch={() => setCommandPaletteOpen(true)} collapsed={drawerLayout ? false : compactViewport ? !compactSidebarExpanded : sidebarCollapsed} onToggle={() => drawerLayout ? setNavigationOpen(false) : compactViewport ? setCompactSidebarExpanded((prev) => !prev) : setSidebarCollapsed((prev) => !prev)} drawer={drawerLayout} />
             </div>
             <main className="focus-shell__main flex min-h-0 flex-1 flex-col" inert={drawerLayout && navigationOpen}>
               <div className="relative min-h-0 flex-1">

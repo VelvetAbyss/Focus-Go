@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Command } from 'cmdk'
+import * as Dialog from '@radix-ui/react-dialog'
+import { useAuthGate } from '../../features/auth/AuthGateContext'
 import {
   Users,
+  X,
   Calendar,
   CalendarDays,
   CalendarPlus,
@@ -84,18 +87,29 @@ const RESULT_LABEL_KEYS: Record<SearchKind, TranslationKey> = {
 }
 
 /** Loads everything ⌘K can find: tasks, notes, diary entries and projects (all local). */
-const loadSearchDocs = async (untitled: string, crmInstalled: boolean): Promise<SearchDoc[]> => {
+const loadSearchDocs = async (untitled: string, crmInstalled: boolean) => {
+  let partial = false
+  const read = async <T,>(request: Promise<T[]>): Promise<T[]> => {
+    try {
+      return await request
+    } catch {
+      partial = true
+      return []
+    }
+  }
   const [tasks, notes, diary, projects, customers] = await Promise.all([
-    tasksRepo.list(),
-    notesRepo.list(),
-    diaryRepo.listActive(),
-    projectsRepo.list(),
-    crmInstalled ? db.crmCustomers.toArray() : Promise.resolve([]),
+    read(tasksRepo.list()),
+    read(notesRepo.list()),
+    read(diaryRepo.listActive()),
+    read(projectsRepo.list()),
+    crmInstalled ? read(db.crmCustomers.toArray()) : [],
   ])
-  const locale = appIntlLocale()
-  const dayLabel = (dateKey: string) =>
-    new Date(`${dateKey}T12:00:00`).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
-  return [
+  const dates = new Intl.DateTimeFormat(appIntlLocale(), { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
+  const dayLabel = (dateKey: string) => {
+    const day = new Date(dateKey + 'T12:00:00')
+    return Number.isNaN(day.getTime()) ? dateKey : dates.format(day)
+  }
+  const docs = [
     ...customers.map((c): SearchDoc => ({ kind: 'customer', id: c.id, title: c.name, body: [c.email, c.phone, c.source, c.needs, c.owner, ...c.tags, ...c.contacts.flatMap(p => [p.name, p.email, p.phone])].join(' '), closed: !!c.archivedAt, updatedAt: c.updatedAt })),
     ...tasks.map((task): SearchDoc => ({
       kind: 'task',
@@ -130,6 +144,7 @@ const loadSearchDocs = async (untitled: string, crmInstalled: boolean): Promise<
       updatedAt: project.updatedAt,
     })),
   ]
+  return { docs, partial }
 }
 
 const VIEW_OPTIONS = [
@@ -139,7 +154,27 @@ const VIEW_OPTIONS = [
 ] as const
 
 const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) return
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      const dialog = event.target instanceof Element ? event.target.closest('[role="dialog"]') : null
+      if (dialog && !dialog.matches('.command-palette, .task-drawer-panel')) return
+      if (dialog?.matches('.task-drawer-panel') && event.target instanceof HTMLElement && event.target.isContentEditable) return
+      event.preventDefault()
+      onOpenChange(!open)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onOpenChange, open])
+
+  // Unmounting releases the full-text index and prevents stale results on reopen.
+  return open ? <CommandMenu onOpenChange={onOpenChange} /> : null
+}
+
+const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>) => {
   const { t } = useI18n()
+  const { isGated, requireAuth } = useAuthGate()
   const { catalog } = useLabs()
   const crmInstalled = catalog.some(f => f.featureKey === 'crm' && f.state === 'installed')
   const navigate = useNavigate()
@@ -150,66 +185,48 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
   const [recentTargets, setRecentTargets] = useState(readCurrentUserRecentCommandTargets)
   const previouslyFocusedElement = useRef<HTMLElement | null>(null)
 
-  const closeAndRestoreFocus = useCallback(() => {
-    onOpenChange(false)
-    window.requestAnimationFrame(() => {
-      if (previouslyFocusedElement.current?.isConnected) previouslyFocusedElement.current.focus()
-    })
-  }, [onOpenChange])
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'partial'>('loading')
+  const [saveFailed, setSaveFailed] = useState(false)
+  const creating = useRef(false)
+  const mounted = useRef(false)
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
-      const owner = event.target instanceof Element ? event.target.closest('[role="dialog"]') : null
-      if (owner && !owner.classList.contains('command-palette')) return
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        if (open) closeAndRestoreFocus()
-        else {
-          previouslyFocusedElement.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-          onOpenChange(true)
-        }
-        return
-      }
-      if (event.key === 'Escape' && open) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        closeAndRestoreFocus()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [closeAndRestoreFocus, onOpenChange, open])
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
-    if (!open) setQuery('')
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
     let cancelled = false
+    setLoadState('loading')
     setSearchIndex([])
-    setRecentTargets(readCurrentUserRecentCommandTargets())
-    void tripsRepo.list().then((rows) => {
-      if (!cancelled) setTrips(rows)
-    })
-    void loadSearchDocs(t('notes.trash.untitled'), crmInstalled).then((docs) => {
-      if (!cancelled) setSearchIndex(docs)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [open, t, crmInstalled])
+    setTrips([])
+    void Promise.allSettled([loadSearchDocs(t('notes.trash.untitled'), crmInstalled), tripsRepo.list()])
+      .then(([docs, routes]) => {
+        if (cancelled) return
+        if (docs.status === 'fulfilled') setSearchIndex(docs.value.docs)
+        if (routes.status === 'fulfilled') setTrips(routes.value)
+        setLoadState(docs.status === 'fulfilled' && !docs.value.partial && routes.status === 'fulfilled' ? 'ready' : 'partial')
+      })
+    return () => { cancelled = true }
+  }, [t, crmInstalled])
 
   const createTask = async () => {
     const raw = query.trim()
-    if (!raw) return
-    // Same quick-add syntax as the task composer ("明天下午3点 开会 #工作 !1").
-    await createTaskFromQuickInput(raw)
-    emitTasksChanged('command-palette:create-task')
-    setQuery('')
-    onOpenChange(false)
-    navigate(ROUTES.TASKS)
+    if (!raw || creating.current || loadState !== 'ready') return
+    creating.current = true
+    setSaveFailed(false)
+    try {
+      await createTaskFromQuickInput(raw)
+      emitTasksChanged('command-palette:create-task')
+      if (!mounted.current) return
+      previouslyFocusedElement.current = null
+      onOpenChange(false)
+      navigate(ROUTES.TASKS)
+    } catch {
+      creating.current = false
+      setSaveFailed(true)
+    }
   }
 
   const openHit = (hit: SearchDoc) => {
@@ -233,6 +250,7 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
   }
 
   const run = (fn: () => void) => {
+    previouslyFocusedElement.current = null
     onOpenChange(false)
     fn()
   }
@@ -242,8 +260,6 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
   const hits = useMemo(() => searchDocs(searchIndex, trimmed), [searchIndex, trimmed])
   const recentDocs = useMemo(() => resolveRecentCommandTargets(recentTargets, searchIndex), [recentTargets, searchIndex])
 
-  if (!open) return null
-
   // Filtering is done here, not by cmdk, so content results keep their ranking and come first.
   const matches = (text: string) => !needle || text.toLowerCase().includes(needle)
   const currentTripId = tripCtx?.trip.id
@@ -251,202 +267,219 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
   const visibleActions = ACTIONS.filter((action) => (action.id !== 'crm' || crmInstalled) && matches(`${t(action.labelKey)} ${action.keywords}`))
 
   return (
-    <div className="command-palette" role="dialog" aria-modal="true" aria-label={t('commandPalette.aria')}>
-      <button
-        type="button"
-        className="command-palette__backdrop"
-        aria-label={t('commandPalette.close')}
-        onClick={closeAndRestoreFocus}
-      />
-      <Command
-        className="command-palette__panel"
-        label={t('commandPalette.aria')}
-        shouldFilter={false}
-      >
-        <div className="command-palette__input-row">
-          <Search className="size-4" />
-          <Command.Input
-            autoFocus
-            value={query}
-            onValueChange={setQuery}
-            placeholder={tripCtx ? t('commandPalette.placeholderTrip') : t('commandPalette.placeholder')}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return
-              // Nothing found: Enter captures the text as a task.
-              if (event.key === 'Enter' && trimmed && !event.defaultPrevented) {
-                if (hits.length === 0 && visibleActions.length === 0 && otherTrips.length === 0 && !tripCtx) {
-                  event.preventDefault()
-                  void createTask()
-                }
-              }
-            }}
-          />
-          <kbd>⌘K</kbd>
-        </div>
-        <Command.List className="command-palette__list">
-          {!trimmed && recentDocs.length > 0 ? (
-            <Command.Group heading={t('commandPalette.group.recent')} className="command-palette__group">
-              {recentDocs.map((doc) => {
-                const Icon = doc.kind === 'task' ? (doc.closed ? CircleCheck : Circle) : doc.kind === 'note' ? FileText : doc.kind === 'diary' ? NotebookPen : doc.kind === 'customer' ? Users : FolderKanban
+    <Dialog.Root open onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="command-palette__backdrop" />
+        <Dialog.Content className="command-palette" aria-describedby={undefined}
+          onOpenAutoFocus={event => {
+            event.preventDefault()
+            previouslyFocusedElement.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+            inputRef.current?.focus()
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault()
+            previouslyFocusedElement.current?.focus({ preventScroll: true })
+          }}
+          onEscapeKeyDown={event => {
+            if (event.isComposing || event.keyCode === 229) event.preventDefault()
+          }}>
+          <Dialog.Title className="sr-only">{t('commandPalette.aria')}</Dialog.Title>
+          <Command className="command-palette__panel" label={t('commandPalette.aria')} shouldFilter={false} loop>
+            <div className="command-palette__input-row">
+              <Search size={19} aria-hidden="true" />
+              <Command.Input
+                ref={inputRef}
+                value={query}
+                onValueChange={value => { setQuery(value); setSaveFailed(false) }}
+                placeholder={tripCtx ? t('commandPalette.placeholderTrip') : t(window.innerWidth < 560 ? 'commandPalette.mobilePlaceholder' : 'commandPalette.placeholder')}
+                onKeyDown={event => {
+                  if (event.key !== 'Enter') return
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) event.stopPropagation()
+                  else if (event.repeat || (trimmed && loadState === 'loading')) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                  }
+                }}
+              />
+              <Dialog.Close className="command-palette__close" aria-label={t('commandPalette.close')}><X size={17} /></Dialog.Close>
+            </div>
+            {loadState !== 'ready' && trimmed && <p className="command-palette__status" role="status">
+              {t(loadState === 'loading' ? 'commandPalette.loading' : 'commandPalette.partial')}
+            </p>}
+            {saveFailed && <p className="command-palette__status" role="alert">{t('commandPalette.error')}</p>}
+            <Command.List className="command-palette__list">
+              {!trimmed && recentDocs.length > 0 ? (
+                <Command.Group heading={t('commandPalette.group.recent')} className="command-palette__group">
+                  {recentDocs.map((doc) => {
+                    const Icon = doc.kind === 'task' ? (doc.closed ? CircleCheck : Circle) : doc.kind === 'note' ? FileText : doc.kind === 'diary' ? NotebookPen : doc.kind === 'customer' ? Users : FolderKanban
+                    return (
+                      <Command.Item
+                        key={`recent:${doc.kind}:${doc.id}`}
+                        value={`recent:${doc.kind}:${doc.id}`}
+                        className={`command-palette__item command-palette__item--result${doc.closed ? ' is-closed' : ''}`}
+                        onSelect={() => run(() => openHit(doc))}
+                      >
+                        <Icon className="size-4" />
+                        <span>{doc.title}</span>
+                        <strong>{t(RESULT_LABEL_KEYS[doc.kind])}</strong>
+                      </Command.Item>
+                    )
+                  })}
+                </Command.Group>
+              ) : null}
+              {RESULT_GROUPS.map(({ kind, headingKey }) => {
+                const groupHits = hits.filter((hit) => hit.kind === kind)
+                if (groupHits.length === 0) return null
                 return (
-                  <Command.Item
-                    key={`recent:${doc.kind}:${doc.id}`}
-                    value={`recent:${doc.kind}:${doc.id}`}
-                    className={`command-palette__item command-palette__item--result${doc.closed ? ' is-closed' : ''}`}
-                    onSelect={() => run(() => openHit(doc))}
-                  >
-                    <Icon className="size-4" />
-                    <span>{doc.title}</span>
-                    <strong>{t(RESULT_LABEL_KEYS[doc.kind])}</strong>
-                  </Command.Item>
+                  <Command.Group key={kind} heading={t(headingKey)} className="command-palette__group">
+                    {groupHits.map((hit) => {
+                      const Icon = kind === 'task' ? (hit.closed ? CircleCheck : Circle) : kind === 'note' ? FileText : kind === 'diary' ? NotebookPen : kind === 'customer' ? Users : FolderKanban
+                      return (
+                        <Command.Item
+                          key={`${kind}:${hit.id}`}
+                          value={`${kind}:${hit.id}`}
+                          className={`command-palette__item command-palette__item--result${hit.closed ? ' is-closed' : ''}`}
+                          onSelect={() => run(() => openHit(hit))}
+                        >
+                          <Icon className="size-4" />
+                          <span>{hit.title}</span>
+                          {hit.snippet ? <strong>{hit.snippet}</strong> : null}
+                        </Command.Item>
+                      )
+                    })}
+                  </Command.Group>
                 )
               })}
-            </Command.Group>
-          ) : null}
-          {RESULT_GROUPS.map(({ kind, headingKey }) => {
-            const groupHits = hits.filter((hit) => hit.kind === kind)
-            if (groupHits.length === 0) return null
-            return (
-              <Command.Group key={kind} heading={t(headingKey)} className="command-palette__group">
-                {groupHits.map((hit) => {
-                  const Icon = kind === 'task' ? (hit.closed ? CircleCheck : Circle) : kind === 'note' ? FileText : kind === 'diary' ? NotebookPen : kind === 'customer' ? Users : FolderKanban
-                  return (
-                    <Command.Item
-                      key={`${kind}:${hit.id}`}
-                      value={`${kind}:${hit.id}`}
-                      className={`command-palette__item command-palette__item--result${hit.closed ? ' is-closed' : ''}`}
-                      onSelect={() => run(() => openHit(hit))}
-                    >
-                      <Icon className="size-4" />
-                      <span>{hit.title}</span>
-                      {hit.snippet ? <strong>{hit.snippet}</strong> : null}
-                    </Command.Item>
-                  )
-                })}
-              </Command.Group>
-            )
-          })}
 
-          {trimmed ? (
-            <Command.Item
-              value={`create-task:${trimmed}`}
-              className="command-palette__item"
-              onSelect={() => void createTask()}
-            >
-              <Plus className="size-4" />
-              <span>{t('commandPalette.createTask')}</span>
-              <strong>{trimmed}</strong>
-            </Command.Item>
-          ) : null}
-
-          {tripCtx ? (
-            <>
-              <Command.Group heading={t('commandPalette.group.thisTrip')} className="command-palette__group">
-                {tripCtx.sections.filter((section) => matches(`${t('commandPalette.goTo', { name: section.label })} ${section.label}`)).map((section) => (
-                  <Command.Item
-                    key={`section:${section.id}`}
-                    value={`${t('commandPalette.goTo', { name: section.label })} Go to ${section.label}`}
-                    className="command-palette__item"
-                    onSelect={() => run(() => tripCtx.scrollToSection(section.id))}
-                  >
-                    <Compass className="size-4" />
-                    <span>{t('commandPalette.goTo', { name: section.label })}</span>
-                  </Command.Item>
-                ))}
-                {VIEW_OPTIONS.filter((view) => matches(`${t(view.labelKey)} ${view.id} view`)).map((view) => {
-                  const Icon = view.icon
-                  return (
-                    <Command.Item
-                      key={`view:${view.id}`}
-                      value={`${t(view.labelKey)} Switch to ${view.id} view`}
+              {tripCtx ? (
+                <>
+                  <Command.Group heading={t('commandPalette.group.thisTrip')} className="command-palette__group">
+                    {tripCtx.sections.filter((section) => matches(`${t('commandPalette.goTo', { name: section.label })} ${section.label}`)).map((section) => (
+                      <Command.Item
+                        key={`section:${section.id}`}
+                        value={`${t('commandPalette.goTo', { name: section.label })} Go to ${section.label}`}
+                        className="command-palette__item"
+                        onSelect={() => run(() => tripCtx.scrollToSection(section.id))}
+                      >
+                        <Compass className="size-4" />
+                        <span>{t('commandPalette.goTo', { name: section.label })}</span>
+                      </Command.Item>
+                    ))}
+                    {VIEW_OPTIONS.filter((view) => matches(`${t(view.labelKey)} ${view.id} view`)).map((view) => {
+                      const Icon = view.icon
+                      return (
+                        <Command.Item
+                          key={`view:${view.id}`}
+                          value={`${t(view.labelKey)} Switch to ${view.id} view`}
+                          className="command-palette__item"
+                          onSelect={() => run(() => tripCtx.switchItineraryView(view.id))}
+                        >
+                          <Icon className="size-4" />
+                          <span>{t(view.labelKey)}</span>
+                        </Command.Item>
+                      )
+                    })}
+                    {tripCtx.trip.itinerary.filter((day) => matches(`${t('commandPalette.addActivity', { n: day.day })} ${day.label} day ${day.day}`)).map((day) => (
+                      <Command.Item
+                        key={`add:${day.day}`}
+                        value={`${t('commandPalette.addActivity', { n: day.day })} Add activity to Day ${day.day} ${day.label}`}
+                        className="command-palette__item"
+                        onSelect={() => run(() => tripCtx.addActivity(day.day))}
+                      >
+                        <Plus className="size-4" />
+                        <span>{t('commandPalette.addActivity', { n: day.day })}</span>
+                        <strong>{day.label}</strong>
+                      </Command.Item>
+                    ))}
+                    {matches(`${t('commandPalette.exportPdf')} Export trip as PDF`) ? <Command.Item
+                      value={`${t('commandPalette.exportPdf')} Export trip as PDF`}
                       className="command-palette__item"
-                      onSelect={() => run(() => tripCtx.switchItineraryView(view.id))}
+                      onSelect={() => run(() => tripCtx.exportPdf())}
                     >
-                      <Icon className="size-4" />
-                      <span>{t(view.labelKey)}</span>
+                      <FileDown className="size-4" />
+                      <span>{t('commandPalette.exportPdf')}</span>
+                    </Command.Item> : null}
+                    {matches(`${t('commandPalette.exportIcal')} Export trip as iCal ics calendar`) ? <Command.Item
+                      value={`${t('commandPalette.exportIcal')} Export trip as iCal ics calendar`}
+                      className="command-palette__item"
+                      onSelect={() => run(() => tripCtx.exportIcal())}
+                    >
+                      <CalendarPlus className="size-4" />
+                      <span>{t('commandPalette.exportIcal')}</span>
+                    </Command.Item> : null}
+                    {matches(`${t('commandPalette.deleteTrip')} Delete this trip`) ? <Command.Item
+                      value={`${t('commandPalette.deleteTrip')} Delete this trip`}
+                      className="command-palette__item"
+                      onSelect={() => run(() => tripCtx.deleteTrip())}
+                    >
+                      <Trash2 className="size-4" />
+                      <span>{t('commandPalette.deleteTrip')}</span>
+                    </Command.Item> : null}
+                  </Command.Group>
+                </>
+              ) : null}
+
+              {otherTrips.length > 0 ? (
+                <Command.Group heading={t('commandPalette.group.trips')} className="command-palette__group">
+                  {otherTrips.map((trip) => (
+                    <Command.Item
+                      key={`trip:${trip.id}`}
+                      value={`Open trip ${trip.title} ${trip.destination}`}
+                      className="command-palette__item"
+                      onSelect={() => run(() => navigate(buildTripDetailRoute(trip.id)))}
+                    >
+                      <MapPin className="size-4" />
+                      <span>{trip.title}</span>
+                      {trip.destination ? <strong>{trip.destination}</strong> : null}
                     </Command.Item>
-                  )
-                })}
-                {tripCtx.trip.itinerary.filter((day) => matches(`${t('commandPalette.addActivity', { n: day.day })} ${day.label} day ${day.day}`)).map((day) => (
-                  <Command.Item
-                    key={`add:${day.day}`}
-                    value={`${t('commandPalette.addActivity', { n: day.day })} Add activity to Day ${day.day} ${day.label}`}
-                    className="command-palette__item"
-                    onSelect={() => run(() => tripCtx.addActivity(day.day))}
-                  >
-                    <Plus className="size-4" />
-                    <span>{t('commandPalette.addActivity', { n: day.day })}</span>
-                    <strong>{day.label}</strong>
-                  </Command.Item>
-                ))}
-                {matches(`${t('commandPalette.exportPdf')} Export trip as PDF`) ? <Command.Item
-                  value={`${t('commandPalette.exportPdf')} Export trip as PDF`}
-                  className="command-palette__item"
-                  onSelect={() => run(() => tripCtx.exportPdf())}
-                >
-                  <FileDown className="size-4" />
-                  <span>{t('commandPalette.exportPdf')}</span>
-                </Command.Item> : null}
-                {matches(`${t('commandPalette.exportIcal')} Export trip as iCal ics calendar`) ? <Command.Item
-                  value={`${t('commandPalette.exportIcal')} Export trip as iCal ics calendar`}
-                  className="command-palette__item"
-                  onSelect={() => run(() => tripCtx.exportIcal())}
-                >
-                  <CalendarPlus className="size-4" />
-                  <span>{t('commandPalette.exportIcal')}</span>
-                </Command.Item> : null}
-                {matches(`${t('commandPalette.deleteTrip')} Delete this trip`) ? <Command.Item
-                  value={`${t('commandPalette.deleteTrip')} Delete this trip`}
-                  className="command-palette__item"
-                  onSelect={() => run(() => tripCtx.deleteTrip())}
-                >
-                  <Trash2 className="size-4" />
-                  <span>{t('commandPalette.deleteTrip')}</span>
-                </Command.Item> : null}
-              </Command.Group>
-            </>
-          ) : null}
+                  ))}
+                </Command.Group>
+              ) : null}
 
-          {otherTrips.length > 0 ? (
-            <Command.Group heading={t('commandPalette.group.trips')} className="command-palette__group">
-              {otherTrips.map((trip) => (
+              {!tripCtx && !trimmed && <CommandQuickActions needle={needle} run={run} />}
+              {visibleActions.length > 0 ? (
+                <Command.Group heading={t('commandPalette.group.navigate')} className="command-palette__group">
+                  {visibleActions.map((action) => {
+                    const Icon = action.icon
+                    return (
+                      <Command.Item
+                        key={action.id}
+                        value={`${t(action.labelKey)} ${action.keywords}`}
+                        className="command-palette__item"
+                        onSelect={() => run(() => navigate(action.to))}
+                      >
+                        <Icon className="size-4" />
+                        <span>{t(action.labelKey)}</span>
+                      </Command.Item>
+                    )
+                  })}
+                </Command.Group>
+              ) : null}
+              {!tripCtx && trimmed && <CommandQuickActions needle={needle} run={run} />}
+              {trimmed && loadState === 'ready' && (
                 <Command.Item
-                  key={`trip:${trip.id}`}
-                  value={`Open trip ${trip.title} ${trip.destination}`}
-                  className="command-palette__item"
-                  onSelect={() => run(() => navigate(buildTripDetailRoute(trip.id)))}
+                  value={`create-task:${trimmed}`}
+                  className="command-palette__item command-palette__item--create"
+                  onSelect={() => {
+                    if (isGated) onOpenChange(false)
+                    requireAuth(() => void createTask())
+                  }}
                 >
-                  <MapPin className="size-4" />
-                  <span>{trip.title}</span>
-                  {trip.destination ? <strong>{trip.destination}</strong> : null}
+                  <Plus className="size-4" />
+                  <span>{t('commandPalette.createTask')}</span>
+                  <strong>{trimmed}</strong>
                 </Command.Item>
-              ))}
-            </Command.Group>
-          ) : null}
-
-          {tripCtx ? null : <CommandQuickActions needle={needle} run={run} />}
-
-          {visibleActions.length > 0 ? (
-          <Command.Group heading={t('commandPalette.group.navigate')} className="command-palette__group">
-            {visibleActions.map((action) => {
-              const Icon = action.icon
-              return (
-                <Command.Item
-                  key={action.id}
-                  value={`${t(action.labelKey)} ${action.keywords}`}
-                  className="command-palette__item"
-                  onSelect={() => run(() => navigate(action.to))}
-                >
-                  <Icon className="size-4" />
-                  <span>{t(action.labelKey)}</span>
-                </Command.Item>
-              )
-            })}
-          </Command.Group>
-          ) : null}
-        </Command.List>
-      </Command>
-    </div>
+              )}
+            </Command.List>
+            <div className="command-palette__footer" aria-hidden="true">
+              <span><kbd>↑</kbd><kbd>↓</kbd>{t('commandPalette.choose')}</span>
+              <span><kbd>↵</kbd>{t('commandPalette.confirm')}</span>
+              <span><kbd>Esc</kbd>{t('commandPalette.dismiss')}</span>
+            </div>
+          </Command>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 

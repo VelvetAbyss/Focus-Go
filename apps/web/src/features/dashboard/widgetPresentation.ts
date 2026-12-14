@@ -5,6 +5,7 @@ export type WidgetSummary = {
   detail?: string
   items?: string[]
   progress?: number
+  week?: { counts: number[]; today: number | null }
 }
 
 export const WidgetExpandedContext = createContext(false)

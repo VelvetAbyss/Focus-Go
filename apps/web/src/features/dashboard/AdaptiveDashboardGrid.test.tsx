@@ -41,3 +41,23 @@ it('keeps one component and its draft while expanding, closing, and resizing', a
   expect(await screen.findByRole('textbox', { name: 'Widget draft' })).toBe(input)
   expect(mount).toHaveBeenCalledTimes(1)
 })
+
+it('shows the actual distribution and today on wide summaries and fits narrow cards', async () => {
+  function Summary() {
+    useWidgetSummary({ value: '3', week: { counts: [1, 0, 2, 0, 0, 0, 0], today: 2 } })
+    return null
+  }
+  const id = 'task-progress-summary'
+  const cards = [{ id, title: 'Progress', defaultSize: { w: 12, h: 4 }, render: () => <Summary /> }]
+  const { container } = render(<AdaptiveDashboardGrid layout={[{ key: id, x: 0, y: 0, w: 12, h: 4 }]} cards={cards} columns={12} label="Widgets" />)
+  measure(1200, 220)
+  await waitFor(() => expect(container.querySelectorAll('.widget-week__day')).toHaveLength(7))
+  const bars = container.querySelectorAll('.widget-week__track > span')
+  expect(bars).toHaveLength(2)
+  expect(bars[0]).toHaveStyle({ height: '50%' })
+  expect(bars[1]).toHaveStyle({ height: '100%' })
+  expect(container.querySelector('[data-today="true"]')).toHaveTextContent('Wed')
+  measure(350, 220)
+  await waitFor(() => expect(container.querySelector('.widget-week')).toBeNull())
+  expect(screen.getByText('3')).toBeVisible()
+})
