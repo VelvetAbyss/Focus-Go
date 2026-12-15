@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Paperclip, Trash2, X } from 'lucide-react'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../../../components/ui/dialog'
+import { useLifeI18n } from '../../life/lifeI18n'
 import type { TripAttachmentMeta } from '../../../data/models/types'
 import { tripAttachmentsRepo } from '../tripAttachmentsRepo'
 import { ink, muted, subtleBorder, tx } from './tokens'
@@ -26,7 +28,7 @@ export const AttachmentStrip = ({ tripId, attachmentIds, onChange, label }: Atta
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [previews, setPreviews] = useState<Preview[]>([])
   const [busy, setBusy] = useState(false)
-  const [lightbox, setLightbox] = useState<Preview | null>(null)
+  const { t } = useLifeI18n()
   const idsKey = ids.join(',')
 
   useEffect(() => {
@@ -108,14 +110,13 @@ export const AttachmentStrip = ({ tripId, attachmentIds, onChange, label }: Atta
         }}
       >
         <Paperclip size={13} />
-        {busy ? 'Uploading…' : label ?? 'Attach'}
+        {busy ? t('life.trips.attachment.uploading') : label ?? t('life.trips.attachment.add')}
       </button>
 
       {previews.map((preview) => (
         <div
           key={preview.meta.id}
           style={{
-            position: 'relative',
             display: 'inline-flex',
             alignItems: 'center',
             gap: 6,
@@ -123,126 +124,70 @@ export const AttachmentStrip = ({ tripId, attachmentIds, onChange, label }: Atta
             border: `1px solid ${subtleBorder}`,
             background: 'var(--bg-elevated)',
             padding: preview.meta.kind === 'image' ? 0 : '6px 8px',
+            maxWidth: '100%',
             overflow: 'hidden',
           }}
         >
-          {preview.meta.kind === 'image' ? (
-            <button
-              type="button"
-              onClick={() => setLightbox(preview)}
-              title={preview.meta.name}
-              style={{ border: 'none', padding: 0, background: 'transparent', cursor: 'pointer', lineHeight: 0 }}
+          <Dialog>
+            <DialogTrigger asChild>
+              <button
+                type="button"
+                title={preview.meta.name}
+                className="trip-attachment-open"
+                style={tx(12, 500, ink)}
+              >
+                {preview.meta.kind === 'image' ? (
+                  <img src={preview.url} alt={preview.meta.name} width={48} height={48} />
+                ) : (
+                  <>
+                    <FileText size={14} />
+                    <span>{preview.meta.name}</span>
+                    <span style={tx(10, 400, muted)}>{formatSize(preview.meta.size)}</span>
+                  </>
+                )}
+              </button>
+            </DialogTrigger>
+            <DialogContent
+              className="trip-attachment-preview"
+              closeLabel={t('life.trips.attachment.close')}
+              aria-describedby={undefined}
             >
-              <img
-                src={preview.url}
-                alt={preview.meta.name}
-                style={{ width: 48, height: 48, objectFit: 'cover', display: 'block' }}
-              />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setLightbox(preview)}
-              title={preview.meta.name}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                border: 'none',
-                background: 'transparent',
-                cursor: 'pointer',
-                padding: 0,
-                maxWidth: 160,
-                ...tx(12, 500, ink),
-              }}
-            >
-              <FileText size={14} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {preview.meta.name}
-              </span>
-              <span style={{ ...tx(10, 400, muted) }}>{formatSize(preview.meta.size)}</span>
-            </button>
-          )}
+              <DialogTitle title={preview.meta.name}>{preview.meta.name}</DialogTitle>
+              {preview.meta.kind === 'image' ? (
+                <img src={preview.url} alt={preview.meta.name} />
+              ) : preview.meta.kind === 'pdf' && navigator.pdfViewerEnabled === false ? (
+                <div className="trip-attachment-fallback">
+                  <p style={tx(13, 400, muted)}>{t('life.trips.attachment.noPreview')}</p>
+                  <a href={preview.url} download={preview.meta.name}>{t('life.trips.attachment.download')}</a>
+                </div>
+              ) : (
+                <embed src={preview.url} type={preview.meta.mime} title={preview.meta.name} />
+              )}
+            </DialogContent>
+          </Dialog>
           <button
             type="button"
             onClick={() => void removeAttachment(preview.meta.id)}
-            title="Remove attachment"
+            title={t('life.trips.attachment.remove')}
+            aria-label={t('life.trips.attachment.remove') + ' · ' + preview.meta.name}
             style={{
-              position: preview.meta.kind === 'image' ? 'absolute' : 'static',
-              top: 2,
-              right: 2,
+              flexShrink: 0,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: 18,
-              height: 18,
+              width: 36,
+              height: 40,
               borderRadius: 999,
               border: 'none',
-              background: preview.meta.kind === 'image' ? 'rgba(0,0,0,0.55)' : 'transparent',
-              color: preview.meta.kind === 'image' ? '#fff' : muted,
+              background: 'transparent',
+              color: muted,
               cursor: 'pointer',
             }}
           >
-            {preview.meta.kind === 'image' ? <X size={11} /> : <Trash2 size={13} />}
+            {preview.meta.kind === 'image' ? <X size={15} /> : <Trash2 size={15} />}
           </button>
         </div>
       ))}
-
-      {lightbox ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setLightbox(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1000,
-            background: 'rgba(20,18,16,0.72)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 24,
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setLightbox(null)}
-            aria-label="Close preview"
-            style={{
-              position: 'absolute',
-              top: 18,
-              right: 18,
-              width: 36,
-              height: 36,
-              borderRadius: 999,
-              border: 'none',
-              background: 'rgba(255,255,255,0.15)',
-              color: '#fff',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <X size={18} />
-          </button>
-          <div onClick={(event) => event.stopPropagation()} style={{ maxWidth: '90vw', maxHeight: '90vh' }}>
-            {lightbox.meta.kind === 'image' ? (
-              <img
-                src={lightbox.url}
-                alt={lightbox.meta.name}
-                style={{ maxWidth: '90vw', maxHeight: '90vh', borderRadius: 8, display: 'block' }}
-              />
-            ) : (
-              <embed
-                src={lightbox.url}
-                type={lightbox.meta.mime}
-                style={{ width: '85vw', height: '85vh', borderRadius: 8, background: '#fff' }}
-              />
-            )}
-          </div>
-        </div>
-      ) : null}
     </div>
   )
 }

@@ -78,7 +78,7 @@ const slugifyHeading = (value: string) =>
   value
     .trim()
     .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
+    .replace(/[^\p{L}\p{N}_\s-]/gu, '')
     .replace(/\s+/g, '-')
 
 const countMatches = (content: string, pattern: RegExp) => (content.match(pattern) ?? []).length
@@ -735,16 +735,20 @@ export default function NotePage() {
     scheduleSave(activeNote.id, patch)
   }
 
-  const handleNavigateToHeading = (headingId: string, headingText: string) => {
+  const handleNavigateToHeading = (headingId: string, headingText: string, index: number) => {
     const surface = editorSurfaceRef.current
     if (!surface) return
     const headings = Array.from(surface.querySelectorAll('h1, h2, h3')) as HTMLElement[]
-    const target =
-      headings.find((heading) => heading.id === headingId) ??
-      headings.find((heading) => slugifyHeading(heading.textContent ?? '') === headingId) ??
-      headings.find((heading) => (heading.textContent ?? '').trim() === headingText.trim())
+    // Repeated titles and headings without an HTML id still have a stable document order.
+    const atIndex = headings[index]
+    const matchesText = (heading: HTMLElement) => (heading.textContent ?? '').trim() === headingText.trim()
+    const target = atIndex && matchesText(atIndex) ? atIndex :
+      headings.find(matchesText) ??
+      headings.find(heading => headingId && (heading.id === headingId || slugifyHeading(heading.textContent ?? '') === headingId)) ??
+      atIndex
     if (!target) return
-    target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    const reduced = document.documentElement.dataset.motion === 'reduce' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    target.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
   }
 
   const handleTogglePinTag = async (tagId: string) => {

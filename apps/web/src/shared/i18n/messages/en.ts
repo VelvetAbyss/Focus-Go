@@ -975,6 +975,8 @@ export const enMessages: TranslationMessages = {
   'focus.task.clear': 'Stop linking this task',
   'focus.empty.firstSession': 'Finished sessions will show up here',
   'focus.breathe': 'Breathe',
+  'focus.cancelBreathing': 'Cancel breathing exercise',
+  'focus.afterBreathing': 'Focus starts after three rounds',
   'focus.breatheIn': 'Breathe in',
   'focus.hold': 'Hold',
   'focus.breatheOut': 'Breathe out',

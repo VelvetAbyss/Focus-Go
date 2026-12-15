@@ -43,6 +43,7 @@ import AnimatedScrollList from '../../../shared/ui/AnimatedScrollList'
 import { useAddInputComposer } from '../../../shared/hooks/useAddInputComposer'
 import { tasksRepo } from '../../../data/repositories/tasksRepo'
 import TaskDrawer from '../../tasks/TaskDrawer'
+import { useMediaQuery } from '../../../shared/hooks/useMediaQuery'
 import { peopleRepo } from '../../../data/repositories/peopleRepo'
 import { tripsRepo } from '../../../data/repositories/tripsRepo'
 import type { LifePerson, TripRecord } from '../../../data/models/types'
@@ -505,8 +506,22 @@ const CalendarPage = () => {
   const [isAccountDialogOpen, setIsAccountDialogOpen] = useState(false)
   const [icsName, setIcsName] = useState('')
   const [icsUrl, setIcsUrl] = useState('')
-  const [leftSidebarOpen, setLeftSidebarOpen] = useState(false)
-  const [rightSidebarOpen, setRightSidebarOpen] = useState(false)
+  const compact = useMediaQuery('(max-width: 1320px)')
+  const [panel, setPanel] = useState<'left' | 'right' | null>(null)
+  const leftSidebarOpen = compact && panel === 'left'
+  const rightSidebarOpen = compact && panel === 'right'
+  const calendarRef = useRef<HTMLElement>(null)
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const closePanel = () => {
+    setPanel(null)
+    window.requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }))
+  }
+  useEffect(() => {
+    if (!compact) setPanel(null)
+    else if (panel) {
+      calendarRef.current?.querySelector<HTMLButtonElement>(`.calendar-v2__${panel} .calendar-v2__drawer-close`)?.focus({ preventScroll: true })
+    }
+  }, [compact, panel])
   const [pendingDeleteSubscriptionId, setPendingDeleteSubscriptionId] = useState<string | null>(null)
 
   const [createDateKey, setCreateDateKey] = useState<string | null>(null)
@@ -962,9 +977,19 @@ const CalendarPage = () => {
     <section
       className={`calendar-v2${leftSidebarOpen ? ' is-left-open' : ''}${rightSidebarOpen ? ' is-right-open' : ''}${monthMotionDirection ? ` calendar-v2--month-${monthMotionDirection}` : ''}`}
       aria-label={t('calendar.page')}
-     
+      ref={calendarRef}
+      onKeyDown={event => {
+        if (compact && panel && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing
+          && event.currentTarget.contains(event.target as Node)) {
+          event.preventDefault()
+          closePanel()
+        }
+      }}
     >
-      <aside className="calendar-v2__left calendar-v2__drawer" aria-label={t('calendar.sidebar')}>
+      {compact && <button type="button" className="calendar-v2__backdrop" aria-hidden="true" tabIndex={-1}
+        inert={!panel} onClick={closePanel} />}
+      <aside className="calendar-v2__left calendar-v2__drawer" id="calendar-subscriptions"
+        inert={compact && !leftSidebarOpen} aria-label={t('calendar.sidebar')}>
         <div className="calendar-v2__drawer-header">
           <h3>{t('calendar.subscriptions')}</h3>
           <Button
@@ -973,7 +998,7 @@ const CalendarPage = () => {
             size="icon"
             className="calendar-v2__drawer-close"
             aria-label={t('calendar.closePanel')}
-            onClick={() => setLeftSidebarOpen(false)}
+            onClick={closePanel}
           >
             <X />
           </Button>
@@ -1035,7 +1060,7 @@ const CalendarPage = () => {
         </section>
       </aside>
 
-      <main className="calendar-v2__main" aria-label={t('calendar.monthlyCalendar')}>
+      <main className="calendar-v2__main" inert={compact && panel !== null} aria-label={t('calendar.monthlyCalendar')}>
         <header className="calendar-toolbar">
           <div className="calendar-toolbar__left">
             <Select value="month" onValueChange={() => undefined}>
@@ -1056,8 +1081,9 @@ const CalendarPage = () => {
               variant="outline"
               size="sm"
               className="calendar-v2__toggle"
-              onClick={() => setLeftSidebarOpen((prev) => !prev)}
-              aria-pressed={leftSidebarOpen}
+              onClick={event => { opener.current = event.currentTarget; setPanel('left') }}
+              aria-controls="calendar-subscriptions"
+              aria-expanded={leftSidebarOpen}
             >
               <PanelLeftOpen />
               {t('calendar.subscriptions')}
@@ -1067,8 +1093,9 @@ const CalendarPage = () => {
               variant="outline"
               size="sm"
               className="calendar-v2__toggle"
-              onClick={() => setRightSidebarOpen((prev) => !prev)}
-              aria-pressed={rightSidebarOpen}
+              onClick={event => { opener.current = event.currentTarget; setPanel('right') }}
+              aria-controls="calendar-day-panel"
+              aria-expanded={rightSidebarOpen}
             >
               <PanelRightOpen />
               {t('calendar.dayPanel')}
@@ -1211,7 +1238,8 @@ const CalendarPage = () => {
         ) : null}
       </main>
 
-      <aside className="calendar-v2__right calendar-v2__drawer" aria-label={t('calendar.eventsTools')}>
+      <aside className="calendar-v2__right calendar-v2__drawer" id="calendar-day-panel"
+        inert={compact && !rightSidebarOpen} aria-label={t('calendar.eventsTools')}>
         <div className="calendar-v2__drawer-header">
           <h3>{t('calendar.dayPanel')}</h3>
           <Button
@@ -1219,8 +1247,8 @@ const CalendarPage = () => {
             variant="ghost"
             size="icon"
             className="calendar-v2__drawer-close"
-            aria-label={t('calendar.dayPanel')}
-            onClick={() => setRightSidebarOpen(false)}
+            aria-label={t('calendar.closePanel')}
+            onClick={closePanel}
           >
             <X />
           </Button>

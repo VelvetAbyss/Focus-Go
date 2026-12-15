@@ -5399,7 +5399,7 @@ html[data-motion='reduce'] :is(
   transform: none !important;
 }
 @keyframes trips-card-enter {
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(6px); }
 }
 
 @keyframes trips-pulse {
@@ -12570,8 +12570,8 @@ margin: 0;
     pointer-events: auto;
   }
 
-  .calendar-v2::after {
-    content: '';
+  .calendar-v2__backdrop {
+    border: 0;
     position: absolute;
     inset: 0;
     background: color-mix(in srgb, var(--text-primary) 18%, transparent);
@@ -12581,9 +12581,10 @@ margin: 0;
     z-index: 3;
   }
 
-  .calendar-v2.is-left-open::after,
-  .calendar-v2.is-right-open::after {
+  .calendar-v2.is-left-open .calendar-v2__backdrop,
+  .calendar-v2.is-right-open .calendar-v2__backdrop {
     opacity: 1;
+    pointer-events: auto;
   }
 
   .calendar-toolbar__compact-actions {
@@ -12648,7 +12649,7 @@ margin: 0;
 
 @media (prefers-reduced-motion: reduce) {
   .calendar-v2 *,
-  .calendar-v2::after,
+  .calendar-v2__backdrop,
   .calendar-v2__left,
   .calendar-v2__right {
     animation-duration: 0.01ms !important;
@@ -17243,7 +17244,8 @@ html[data-theme='dark'] .acct-edit-avatar-error {
   *,
   *::before,
   *::after {
-    /* Kill long animation durations — one-shot transitions still play instantly. */
+    /* Suppress stagger delays too, including backwards-filled entrances. */
+    animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     /* Keep transitions but make them instant (still communicates state change). */

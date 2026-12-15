@@ -197,6 +197,31 @@ export type LifeKey =
   | 'life.trips.dateTo'
   | 'life.trips.daysCount'
   | 'life.trips.travelersCount'
+  | 'life.trips.activity.title'
+  | 'life.trips.activity.start'
+  | 'life.trips.activity.end'
+  | 'life.trips.activity.drag'
+  | 'life.trips.activity.category'
+  | 'life.trips.activity.spot'
+  | 'life.trips.activity.hotel'
+  | 'life.trips.activity.food'
+  | 'life.trips.activity.transport'
+  | 'life.trips.activity.overlap'
+  | 'life.trips.place.label'
+  | 'life.trips.place.pin'
+  | 'life.trips.place.pinned'
+  | 'life.trips.place.choose'
+  | 'life.trips.place.search'
+  | 'life.trips.place.short'
+  | 'life.trips.place.searching'
+  | 'life.trips.place.empty'
+  | 'life.trips.place.failed'
+  | 'life.trips.attachment.add'
+  | 'life.trips.attachment.uploading'
+  | 'life.trips.attachment.remove'
+  | 'life.trips.attachment.close'
+  | 'life.trips.attachment.noPreview'
+  | 'life.trips.attachment.download'
   | 'life.trips.detail.overview'
   | 'life.trips.detail.itinerary'
   | 'life.trips.detail.transport'
@@ -275,6 +300,10 @@ export type LifeKey =
   | 'life.trips.highlightsTitle'
   | 'life.trips.openWorkspace'
   | 'life.trips.view.grid'
+  | 'life.trips.detail.activityCount'
+  | 'life.trips.detail.conflictCount'
+  | 'life.trips.view.list'
+  | 'life.trips.view.map'
   | 'life.trips.view.timeline'
   | 'life.trips.view.calendar'
   | 'life.trips.view.atlas'
@@ -593,6 +622,31 @@ const en: Record<LifeKey, string> = {
   'life.trips.dateTo': ' to ',
   'life.trips.daysCount': '{{count}} days',
   'life.trips.travelersCount': '{{count}} travelers',
+  'life.trips.activity.title': 'Activity',
+  'life.trips.activity.start': 'Start time',
+  'life.trips.activity.end': 'End time',
+  'life.trips.activity.drag': 'Drag to reorder',
+  'life.trips.activity.category': 'Activity type',
+  'life.trips.activity.spot': 'Sightseeing',
+  'life.trips.activity.hotel': 'Hotel',
+  'life.trips.activity.food': 'Food',
+  'life.trips.activity.transport': 'Transport',
+  'life.trips.activity.overlap': 'Overlaps another activity',
+  'life.trips.place.label': 'Location',
+  'life.trips.place.pin': 'Pin',
+  'life.trips.place.pinned': 'Pinned',
+  'life.trips.place.choose': 'Choose a location',
+  'life.trips.place.search': 'Search places',
+  'life.trips.place.short': 'Enter at least two characters.',
+  'life.trips.place.searching': 'Searching…',
+  'life.trips.place.empty': 'No matching places.',
+  'life.trips.place.failed': 'Couldn’t search. Check your connection and try again.',
+  'life.trips.attachment.add': 'Attach',
+  'life.trips.attachment.uploading': 'Uploading…',
+  'life.trips.attachment.remove': 'Remove attachment',
+  'life.trips.attachment.close': 'Close preview',
+  'life.trips.attachment.noPreview': 'Your browser can’t preview this PDF. Download it to open it on your device.',
+  'life.trips.attachment.download': 'Download PDF',
   'life.trips.detail.overview': 'Overview',
   'life.trips.detail.itinerary': 'Itinerary',
   'life.trips.detail.transport': 'Transport',
@@ -671,6 +725,10 @@ const en: Record<LifeKey, string> = {
   'life.trips.highlightsTitle': 'Highlights',
   'life.trips.openWorkspace': 'Open workspace →',
   'life.trips.view.grid': 'Grid',
+  'life.trips.detail.activityCount': 'Activities · {{count}}',
+  'life.trips.detail.conflictCount': 'Conflicts · {{count}}',
+  'life.trips.view.list': 'List',
+  'life.trips.view.map': 'Map',
   'life.trips.view.timeline': 'Timeline',
   'life.trips.view.calendar': 'Calendar',
   'life.trips.view.atlas': 'Atlas',
@@ -984,6 +1042,31 @@ const zh: Record<LifeKey, string> = {
   'life.trips.dateTo': ' 至 ',
   'life.trips.daysCount': '{{count}} 天',
   'life.trips.travelersCount': '{{count}} 位同行者',
+  'life.trips.activity.title': '活动名称',
+  'life.trips.activity.start': '开始时间',
+  'life.trips.activity.end': '结束时间',
+  'life.trips.activity.drag': '拖动排序',
+  'life.trips.activity.category': '活动类型',
+  'life.trips.activity.spot': '景点',
+  'life.trips.activity.hotel': '酒店',
+  'life.trips.activity.food': '餐饮',
+  'life.trips.activity.transport': '交通',
+  'life.trips.activity.overlap': '与其他活动时间重叠',
+  'life.trips.place.label': '地点',
+  'life.trips.place.pin': '标记地点',
+  'life.trips.place.pinned': '已标记',
+  'life.trips.place.choose': '选择地点',
+  'life.trips.place.search': '搜索地点',
+  'life.trips.place.short': '请输入至少两个字。',
+  'life.trips.place.searching': '正在搜索…',
+  'life.trips.place.empty': '没有找到匹配的地点。',
+  'life.trips.place.failed': '暂时无法搜索，请检查网络后重试。',
+  'life.trips.attachment.add': '添加附件',
+  'life.trips.attachment.uploading': '正在添加…',
+  'life.trips.attachment.remove': '移除附件',
+  'life.trips.attachment.close': '关闭预览',
+  'life.trips.attachment.noPreview': '当前浏览器无法预览 PDF，可以下载后在设备上查看。',
+  'life.trips.attachment.download': '下载 PDF',
   'life.trips.detail.overview': '概览',
   'life.trips.detail.itinerary': '行程',
   'life.trips.detail.transport': '交通',
@@ -1062,6 +1145,10 @@ const zh: Record<LifeKey, string> = {
   'life.trips.highlightsTitle': '亮点',
   'life.trips.openWorkspace': '查看工作区 →',
   'life.trips.view.grid': '卡片',
+  'life.trips.detail.activityCount': '{{count}} 项活动',
+  'life.trips.detail.conflictCount': '{{count}} 处冲突',
+  'life.trips.view.list': '列表',
+  'life.trips.view.map': '地图',
   'life.trips.view.timeline': '时间轴',
   'life.trips.view.calendar': '日历',
   'life.trips.view.atlas': '地图集',

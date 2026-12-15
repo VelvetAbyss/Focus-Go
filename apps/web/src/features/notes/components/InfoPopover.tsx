@@ -12,7 +12,7 @@ type Props = {
   open: boolean
   note: NoteItem | null
   onClose: () => void
-  onNavigateToHeading: (headingId: string, headingText: string) => void
+  onNavigateToHeading: (headingId: string, headingText: string, index: number) => void
   onNavigateToNote: (id: string) => void
 }
 
@@ -92,11 +92,11 @@ export default function InfoPopover({ open, note, onClose, onNavigateToHeading, 
             <p className="py-4 text-center text-label text-muted-foreground">{t('notes.infoPanel.noHeadings')}</p>
           ) : (
             <div className="space-y-0.5">
-              {note.headings.map((heading) => (
+              {note.headings.map((heading, index) => (
                 <button
-                  key={heading.id}
+                  key={`${heading.id}-${index}`}
                   type="button"
-                  onClick={() => onNavigateToHeading(heading.id, heading.text)}
+                  onClick={() => onNavigateToHeading(heading.id, heading.text, index)}
                   className="w-full truncate rounded-md px-2 py-1.5 text-left text-label transition-colors hover:bg-accent"
                   style={{ paddingLeft: `${8 + (heading.level - 1) * 12}px`, fontWeight: heading.level === 1 ? 500 : 400 }}
                 >

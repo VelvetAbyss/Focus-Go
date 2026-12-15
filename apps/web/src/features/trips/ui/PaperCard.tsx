@@ -44,7 +44,7 @@ export const JournalLabel = ({ children }: { children: ReactNode }) => (
 )
 
 export const SectionHeading = ({ title, meta, action }: { title: string; meta?: string; action?: ReactNode }) => (
-  <div style={{ display: 'flex', alignItems: 'end', justifyContent: 'space-between', gap: 16 }}>
+  <div className="trip-section-heading">
     <div>
       <SerifHeading>{title}</SerifHeading>
       {meta ? <p style={{ ...tx(12, 400, muted), marginTop: 4 }}>{meta}</p> : null}

@@ -59,6 +59,7 @@ import { budgetBreakdown, splitBudget, tripDays, type BudgetSplit } from './budg
 import { PACKING_TEMPLATES, mergePackingTemplate } from './packingTemplates'
 import { tripsRepo } from './tripsRepo'
 import AuthInteractionGate from '../auth/AuthInteractionGate'
+import './trip-detail.css'
 import { ItinerarySection, type ViewMode } from './sections/Itinerary'
 import { JourneyMode } from './sections/JourneyMode'
 import { setTripCommandContext } from './tripCommandRegistry'
@@ -154,6 +155,7 @@ const TripDetailPage = () => {
   const { t } = useLifeI18n()
   const { tripId } = useParams()
   const [trip, setTrip] = useState<TripRecord | null>(null)
+  const [failedCover, setFailedCover] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [collapsedDays, setCollapsedDays] = useState<number[]>([])
@@ -187,6 +189,7 @@ const TripDetailPage = () => {
   })
   const [active, setActive] = useState<SectionId>('overview')
   const containerRef = useRef<HTMLDivElement>(null)
+  const requestedSection = useRef<{ id: SectionId; top: number; reached: boolean } | null>(null)
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const savedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingPatchRef = useRef<TripUpdateInput>({})
@@ -215,18 +218,39 @@ const TripDetailPage = () => {
   }, [])
 
   useEffect(() => {
-    const root = containerRef.current ?? null
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
-        if (!visible) return
-        const id = visible.target.getAttribute('data-section') as SectionId | null
-        if (id) setActive(id)
-      },
-      { root, rootMargin: '-10% 0px -60% 0px', threshold: [0.1, 0.25, 0.5] },
-    )
-    Object.values(sectionRefs.current).forEach((node) => { if (node) observer.observe(node) })
-    return () => observer.disconnect()
+    const root = containerRef.current
+    if (!root || !trip?.id) return
+    // A long itinerary may never cross a percentage threshold. Track the
+    // section at the reading line, including when day cards change height.
+    const panels = Object.values(sectionRefs.current).filter((el): el is HTMLElement => el !== null)
+    let frame = 0
+    const syncSection = () => {
+      frame = 0
+      // Several short sections can share the same final scroll position.
+      // Preserve the clicked one there until the user scrolls away.
+      const target = requestedSection.current
+      if (target && Math.abs(root.scrollTop - target.top) <= 2) {
+        target.reached = true
+        setActive(target.id)
+        return
+      }
+      if (target?.reached) requestedSection.current = null
+      const line = root.getBoundingClientRect().top + Math.max(76, root.clientHeight * 0.15)
+      const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2
+      const current = atEnd ? panels.at(-1) : panels.filter(node => node.getBoundingClientRect().top <= line).at(-1)
+      setActive((current?.dataset.section as SectionId | undefined) ?? 'overview')
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(syncSection) }
+    const observer = new ResizeObserver(schedule)
+    panels.forEach(node => observer.observe(node))
+    observer.observe(root)
+    root.addEventListener('scroll', schedule, { passive: true })
+    return () => {
+      requestedSection.current = null
+      root.removeEventListener('scroll', schedule)
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
   }, [trip?.id])
 
   const queuePatch = (patch: TripUpdateInput) => {
@@ -281,8 +305,18 @@ const TripDetailPage = () => {
   }
 
   const scrollTo = (id: SectionId) => {
+    const root = containerRef.current
+    const panel = sectionRefs.current[id]
+    if (!root || !panel) return
+    const margin = parseFloat(getComputedStyle(panel).scrollMarginTop) || 0
+    const offset = panel.getBoundingClientRect().top - root.getBoundingClientRect().top - margin
+    const top = Math.max(0, Math.min(root.scrollTop + offset, root.scrollHeight - root.clientHeight))
+    requestedSection.current = { id, top, reached: Math.abs(root.scrollTop - top) <= 2 }
     setActive(id)
-    sectionRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const reduced = document.documentElement.dataset.motion === 'reduce' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    // Avoid scrolling through many intervening days on long itineraries.
+    const longJump = Math.abs(top - root.scrollTop) > root.clientHeight * 2
+    root.scrollTo({ top, behavior: reduced || longJump ? 'instant' : 'smooth' })
   }
 
   useEffect(() => {
@@ -429,6 +463,7 @@ const TripDetailPage = () => {
               <button
                 key={section.id}
                 type="button"
+                aria-current={active === section.id ? 'location' : undefined}
                 onClick={() => scrollTo(section.id)}
                 style={{
                   display: 'flex',
@@ -452,7 +487,7 @@ const TripDetailPage = () => {
         </aside>
 
         <main style={{ display: 'grid', gap: 24 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, background: cardBg, border: `1px solid ${subtleBorder}`, borderRadius: 22, padding: '18px 22px', boxShadow: '0 1px 6px rgba(0, 0, 0, 0.05)' }}>
+          <div className="trip-detail-summary" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, background: cardBg, border: `1px solid ${subtleBorder}`, borderRadius: 22, padding: '18px 22px', boxShadow: '0 1px 6px rgba(0, 0, 0, 0.05)' }}>
             <div>
               <p style={{ ...tx(10, 600, 'color-mix(in srgb, var(--text-primary) 38%, transparent)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 6 }}>{t('life.trips.detail.tripPlanner')}</p>
               <h2 style={{ ...pf(22, 500) }}>{trip.title}</h2>
@@ -525,8 +560,8 @@ const TripDetailPage = () => {
 
           <section ref={(node) => { sectionRefs.current.overview = node }} data-section="overview" style={{ display: 'grid', gap: 20 }}>
             <div style={{ position: 'relative', height: 220, borderRadius: 24, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
-              {trip.heroImage ? (
-                <img src={trip.heroImage} alt={trip.destination || trip.title} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.78) saturate(0.70)' }} />
+              {trip.heroImage && failedCover !== trip.heroImage ? (
+                <img src={trip.heroImage} onError={() => setFailedCover(trip.heroImage ?? null)} alt={trip.destination || trip.title} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.78) saturate(0.70)' }} />
               ) : (
                 <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', color: 'color-mix(in srgb, #F5F3F0 92%, transparent)' }}>
                   <ImageIcon size={42} />
@@ -560,8 +595,8 @@ const TripDetailPage = () => {
                   <Label>Cover Image</Label>
                   <div style={{ display: 'grid', gridTemplateColumns: '76px minmax(0, 1fr)', gap: 10, alignItems: 'center', border: `1px solid ${subtleBorder}`, borderRadius: 12, padding: 8, background: 'color-mix(in srgb, var(--text-primary) 3%, transparent)' }}>
                     <div style={{ width: 76, height: 46, borderRadius: 9, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)', display: 'grid', placeItems: 'center', color: muted }}>
-                      {trip.heroImage ? (
-                        <img src={trip.heroImage} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                      {trip.heroImage && failedCover !== trip.heroImage ? (
+                        <img src={trip.heroImage} onError={() => setFailedCover(trip.heroImage ?? null)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                       ) : (
                         <ImageIcon size={18} />
                       )}
@@ -842,14 +877,14 @@ const TripDetailPage = () => {
               const patchG = (p: Partial<TripChecklistGroup>) => updateChecklist(patchIn(trip.checklist, group.id, p))
               return (
                 <Card key={group.id} style={{ padding: 20, display: 'grid', gap: 12 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '72px 1fr auto auto', gap: 12, alignItems: 'center' }}>
+                  <div className="trip-checklist-head">
                     <input value={group.emoji} onChange={(e) => patchG({ emoji: e.target.value })} style={inputStyle} />
                     <input value={group.label} onChange={(e) => patchG({ label: e.target.value })} style={inputStyle} />
                     <span style={{ ...tx(10, 500, groupDone === group.items.length ? 'var(--tone-done)' : muted), background: groupDone === group.items.length ? 'var(--tone-done-wash)' : 'color-mix(in srgb, var(--text-primary) 6%, transparent)', borderRadius: 999, padding: '4px 8px' }}>{groupDone}/{group.items.length}</span>
                     <ActionButton danger onClick={() => updateChecklist(removeFrom(trip.checklist, group.id))}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>
                   </div>
                   {group.items.map((item) => (
-                    <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '24px 1fr auto', gap: 12, alignItems: 'center' }}>
+                    <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto', gap: 12, alignItems: 'center' }}>
                       <input type="checkbox" checked={item.done} onChange={(e) => updateChecklist(patchGroupItem(trip.checklist, group.id, item.id, { done: e.target.checked }))} />
                       <input value={item.label} onChange={(e) => updateChecklist(patchGroupItem(trip.checklist, group.id, item.id, { label: e.target.value }))} style={inputStyle} placeholder="Checklist item" />
                       <ActionButton danger onClick={() => patchG({ items: group.items.filter((it) => it.id !== item.id) })}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>

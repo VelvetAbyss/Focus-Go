@@ -928,8 +928,11 @@ const AdminPage = () => {
         return res.json() as Promise<AdminOverview>
       })
       .then((d) => { setData(d); setUpdatedAt(new Date()); setLoading(false) })
-      .catch((err: unknown) => { setError(err instanceof Error ? err.message : t.unknownError); setLoading(false) })
-  }, [isAdmin, tick, t.unknownError])
+      .catch((err: unknown) => {
+        setError(err instanceof SyntaxError ? t.invalidResponse : err instanceof Error ? err.message : t.unknownError)
+        setLoading(false)
+      })
+  }, [isAdmin, tick, t.unknownError, t.invalidResponse])
 
   useEffect(() => {
     if (!isAdmin || view !== 'orders') return
@@ -1064,7 +1067,7 @@ const AdminPage = () => {
         ))}
       </nav>
 
-      {error && <div className="admin-banner admin-banner--error">{t.loadFailed}: {error}</div>}
+      {error && <div role="alert" className="admin-banner admin-banner--error">{t.loadFailed} · {error}</div>}
       {!data && loading && <div className="admin-banner">{t.loading}</div>}
 
       {/* ── Overview ── */}

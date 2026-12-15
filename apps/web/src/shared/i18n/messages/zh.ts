@@ -975,6 +975,8 @@ export const zhMessages: TranslationMessages = {
   'focus.task.clear': '取消关联任务',
   'focus.empty.firstSession': '完成一次专注后，记录会出现在这里',
   'focus.breathe': '呼吸',
+  'focus.cancelBreathing': '取消呼吸引导',
+  'focus.afterBreathing': '三轮呼吸后开始专注',
   'focus.breatheIn': '吸气',
   'focus.hold': '屏息',
   'focus.breatheOut': '呼气',
