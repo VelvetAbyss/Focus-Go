@@ -454,6 +454,7 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
   const duration = tripDuration(trip)
 
   const handleKey = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       onOpen()
@@ -491,7 +492,7 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
         <button
           type="button"
           className="trips-journal__card-delete"
-          aria-label="Delete"
+          aria-label={`${t('life.trips.detail.deleteTrip')} · ${trip.title}`}
           onClick={(e) => {
             e.stopPropagation()
             onDelete()

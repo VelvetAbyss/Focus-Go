@@ -31,7 +31,7 @@ const SKIP = [
 ].join(',')
 
 const PRESS_IN_MS = 90
-const RELEASE_MS = 320
+const RELEASE_MS = 180
 const MAX_WIDTH = 720
 
 const reduceMotion = () =>
@@ -46,8 +46,6 @@ const scaleFor = (width: number, height: number) => {
 type ActivePress = {
   el: HTMLElement
   anim: Animation
-  scale: number
-  small: boolean
 }
 
 export const installPressFeedback = (): (() => void) => {
@@ -59,17 +57,19 @@ export const installPressFeedback = (): (() => void) => {
     const press = active
     active = null
     if (!press) return
-    const { el, anim, scale, small } = press
+    const { el, anim } = press
     if (!el.isConnected) {
       anim.cancel()
       return
     }
-    // Start the return trip before cancelling the hold so no frame snaps to 1.
-    el.animate([{ scale: String(scale) }, { scale: '1' }], {
-      duration: RELEASE_MS,
-      easing: small ? 'cubic-bezier(0.34, 1.56, 0.64, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)',
-    })
+    // A quick tap may be released before the press reaches its target scale.
+    const current = Number(window.getComputedStyle(el).scale)
     anim.cancel()
+    if (!(current > 0 && current < 1) || reduceMotion()) return
+    el.animate([{ scale: String(current) }, { scale: '1' }], {
+      duration: RELEASE_MS,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    })
   }
 
   const onPointerDown = (event: PointerEvent) => {
@@ -95,7 +95,7 @@ export const installPressFeedback = (): (() => void) => {
       easing: 'cubic-bezier(0.2, 0, 0, 1)',
       fill: 'forwards',
     })
-    const press: ActivePress = { el, anim, scale, small: Math.max(rect.width, rect.height) <= 160 }
+    const press: ActivePress = { el, anim }
     active = press
 
     // The element's own :active / whileTap styling lands after pointerdown.

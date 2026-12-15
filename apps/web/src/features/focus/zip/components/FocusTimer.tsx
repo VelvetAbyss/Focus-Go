@@ -19,11 +19,13 @@ import {
   Keyboard,
   X,
 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "../../../../components/ui/popover";
 import { useI18n } from "../../../../shared/i18n/useI18n";
 import { useSharedFocusTimer } from "../../useSharedFocusTimer";
 import { useVisibleInterval } from "../../../../shared/hooks/usePageActivity";
 import { useAuthGate } from "../../../auth/AuthGateContext";
 import { usePreferences } from "../../../../shared/prefs/usePreferences";
+import { useMotionPreference } from "../../../../shared/prefs/useMotionPreference";
 import { setFocusTaskId, useFocusTask } from "../../focusTask";
 import { DURATION, EASE } from '../../../../shared/motion/tokens'
 
@@ -175,73 +177,74 @@ function DurationPicker({
   const presets = [15, 25, 30, 45, 60, 90];
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 8, scale: 0.97 }}
-      transition={{ duration: DURATION.base }}
-      className="absolute top-full left-1/2 -translate-x-1/2 mt-3 z-50"
+    <PopoverContent
+      aria-label={customDurationLabel}
+      sideOffset={10}
+      collisionPadding={12}
+      className="max-w-[calc(100vw-24px)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
     >
-      <div
-        className="rounded-2xl p-5 min-w-[260px]"
-        style={{
-          background: "var(--paper-raised)",
-          boxShadow: "0 8px 40px color-mix(in srgb, var(--text-primary) 6%, transparent), 0 1px 3px color-mix(in srgb, var(--text-primary) 4%, transparent)",
-        }}
-      >
-        <p className="text-meta text-[var(--text-secondary)] uppercase tracking-[var(--tracking-caps)] mb-3">
-          {customDurationLabel}
-        </p>
-        <div className="flex items-center justify-center gap-3 mb-4">
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={() => onChange(Math.max(5, value - 5))}
-            className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
-            style={{ background: "color-mix(in srgb, var(--text-primary) 4%, transparent)" }}
-          >
-            <ChevronDown size={15} className="text-[var(--text-secondary)]" />
-          </motion.button>
-          <span
-            className="text-[1.8rem]"
-            style={{ fontFamily: 'var(--font-numeral)', fontVariantNumeric: 'var(--num-features)', color: "var(--text-primary)" }}
-          >
-            {value}
-          </span>
-          <span className="text-label text-[var(--text-secondary)] -ml-1">{minLabel}</span>
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={() => onChange(Math.min(120, value + 5))}
-            className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
-            style={{ background: "color-mix(in srgb, var(--text-primary) 4%, transparent)" }}
-          >
-            <ChevronUp size={15} className="text-[var(--text-secondary)]" />
-          </motion.button>
-        </div>
-        <div className="flex flex-wrap gap-1.5 justify-center">
-          {presets.map((p) => (
-            <motion.button
-              key={p}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => {
-                onChange(p);
-                onClose();
-              }}
-              className="px-3 py-1.5 rounded-lg text-label transition-colors cursor-pointer"
-              style={{
-                background: p === value ? "var(--accent-wash)" : "color-mix(in srgb, var(--text-primary) 3%, transparent)",
-                color: p === value ? "var(--accent)" : "var(--text-secondary)",
-              }}
-            >
-              {p}{minLabel}
-            </motion.button>
-          ))}
-        </div>
+      <p className="text-meta text-[var(--text-secondary)] uppercase tracking-[var(--tracking-caps)] mb-3">
+        {customDurationLabel}
+      </p>
+      <div className="flex items-center justify-center gap-3 mb-4">
+        <motion.button
+          whileTap={{ scale: 0.9 }}
+          aria-label={`−5 ${minLabel}`}
+          disabled={value <= 5}
+          onClick={() => onChange(Math.max(5, value - 5))}
+          className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
+          style={{ background: "color-mix(in srgb, var(--text-primary) 4%, transparent)" }}
+        >
+          <ChevronDown size={15} className="text-[var(--text-secondary)]" />
+        </motion.button>
+        <span
+          className="text-[1.8rem]"
+          style={{ fontFamily: 'var(--font-numeral)', fontVariantNumeric: 'var(--num-features)', color: "var(--text-primary)" }}
+        >
+          {value}
+        </span>
+        <span className="text-label text-[var(--text-secondary)] -ml-1">{minLabel}</span>
+        <motion.button
+          whileTap={{ scale: 0.9 }}
+          aria-label={`+5 ${minLabel}`}
+          disabled={value >= 120}
+          onClick={() => onChange(Math.min(120, value + 5))}
+          className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
+          style={{ background: "color-mix(in srgb, var(--text-primary) 4%, transparent)" }}
+        >
+          <ChevronUp size={15} className="text-[var(--text-secondary)]" />
+        </motion.button>
       </div>
-    </motion.div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {presets.map((p) => (
+          <motion.button
+            key={p}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => {
+              onChange(p);
+              onClose();
+            }}
+            aria-pressed={p === value}
+            className="min-h-11 px-1 py-1.5 rounded-lg text-label transition-colors cursor-pointer"
+            style={{
+              background: p === value ? "var(--accent-wash)" : "color-mix(in srgb, var(--text-primary) 3%, transparent)",
+              color: p === value ? "var(--accent)" : "var(--text-secondary)",
+            }}
+          >
+            {p}{minLabel}
+          </motion.button>
+        ))}
+      </div>
+    </PopoverContent>
   );
 }
 
-function BreathingGuide({ onComplete, phaseLabels }: { onComplete: () => void; phaseLabels: Record<string, string> }) {
+function BreathingGuide({ onComplete, onCancel }: { onComplete: () => void; onCancel: () => void }) {
+  const { t } = useI18n();
+  const { reduceMotion } = useMotionPreference();
+  const phaseLabels = { inhale: t("focus.breatheIn"), hold: t("focus.hold"), exhale: t("focus.breatheOut") };
+  const complete = useRef(onComplete);
+  useEffect(() => { complete.current = onComplete; }, [onComplete]);
   const [phase, setPhase] = useState<"inhale" | "hold" | "exhale">("inhale");
   const [count, setCount] = useState(0);
   const totalCycles = 3;
@@ -254,35 +257,38 @@ function BreathingGuide({ onComplete, phaseLabels }: { onComplete: () => void; p
     ];
     let cycleCount = 0;
     let stepIndex = 0;
+    let timer: number;
 
     const runStep = () => {
       if (cycleCount >= totalCycles) {
-        onComplete();
+        complete.current();
         return;
       }
       const step = sequence[stepIndex];
       setPhase(step.phase);
 
-      setTimeout(() => {
+      timer = window.setTimeout(() => {
         stepIndex++;
         if (stepIndex >= sequence.length) {
           stepIndex = 0;
           cycleCount++;
-          setCount(cycleCount);
+          if (cycleCount < totalCycles) setCount(cycleCount);
         }
         runStep();
       }, step.duration);
     };
 
     runStep();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => window.clearTimeout(timer);
   }, []);
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
+      role="group"
+      aria-label={t("focus.breathe")}
+      initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      transition={{ duration: DURATION.fast }}
       className="absolute inset-0 z-30 flex flex-col items-center justify-center"
       style={{
         background: "color-mix(in srgb, var(--paper-sheet) 92%, transparent)",
@@ -298,7 +304,7 @@ function BreathingGuide({ onComplete, phaseLabels }: { onComplete: () => void; p
           border: "1px solid color-mix(in srgb, var(--accent) 12%, transparent)",
         }}
         animate={{
-          scale: phase === "inhale" ? [1, 1.4] : phase === "hold" ? 1.4 : [1.4, 1],
+          scale: reduceMotion ? 1 : phase === "inhale" ? [1, 1.4] : phase === "hold" ? 1.4 : [1.4, 1],
         }}
         transition={{
           duration: phase === "hold" ? 0.3 : 4,
@@ -307,7 +313,7 @@ function BreathingGuide({ onComplete, phaseLabels }: { onComplete: () => void; p
       />
       <motion.p
         key={phase}
-        initial={{ opacity: 0, y: 6 }}
+        initial={reduceMotion ? false : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         className="text-body text-tone-done"
         style={{ fontFamily: 'var(--font-body)' }}
@@ -315,8 +321,12 @@ function BreathingGuide({ onComplete, phaseLabels }: { onComplete: () => void; p
         {phaseLabels[phase]}
       </motion.p>
       <p className="text-meta text-[var(--text-secondary)] mt-3">
-        {count + 1} / {totalCycles}
+        {count + 1} / {totalCycles} · {t("focus.afterBreathing")}
       </p>
+      <button type="button" autoFocus onClick={onCancel}
+        className="mt-6 min-h-11 rounded-full border border-border bg-background px-4 text-ui text-foreground hover:bg-muted">
+        {t("focus.cancelBreathing")}
+      </button>
     </motion.div>
   );
 }
@@ -390,6 +400,11 @@ export function FocusTimer({
   const focusTask = useFocusTask();
   const [showDuration, setShowDuration] = useState(false);
   const [showBreathing, setShowBreathing] = useState(false);
+  const breatheButton = useRef<HTMLButtonElement>(null);
+  const cancelBreathing = () => {
+    setShowBreathing(false);
+    window.requestAnimationFrame(() => breatheButton.current?.focus({ preventScroll: true }));
+  };
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [quoteIndex, setQuoteIndex] = useState(() => Math.floor(Math.random() * quotes.length));
   const duration = timerState.durationMinutes;
@@ -411,6 +426,10 @@ export function FocusTimer({
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (showBreathing && e.key === "Escape") {
+        e.preventDefault();
+        cancelBreathing();
+      }
       if (showBreathing || showDuration || showShortcuts) return;
       if (e.target instanceof HTMLElement && (e.target.isContentEditable ||
         e.target.closest('input, textarea, select, [role="dialog"], [role="textbox"]') ||
@@ -465,9 +484,13 @@ export function FocusTimer({
     await setDuration(mode.duration);
   };
 
+  useEffect(() => {
+    if (status === "running" || status === "paused") setShowBreathing(false);
+  }, [status]);
+
   const handleBreathingComplete = () => {
     setShowBreathing(false);
-    handleStart();
+    if (status === "idle" || status === "completed") void handleStart();
   };
 
   const statusLabels: Record<TimerStatus, string> = {
@@ -482,9 +505,7 @@ export function FocusTimer({
   return (
     <div className="focus-zip-timer h-full flex flex-col items-center justify-center relative overflow-hidden">
       {/* Breathing guide overlay */}
-      <AnimatePresence>
-        {showBreathing && <BreathingGuide onComplete={handleBreathingComplete} phaseLabels={{ inhale: t("focus.breatheIn"), hold: t("focus.hold"), exhale: t("focus.breatheOut") }} />}
-      </AnimatePresence>
+      {showBreathing && <BreathingGuide onComplete={handleBreathingComplete} onCancel={cancelBreathing} />}
 
       {/* Breathing ambient ring */}
       <div
@@ -512,7 +533,7 @@ export function FocusTimer({
       </div>
 
       {/* Shortcut hint - top right */}
-      <div className="focus-zip-timer__shortcuts absolute top-6 right-6 z-10">
+      <div inert={showBreathing} className="focus-zip-timer__shortcuts absolute top-6 right-6 z-10">
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
@@ -565,7 +586,7 @@ export function FocusTimer({
       </div>
 
       {/* Timer Area */}
-      <div className="focus-zip-timer__body relative z-10 flex flex-col items-center">
+      <div inert={showBreathing} className="focus-zip-timer__body relative z-10 flex flex-col items-center">
         {/* Focus Mode Selector */}
         <div className="focus-zip-timer__modes flex items-center gap-1.5 mb-6">
           {focusModes.map((mode) => (
@@ -662,6 +683,7 @@ export function FocusTimer({
               <motion.button
                 whileHover={{ scale: 1.03 }}
                 whileTap={{ scale: 0.97 }}
+                ref={breatheButton}
                 onClick={() => setShowBreathing(true)}
                 className="px-5 py-2.5 rounded-full flex items-center gap-2 cursor-pointer"
                 style={{
@@ -722,35 +744,30 @@ export function FocusTimer({
           )}
 
           {/* Duration picker */}
-          <div className="relative">
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => setShowDuration(!showDuration)}
-              disabled={status === "running" || status === "paused"}
-              className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
-              style={{
-                background: "color-mix(in srgb, var(--text-primary) 4%, transparent)",
-                opacity: status === "running" || status === "paused" ? 0.4 : 1,
-              }}
-            >
-              <Clock size={15} className="text-[var(--text-secondary)]" />
-            </motion.button>
-            <AnimatePresence>
-              {showDuration && (
-                <>
-                  <div className="fixed inset-0 z-40" onClick={() => setShowDuration(false)} />
-                  <DurationPicker
-                    value={duration}
-                    onChange={(value) => void handleDurationChange(value)}
-                    onClose={() => setShowDuration(false)}
-                    customDurationLabel={t("focus.customDuration")}
-                    minLabel={t("focus.minUnit")}
-                  />
-                </>
-              )}
-            </AnimatePresence>
-          </div>
+          <Popover open={showDuration} onOpenChange={setShowDuration}>
+            <PopoverTrigger asChild>
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                aria-label={t("focus.customDuration")}
+                disabled={status === "running" || status === "paused"}
+                className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
+                style={{
+                  background: "color-mix(in srgb, var(--text-primary) 4%, transparent)",
+                  opacity: status === "running" || status === "paused" ? 0.4 : 1,
+                }}
+              >
+                <Clock size={15} className="text-[var(--text-secondary)]" />
+              </motion.button>
+            </PopoverTrigger>
+            <DurationPicker
+              value={duration}
+              onChange={(value) => void handleDurationChange(value)}
+              onClose={() => setShowDuration(false)}
+              customDurationLabel={t("focus.customDuration")}
+              minLabel={t("focus.minUnit")}
+            />
+          </Popover>
 
           {/* Sound toggle */}
           <motion.button

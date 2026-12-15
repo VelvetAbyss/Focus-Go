@@ -185,16 +185,17 @@ const NoteEditor = ({
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null)
   const MAX_NAV_ITEMS = 12
   const navCollapsed = headings.length > MAX_NAV_ITEMS
-  const navItems = navCollapsed ? headings.filter((h) => h.level === 1) : headings
+  const topLevel = headings.reduce<number>((level, heading) => Math.min(level, heading.level), 3)
+  const navItems = navCollapsed ? headings.filter((h) => h.level === topLevel) : headings
   const resolvedActiveId = useMemo(() => {
     if (!navCollapsed || !activeHeadingId) return activeHeadingId
     const activeIndex = headings.findIndex((h) => h.id === activeHeadingId)
     if (activeIndex === -1) return activeHeadingId
     for (let i = activeIndex; i >= 0; i--) {
-      if (headings[i].level === 1) return headings[i].id
+      if (headings[i].level === topLevel) return headings[i].id
     }
     return navItems[0]?.id ?? activeHeadingId
-  }, [navCollapsed, activeHeadingId, headings, navItems])
+  }, [navCollapsed, activeHeadingId, headings, navItems, topLevel])
   const [tocVersion, setTocVersion] = useState(0)
   const editorRootRef = useRef<HTMLDivElement | null>(null)
   const commandMenuId = useId()
@@ -595,7 +596,7 @@ const NoteEditor = ({
     if (!surface) return
     const target = headings.find((heading) => heading.id === id)
     if (!target) return
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const prefersReducedMotion = document.documentElement.dataset.motion === 'reduce' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
     surface.scrollTo({ top: Math.max(0, target.top - 12), behavior: prefersReducedMotion ? 'auto' : 'smooth' })
   }
 

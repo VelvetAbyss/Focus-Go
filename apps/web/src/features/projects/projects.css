@@ -4953,3 +4953,20 @@ html[data-theme='dark'] .pd-drawer__textarea {
   .pj-card:hover { transform: none; }
   .pj-card__footer { opacity: 1; transform: none; }
 }
+
+@container workspace (max-width: 690px) {
+  .pd-hero__topbar, .pd-hero__actions, .pd-hero__ring-section, .pd-hero__quickstats { flex-wrap: wrap; }
+  .pd-hero__topbar { gap: 8px; margin-bottom: 16px; }
+  .pd-hero__actions { flex: 1 0 100%; }
+  .pd-hero__actions button { min-height: 44px; white-space: nowrap; justify-content: center; }
+  .pd-hero__content { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .pd-hero__title { overflow-wrap: anywhere; }
+  .pd-hero__ring-section { gap: 10px; }
+  .pd-hero__quickstats { flex: 1; gap: 8px; }
+  .pd-hero__quickstats .pd-qstat { min-width: 38px; }
+}
+@container workspace (max-width: 480px) {
+  .pd-hero__actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .pd-hero__actions .pd-icon-btn { width: 100%; padding-inline: 4px; }
+  .pd-hero__actions .pd-btn--primary { grid-column: 1 / -1; }
+}

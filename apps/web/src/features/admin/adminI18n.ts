@@ -110,6 +110,7 @@ type Messages = {
   suspended: string
   deletionPending: string
   unknownError: string
+  invalidResponse: string
   yes: string
   no: string
   healthy: string
@@ -269,6 +270,7 @@ const messages: Record<AdminLanguage, Messages> = {
     suspended: 'Suspended',
     deletionPending: 'Deletion Pending',
     unknownError: 'Unknown error',
+    invalidResponse: 'The overview is unavailable. Refresh to try again.',
     yes: 'Yes',
     no: 'No',
     healthy: 'Healthy',
@@ -426,6 +428,7 @@ const messages: Record<AdminLanguage, Messages> = {
     suspended: '已封禁',
     deletionPending: '待删除',
     unknownError: '未知错误',
+    invalidResponse: '暂时无法读取概览，请稍后刷新。',
     yes: '是',
     no: '否',
     healthy: '健康',

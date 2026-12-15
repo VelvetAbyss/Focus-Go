@@ -40,6 +40,7 @@
 }
 
 .trips-journal__inner {
+  grid-template-columns: minmax(0, 1fr);
   max-width: 1280px;
   margin: 0 auto;
   display: grid;
@@ -406,10 +407,8 @@
   font: inherit;
   color: inherit;
   box-shadow: 0 1px 0 rgba(58, 55, 51, 0.04), 0 6px 18px -16px rgba(58, 55, 51, 0.16);
-  opacity: 0;
-  transform: translateY(8px);
-  animation: trips-card-enter var(--motion-duration-slow) var(--tj-ease) forwards;
-  animation-delay: calc(var(--tj-card-i, 0) * 42ms);
+  animation: trips-card-enter var(--motion-duration-base) var(--tj-ease) backwards;
+  animation-delay: min(100ms, calc(var(--tj-card-i, 0) * 24ms));
   transition:
     transform var(--motion-duration-base) var(--tj-ease),
     box-shadow var(--motion-duration-base) var(--tj-ease),
@@ -568,7 +567,11 @@
   z-index: 3;
   transition: background var(--motion-duration-base) var(--tj-ease);
 }
-.trips-journal__card:hover .trips-journal__card-delete { display: inline-flex; }
+.trips-journal__card:is(:hover, :focus-within) .trips-journal__card-delete { display: inline-flex; }
+.trips-journal__card-hero-row { right: 52px; }
+@media (hover: none), (pointer: coarse) {
+  .trips-journal__card .trips-journal__card-delete { display: inline-flex; width: 44px; height: 44px; top: 6px; right: 6px; }
+}
 .trips-journal__card-delete:hover { background: rgba(170, 70, 70, 0.7); }
 
 /* —— Card body sections —— */
@@ -867,4 +870,19 @@
   .trips-journal__hero-dnumber { font-size: 64px; }
   .trips-journal__hero-title { font-size: 28px; }
   .trips-journal__grid { grid-template-columns: 1fr; }
+}
+
+@container workspace (max-width: 850px) {
+  .focus-shell .trips-journal__header { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 0; }
+  .trips-journal__header-actions { flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+  .trips-journal__inner { gap: 18px; }
+}
+@container workspace (max-width: 500px) {
+  .trips-journal__view-switch { width: 100%; }
+  .trips-journal__view-tab { justify-content: center; flex: 1 1 auto; min-height: 40px; padding-inline: 4px; }
+  .trips-journal__view-tab svg { display: none; }
+  .trips-journal__new { min-height: 44px; width: 100%; justify-content: center; }
+  .trips-journal__filters { flex-wrap: wrap; gap: 6px; }
+  .trips-journal__card-hero-row { flex-wrap: wrap; }
+  .trips-journal__summary-cell { min-width: 0; }
 }

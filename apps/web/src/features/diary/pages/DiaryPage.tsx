@@ -574,7 +574,7 @@ const DiaryPage = () => {
   ]
 
   return (
-    <div className="diary-page flex h-full flex-col overflow-hidden" data-diary-font={diaryFont}>
+    <div className="diary-page flex h-full flex-col overflow-hidden" data-diary-font={diaryFont} data-entry-open={!!selectedEntry}>
       <div className="diary-page__atmosphere" aria-hidden="true" />
       {saveError && <p role="alert" className="relative px-5 py-2 text-sm">
         {saveError === 'backup'
@@ -612,7 +612,7 @@ const DiaryPage = () => {
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between xl:justify-end">
-            <div className="grid grid-cols-3 gap-2 rounded-2xl bg-background/75 p-2 sm:min-w-[18rem]">
+            <div className="diary-page__stats grid grid-cols-3 gap-2 rounded-2xl bg-background/75 p-2 sm:min-w-[18rem]">
               {topStats.map((item) => (
                 <div key={item.label} className="rounded-xl bg-paper-sunken px-3 py-2">
                   <p className="diary-page__microcopy text-meta font-semibold uppercase tracking-[var(--tracking-caps)] text-muted-foreground">{item.label}</p>
@@ -635,7 +635,7 @@ const DiaryPage = () => {
       </header>
 
       {/* Body */}
-      <div className="flex flex-1 flex-col overflow-hidden xl:flex-row">
+      <div className="diary-page__body flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
         {/* Left: Timeline */}
         <section className="diary-page__rail flex h-[22rem] shrink-0 flex-col overflow-hidden bg-transparent xl:h-auto xl:w-[24rem]">
           {/* Date nav */}
@@ -729,6 +729,7 @@ const DiaryPage = () => {
                         <button
                           type="button"
                           className="w-full px-4 py-3.5 text-left"
+                          data-entry-id={entry.id}
                           onClick={() => void selectEntry(entry)}
                         >
                           <div className="mb-2 flex items-center gap-2">
@@ -793,6 +794,23 @@ const DiaryPage = () => {
             <>
               {/* Metadata bar */}
               <div className="diary-page__meta-bar shrink-0 bg-transparent py-4">
+                <button
+                  className="diary-page__back"
+                  type="button"
+                  aria-label={t('diary.back')}
+                  onClick={() => {
+                    const entryButton = document.querySelector<HTMLButtonElement>(
+                      `.diary-page__rail [data-entry-id="${CSS.escape(selectedEntry.id)}"]`,
+                    )
+                    void flushSave()
+                    selectedEntryRef.current = null
+                    setSelectedId(null)
+                    writeDiaryUrl(null, view, selectedDateKey)
+                    window.requestAnimationFrame(() => entryButton?.focus({ preventScroll: true }))
+                  }}
+                >
+                  <ChevronLeft size={20} />
+                </button>
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="flex flex-wrap items-start gap-3 md:gap-4">
                     <div className="diary-page__meta-hero rounded-2xl bg-background/72 px-4 py-3">

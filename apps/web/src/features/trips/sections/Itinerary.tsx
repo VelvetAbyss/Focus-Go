@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ChevronDown, ChevronUp, Clock, GripVertical, MapPin, Plus, Trash2, AlertTriangle, ArrowRight, Loader2 } from 'lucide-react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { ChevronDown, ChevronUp, Clock, GripVertical, MapPin, Plus, Trash2, AlertTriangle, ArrowRight } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -18,6 +18,7 @@ import type {
   TripItineraryItem,
   TripRecord,
 } from '../../../data/models/types'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../../../components/ui/dialog'
 import type { LifeTranslate } from '../../life/lifeI18n'
 import { createItineraryDay, createItineraryItem, itineraryTypeOptions } from '../tripEditorModel'
 import { itineraryTypeStyle } from '../tripData'
@@ -93,125 +94,72 @@ const LocationPicker = ({
   initialQuery,
   countryCode,
   onPick,
-  onClose,
+  t,
 }: {
   initialQuery: string
   countryCode?: string
   onPick: (result: SearchResult) => void
-  onClose: () => void
+  t: ItineraryT
 }) => {
   const [query, setQuery] = useState(initialQuery)
-  const [results, setResults] = useState<SearchResult[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [response, setResponse] = useState<{ term: string; matches: SearchResult[] | null }>()
   const adapter = useMemo(() => pickMapProvider(countryCode), [countryCode])
-  const inputRef = useRef<HTMLInputElement>(null)
+  const term = query.trim()
+  // A previous search must never be selectable while the new term is debouncing.
+  const matches = response?.term === term ? response.matches : undefined
 
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
-
-  useEffect(() => {
-    const trimmed = query.trim()
-    if (trimmed.length < 2) {
-      setResults([])
-      setError(null)
-      return
-    }
+    if (term.length < 2) return
     let cancelled = false
-    setLoading(true)
-    setError(null)
     const handle = window.setTimeout(async () => {
       try {
-        const found = await adapter.searchPOI(trimmed)
-        if (!cancelled) setResults(found)
+        const found = await adapter.searchPOI(term)
+        if (!cancelled) setResponse({ term, matches: found })
       } catch {
-        if (!cancelled) setError('Search failed — check your connection.')
-      } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) setResponse({ term, matches: null })
       }
     }, 380)
     return () => {
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [query, adapter])
+  }, [term, adapter])
+
+  const status = term.length < 2 ? t('life.trips.place.short')
+    : matches === undefined ? t('life.trips.place.searching')
+    : matches === null ? t('life.trips.place.failed')
+    : matches.length === 0 ? t('life.trips.place.empty') : ''
 
   return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      style={{
-        position: 'absolute',
-        top: 36,
-        right: 0,
-        zIndex: 50,
-        width: 320,
-        background: 'var(--bg-elevated)',
-        border: `1px solid ${subtleBorder}`,
-        borderRadius: 12,
-        boxShadow: '0 6px 24px rgba(0, 0, 0, 0.14)',
-        padding: 12,
-        display: 'grid',
-        gap: 10,
-      }}
-    >
+    <>
+      <DialogTitle>{t('life.trips.place.choose')}</DialogTitle>
       <input
-        ref={inputRef}
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search a place (e.g. Tokyo Tower)"
+        onChange={(event) => {
+          if (event.target.value.trim() !== term) setResponse(undefined)
+          setQuery(event.target.value)
+        }}
+        placeholder={t('life.trips.place.search')}
+        aria-label={t('life.trips.place.search')}
         style={inputStyle}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onClose()
-          if (e.key === 'Enter' && results[0]) {
-            e.preventDefault()
-            onPick(results[0])
-          }
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || !matches?.[0]) return
+          event.preventDefault()
+          onPick(matches[0])
         }}
       />
-      {loading ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, ...tx(11, 500, muted) }}>
-          <Loader2 size={12} /> Searching…
-        </div>
-      ) : null}
-      {error ? <div style={{ ...tx(11, 500, 'var(--tone-urgent)') }}>{error}</div> : null}
-      {!loading && !error && results.length === 0 && query.trim().length >= 2 ? (
-        <div style={{ ...tx(11, 500, muted) }}>No results.</div>
-      ) : null}
-      {results.length > 0 ? (
-        <div style={{ display: 'grid', gap: 4, maxHeight: 260, overflowY: 'auto' }}>
-          {results.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => onPick(r)}
-              style={{
-                textAlign: 'left',
-                padding: '8px 10px',
-                borderRadius: 8,
-                border: `1px solid transparent`,
-                background: 'transparent',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--text-primary) 5%, transparent)' }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
-            >
-              <div style={tx(12, 600, ink)}>{r.name}</div>
-              {r.address ? <div style={{ ...tx(11, 400, muted), marginTop: 2 }}>{r.address}</div> : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-        <button
-          type="button"
-          onClick={onClose}
-          style={{ ...tx(11, 600, muted), border: 'none', background: 'transparent', cursor: 'pointer' }}
-        >
-          Cancel
-        </button>
+      <div className="trip-place-results">
+        <div role="status" style={tx(12, 500, matches === null ? 'var(--tone-urgent)' : muted)}>{status}</div>
+        {matches?.map(result => (
+          <button key={result.id} type="button" onClick={() => onPick(result)}>
+            <span style={tx(13, 600, ink)}>{result.name}</span>
+            {result.address && result.address !== result.name && (
+              <span style={tx(12, 400, muted)}>{result.address}</span>
+            )}
+          </button>
+        ))}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -248,65 +196,77 @@ const SortableItemRow = ({
     <div ref={setNodeRef} style={style}>
       <PaperCard style={{ padding: 14, borderColor: conflicting ? 'color-mix(in srgb, var(--tone-urgent) 45%, transparent)' : subtleBorder, boxShadow: conflicting ? '0 0 0 1px color-mix(in srgb, var(--tone-urgent) 18%, transparent)' : undefined }}>
         <div style={{ display: 'grid', gap: 10 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1.4fr 92px 92px 120px auto', gap: 10, alignItems: 'center' }}>
+          <div className="trip-activity-fields">
             <button
               {...attributes}
               {...listeners}
               type="button"
-              aria-label="Drag handle"
+              aria-label={t('life.trips.activity.drag')}
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'grab', color: muted, padding: 0 }}
             >
               <GripVertical size={16} />
             </button>
-            <input value={item.title} onChange={(e) => onPatch({ title: e.target.value })} style={inputStyle} placeholder="Activity" />
-            <input value={item.startTime ?? ''} onChange={(e) => onPatch({ startTime: e.target.value })} style={inputStyle} placeholder="09:00" aria-label="Start time" />
-            <input value={item.endTime ?? ''} onChange={(e) => onPatch({ endTime: e.target.value })} style={inputStyle} placeholder="10:30" aria-label="End time" />
-            <select value={item.type} onChange={(e) => onPatch({ type: e.target.value as TripItineraryItem['type'] })} style={inputStyle}>{itineraryTypeOptions.map((typeOpt) => <option key={typeOpt} value={typeOpt}>{typeOpt}</option>)}</select>
+            <input value={item.title} onChange={(e) => onPatch({ title: e.target.value })} style={inputStyle} aria-label={t('life.trips.activity.title')} placeholder={t('life.trips.activity.title')} />
+            <input value={item.startTime ?? ''} onChange={(e) => onPatch({ startTime: e.target.value })} style={inputStyle} placeholder="09:00" aria-label={t('life.trips.activity.start')} />
+            <input value={item.endTime ?? ''} onChange={(e) => onPatch({ endTime: e.target.value })} style={inputStyle} placeholder="10:30" aria-label={t('life.trips.activity.end')} />
+            <select
+              aria-label={t('life.trips.activity.category')}
+              value={item.type}
+              onChange={(e) => onPatch({ type: e.target.value as TripItineraryItem['type'] })}
+              style={inputStyle}
+            >
+              {itineraryTypeOptions.map(type => (
+                <option key={type} value={type}>{t(`life.trips.activity.${type}`)}</option>
+              ))}
+            </select>
             <DangerButton onClick={onRemove}><Trash2 size={14} /> {t('life.trips.detail.remove')}</DangerButton>
           </div>
-          <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
-            <input value={item.location} onChange={(e) => onPatch({ location: e.target.value })} style={inputStyle} placeholder="Location" />
-            <button
-              type="button"
-              aria-label="Pick location on map"
-              onClick={() => setPickerOpen((v) => !v)}
-              style={{
-                ...tx(11, 600, pinned ? 'var(--accent)' : ink),
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '0 12px',
-                border: `1px solid ${subtleBorder}`,
-                borderRadius: 12,
-                background: 'var(--bg-elevated)',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <MapPin size={13} />
-              {pinned ? 'Pinned' : 'Pin'}
-            </button>
-            {pickerOpen ? (
-              <LocationPicker
-                initialQuery={item.location || ''}
-                countryCode={countryCode}
-                onPick={(result) => {
-                  onPatch({
-                    location: result.name,
-                    geo: { lat: result.position.lat, lng: result.position.lng, address: result.address },
-                  })
-                  setPickerOpen(false)
-                }}
-                onClose={() => setPickerOpen(false)}
-              />
-            ) : null}
+          <div className="trip-activity-location">
+            <input value={item.location} onChange={(e) => onPatch({ location: e.target.value })} style={inputStyle} aria-label={t('life.trips.place.label')} placeholder={t('life.trips.place.label')} />
+            <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+              <DialogTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={t('life.trips.place.choose')}
+                  style={{
+                    ...tx(12, 600, pinned ? 'var(--accent)' : ink),
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '0 12px',
+                    border: `1px solid ${subtleBorder}`,
+                    borderRadius: 12,
+                    background: 'var(--bg-elevated)',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <MapPin size={13} />
+                  {t(pinned ? 'life.trips.place.pinned' : 'life.trips.place.pin')}
+                </button>
+              </DialogTrigger>
+              <DialogContent className="trip-place-search" closeLabel={t('life.trips.picker.close')} aria-describedby={undefined}>
+                <LocationPicker
+                  initialQuery={item.location || ''}
+                  countryCode={countryCode}
+                  t={t}
+                  onPick={(result) => {
+                    onPatch({
+                      location: result.name,
+                      geo: { lat: result.position.lat, lng: result.position.lng, address: result.address },
+                    })
+                    setPickerOpen(false)
+                  }}
+                />
+              </DialogContent>
+            </Dialog>
           </div>
-          <textarea value={item.notes ?? ''} onChange={(e) => onPatch({ notes: e.target.value })} style={textareaStyle} placeholder="Notes" />
+          <textarea value={item.notes ?? ''} onChange={(e) => onPatch({ notes: e.target.value })} style={textareaStyle} aria-label={t('life.trips.detail.notes')} placeholder={t('life.trips.detail.notes')} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ ...tx(10, 600, badge.text), background: badge.bg, borderRadius: 999, padding: '4px 8px', textTransform: 'capitalize', letterSpacing: '0.05em' }}>{item.type}</span>
+            <span style={{ ...tx(10, 600, badge.text), background: badge.bg, borderRadius: 999, padding: '4px 8px', textTransform: 'capitalize', letterSpacing: '0.05em' }}>{t(`life.trips.activity.${item.type}`)}</span>
             {conflicting ? (
               <span style={{ ...tx(10, 600, 'var(--tone-urgent)'), display: 'inline-flex', alignItems: 'center', gap: 4, background: 'var(--tone-urgent-wash)', borderRadius: 999, padding: '4px 8px' }}>
-                <AlertTriangle size={11} /> overlaps another activity
+                <AlertTriangle size={11} /> {t('life.trips.activity.overlap')}
               </span>
             ) : null}
           </div>
@@ -446,6 +406,8 @@ const DayCard = ({
     <PaperCard>
       <button
         type="button"
+        className="trip-day-heading"
+        aria-expanded={!collapsed}
         onClick={onToggleCollapse}
         style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', border: 'none', background: 'transparent', cursor: 'pointer' }}
       >
@@ -453,7 +415,7 @@ const DayCard = ({
           <div style={{ width: 32, height: 32, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in srgb, var(--text-primary) 7%, transparent)', ...tx(11, 600) }}>{day.day}</div>
           <div style={{ textAlign: 'left' }}>
             <p style={pf(15, 500)}>{day.label}</p>
-            <p style={tx(11, 400, 'color-mix(in srgb, var(--text-primary) 40%, transparent)')}>{day.date || 'Date pending'} · {day.items.length} items{conflicts.length ? ` · ${conflicts.length} conflict${conflicts.length > 1 ? 's' : ''}` : ''}</p>
+            <p style={tx(11, 400, 'color-mix(in srgb, var(--text-primary) 40%, transparent)')}>{day.date || t('life.trips.detail.datePending')} · {t('life.trips.detail.activityCount', { count: day.items.length })}{conflicts.length ? ` · ${t('life.trips.detail.conflictCount', { count: conflicts.length })}` : ''}</p>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -464,8 +426,8 @@ const DayCard = ({
       {!collapsed ? (
         <>
           <Hairline />
-          <div style={{ padding: 20, display: 'grid', gap: 14 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr auto', gap: 12 }}>
+          <div className="trip-day-body">
+            <div className="trip-day-fields">
               <input value={day.date} onChange={(e) => onPatchDay({ date: e.target.value })} style={inputStyle} placeholder="2026-04-18" />
               <input value={day.label} onChange={(e) => onPatchDay({ label: e.target.value })} style={inputStyle} placeholder="Day label" />
               <DangerButton onClick={onRemoveDay}><Trash2 size={14} /> {t('life.trips.detail.removeDay')}</DangerButton>
@@ -582,10 +544,10 @@ export const ItinerarySection = ({ trip, t, collapsedDays, setCollapsedDays, onC
     <section style={{ display: 'grid', gap: 14 }}>
       <SectionHeading
         title={t('life.trips.detail.itinerary')}
-        meta={`${trip.itinerary.length} days · ${totalActivities} activities${totalConflicts ? ` · ${totalConflicts} conflict${totalConflicts > 1 ? 's' : ''}` : ''}`}
+        meta={`${t('life.trips.days', { count: trip.itinerary.length })} · ${t('life.trips.detail.activityCount', { count: totalActivities })}${totalConflicts ? ` · ${t('life.trips.detail.conflictCount', { count: totalConflicts })}` : ''}`}
         action={(
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ViewToggle value={view} onChange={setView} />
+          <div className="trip-itinerary-actions">
+            <ViewToggle value={view} onChange={setView} t={t} />
             <InkButton onClick={() => onChange(normalizeDays([...trip.itinerary, createItineraryDay(trip.itinerary.length + 1)]))}>
               <Plus size={14} /> {t('life.trips.detail.addDay')}
             </InkButton>
@@ -637,8 +599,8 @@ export const ItinerarySection = ({ trip, t, collapsedDays, setCollapsedDays, onC
   )
 }
 
-const ViewToggle = ({ value, onChange }: { value: ViewMode; onChange: (v: ViewMode) => void }) => (
-  <div style={{ display: 'inline-flex', border: `1px solid ${subtleBorder}`, borderRadius: 999, padding: 2, background: 'var(--bg-elevated)' }} role="tablist" aria-label="View mode">
+const ViewToggle = ({ value, onChange, t }: { value: ViewMode; onChange: (v: ViewMode) => void; t: ItineraryT }) => (
+  <div style={{ display: 'inline-flex', border: `1px solid ${subtleBorder}`, borderRadius: 999, padding: 2, background: 'var(--bg-elevated)' }} role="tablist" aria-label={t('life.trips.detail.itinerary')}>
     {(['list', 'timeline', 'map'] as const).map((mode) => {
       const active = mode === value
       return (
@@ -658,7 +620,7 @@ const ViewToggle = ({ value, onChange }: { value: ViewMode; onChange: (v: ViewMo
             textTransform: 'capitalize',
           }}
         >
-          {mode}
+          {t(`life.trips.view.${mode}` as const)}
         </button>
       )
     })}

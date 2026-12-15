@@ -27,18 +27,18 @@ type AnimatedItemProps = {
 
 const AnimatedItem = ({ index, delay, className, children }: AnimatedItemProps) => {
   const ref = useRef<HTMLDivElement | null>(null)
-  const inView = useInView(ref, { amount: 0.5 })
+  const inView = useInView(ref, { once: true, amount: 'some' })
   const { reduceMotion } = useMotionPreference()
-  const staggerDelay = Math.min(index * delay, 0.24)
+  const staggerDelay = Math.min(index * delay, 0.08)
 
   return (
     <motion.div
       ref={ref}
       data-index={index}
       className={className}
-      layout="position"
-      initial={reduceMotion ? false : { scale: 0.7, opacity: 0 }}
-      animate={reduceMotion ? { scale: 1, opacity: 1 } : inView ? { scale: 1, opacity: 1 } : { scale: 0.7, opacity: 0 }}
+      layout={reduceMotion ? false : 'position'}
+      initial={reduceMotion ? false : { y: 4, opacity: 0.45 }}
+      animate={reduceMotion || inView ? { y: 0, opacity: 1 } : undefined}
       transition={
         reduceMotion
           ? { duration: 0 }
@@ -65,7 +65,7 @@ const AnimatedScrollList = <T,>({
   emptyState = null,
   showGradients = true,
   displayScrollbar = true,
-  itemDelay = 0.1,
+  itemDelay = 0.025,
   setListRef,
 }: AnimatedScrollListProps<T>) => {
   const listRef = useRef<HTMLDivElement | null>(null)

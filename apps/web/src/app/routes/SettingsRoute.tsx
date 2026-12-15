@@ -131,7 +131,6 @@ const conflictPreview = (document: Record<string, unknown>, entityType: string) 
 
 type ThemeSelection = 'system' | 'light' | 'dark'
 type SettingsSection = 'appearance' | 'experience' | 'weather' | 'integrations' | 'data' | 'legal' | 'feedback'
-type BaseSettingsSection = Exclude<SettingsSection, 'legal'>
 
 
 const SECTION_META_KEYS: Array<{
@@ -604,10 +603,9 @@ const SettingsRoute = () => {
   const [syncConflicts, setSyncConflicts] = useState<SyncConflictRecord[]>([])
   const [restoringConflictId, setRestoringConflictId] = useState<string | null>(null)
   const { enabled: cloudSyncEnabled, setEnabled: setCloudSyncEnabled, syncNow } = useSyncActions()
-  const [activeSection, setActiveSection] = useState<BaseSettingsSection>(() => new URLSearchParams(location.search).get('section') === 'data' ? 'data' : location.hash === '#sounds' ? 'experience' : 'appearance')
-  useEffect(() => {
-    if (new URLSearchParams(location.search).get('section') === 'data') setActiveSection('data')
-  }, [location.search])
+  const sectionParam = new URLSearchParams(location.search).get('section')
+  const activeSection = SECTION_META_KEYS.find(({ key }) => key !== 'legal' && key === sectionParam)?.key
+    ?? (location.hash === '#sounds' ? 'experience' : 'appearance')
   const [layoutLocked, setLayoutLocked] = useState(() => readLayoutLocked())
   const [autoPage, setAutoPage] = useState(() => readAutoPageEnabled())
   const [theme, setTheme] = useState<ThemeSelection>('system')
@@ -721,13 +719,20 @@ const SettingsRoute = () => {
     : (language === 'zh' ? '尚未获得云端确认' : 'Awaiting cloud confirmation')
 
 
+  // A mouse activation can fire both pointer and focus callbacks before the route commits.
+  const pendingSection = useRef<SettingsSection | null>(null)
+  useEffect(() => { pendingSection.current = null }, [location.key])
   const openSection = (section: SettingsSection) => {
+    if (section === resolvedSection || section === pendingSection.current) return
+    pendingSection.current = section
     if (section === 'legal') {
       navigate(LEGAL_ROOT_PATH)
       return
     }
-    setActiveSection(section)
-    if (isLegalSection) navigate(ROUTES.SETTINGS)
+    const params = new URLSearchParams(location.search)
+    if (section === 'appearance') params.delete('section')
+    else params.set('section', section)
+    navigate({ pathname: ROUTES.SETTINGS, search: params.toString() }, { replace: !isLegalSection })
   }
 
   const savePersonalApiKey = (service: PersonalApiKeyService) => {
@@ -1132,7 +1137,7 @@ const SettingsRoute = () => {
 
           <Card className="settings-page__content flex h-full min-h-0 flex-col bg-background/20 shadow-xl backdrop-blur dark:border-transparent">
             <CardContent className="flex min-h-0 flex-1 p-0">
-              <ScrollArea className="h-full min-h-0 flex-1">
+              <ScrollArea key={resolvedSection} className="h-full min-h-0 flex-1">
                 <div className="p-5 md:p-6">
                   <div className="space-y-4">
                       {resolvedSection === 'legal' ? <AnonymousCountsSetting language={language} /> : null}

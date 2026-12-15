@@ -207,7 +207,7 @@ const AppShell = ({ children }: AppShellProps) => {
               <span className="focus-shell__brand">Focus<span>&</span>go</span>
               <button type="button" aria-label={zh ? '搜索与命令' : 'Search and commands'} onClick={() => setCommandPaletteOpen(true)}><Search size={20} /></button>
             </header>
-            {drawerLayout && navigationOpen ? <button className="focus-shell__nav-backdrop" aria-label={zh ? '关闭导航' : 'Close navigation'} tabIndex={-1} onClick={() => setNavigationOpen(false)} /> : null}
+            {drawerLayout ? <button type="button" className="focus-shell__nav-backdrop" inert={!navigationOpen} aria-hidden="true" tabIndex={-1} onClick={() => setNavigationOpen(false)} /> : null}
             <div id="workspace-navigation" ref={navigationRef} className="focus-shell__navigation" inert={drawerLayout && !navigationOpen} role={drawerLayout && navigationOpen ? 'dialog' : undefined} aria-modal={drawerLayout && navigationOpen ? true : undefined} aria-label={drawerLayout ? (zh ? '工作区导航' : 'Workspace navigation') : undefined}
               onClickCapture={(event) => { if (drawerLayout && (event.target as HTMLElement).closest('a[href]')) setNavigationOpen(false) }}>
               <button className="focus-shell__nav-close" ref={navigationCloseRef} type="button" aria-label={zh ? '关闭导航' : 'Close navigation'} onClick={() => setNavigationOpen(false)}><X size={20} /></button>

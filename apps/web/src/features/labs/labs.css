@@ -176,8 +176,8 @@
     transform var(--motion-duration-base) var(--ease-emphasized, var(--ease-emphasized)),
     box-shadow var(--motion-duration-base) var(--ease-standard),
     border-color var(--motion-duration-base) var(--ease-standard);
-  animation: labs-card-in var(--motion-duration-slow) var(--ease-emphasized, var(--ease-emphasized)) both;
-  animation-delay: calc(var(--card-index, 0) * 60ms);
+  animation: labs-card-in var(--motion-duration-base) var(--ease-emphasized) backwards;
+  animation-delay: min(100ms, calc(var(--card-index, 0) * 24ms));
 }
 
 .labs-card:hover {
@@ -284,8 +284,8 @@
     border-color var(--motion-duration-base) var(--ease-standard),
     box-shadow var(--motion-duration-base) var(--ease-standard),
     transform var(--motion-duration-base) var(--ease-emphasized, var(--ease-emphasized));
-  animation: labs-card-in var(--motion-duration-slow) var(--ease-emphasized, var(--ease-emphasized)) both;
-  animation-delay: calc(var(--card-index, 0) * 50ms);
+  animation: labs-card-in var(--motion-duration-base) var(--ease-emphasized) backwards;
+  animation-delay: min(100ms, calc(var(--card-index, 0) * 24ms));
 }
 
 .labs-row:hover {

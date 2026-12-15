@@ -1,0 +1,93 @@
+.trip-section-heading, .trip-itinerary-actions {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+}
+.trip-day-body, .trip-day-fields, .trip-activity-fields, .trip-activity-location, .trip-checklist-head {
+  display: grid; min-width: 0; align-items: center; gap: 10px;
+}
+.trip-day-body { padding: 20px; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.trip-day-fields { grid-template-columns: 120px minmax(0, 1fr) auto; }
+.trip-activity-fields { grid-template-columns: auto minmax(0, 1.4fr) 92px 92px 120px auto; }
+.trip-activity-location { position: relative; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.trip-checklist-head { grid-template-columns: 72px minmax(0, 1fr) auto auto; }
+.trip-detail-page :is(.trip-day-fields, .trip-activity-fields, .trip-activity-location, .trip-checklist-head) > :is(input, select) {
+  width: 100%; min-width: 0;
+}
+
+@container workspace (max-width: 1080px) {
+  .trip-activity-fields { grid-template-columns: 32px repeat(2, minmax(0, 1fr)) auto; }
+  .trip-activity-fields input:first-of-type { grid-column: 2 / -1; }
+  .trip-activity-fields input:nth-of-type(2) { grid-column: 1 / 3; }
+  .trip-activity-fields select { grid-row: 3; grid-column: 1 / 4; }
+  .trip-activity-fields > button:last-child { grid-row: 3; }
+  .trip-activity-fields input:nth-of-type(3) { grid-column: 3 / -1; }
+}
+@container workspace (max-width: 680px) {
+  .trip-detail-page [data-section='itinerary'] > section { grid-template-columns: minmax(0, 1fr); }
+  .trip-day-body { gap: 10px; padding: 10px; }
+  .trip-day-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trip-day-fields input:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .trip-day-fields > button { justify-self: end; }
+  .trip-day-heading { padding: 12px !important; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .trip-activity-fields, .trip-day-fields { gap: 6px; }
+  .trip-activity-fields > *, .trip-day-fields > * { min-height: 42px; }
+  .trip-activity-location { grid-template-columns: minmax(0, 1fr); }
+  .trip-activity-location > button { min-height: 40px; justify-content: center; }
+  .trip-checklist-head { grid-template-columns: 56px minmax(0, 1fr); }
+  .trip-checklist-head > button { justify-self: end; }
+  .trip-itinerary-actions { width: 100%; }
+  .trip-itinerary-actions button { min-height: 40px; }
+}
+
+/* Keep the search field and close button in view while results scroll. */
+.trip-place-search, .trip-attachment-preview {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 16px; gap: 12px;
+  width: calc((100vw - 24px) / var(--overlay-scale, 1));
+  max-height: calc((100dvh - 24px) / var(--overlay-scale, 1));
+}
+/* Avoid moving the input when the debounced response arrives. */
+.trip-place-search { max-width: 420px; height: 380px; grid-template-rows: auto auto minmax(0, 1fr); }
+.trip-place-search > h2, .trip-attachment-preview > h2 {
+  margin-right: 42px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.trip-place-search > button, .trip-attachment-preview > button {
+  top: 8px; right: 8px; width: 40px; height: 40px;
+}
+.trip-place-search input { min-width: 0; }
+.trip-place-results {
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.trip-place-results [role="status"]:not(:empty) {
+  display: grid; align-items: center; text-align: center;
+  min-height: 75%; padding: 8px;
+}
+.trip-place-results > button {
+  display: grid; gap: 4px; width: 100%; min-height: 44px;
+  padding: 10px; text-align: left; border-radius: 10px;
+  overflow-wrap: anywhere; cursor: pointer;
+}
+.trip-place-results > button:hover, .trip-place-results > button:focus-visible {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+.trip-place-results > button:focus-visible { outline-offset: -2px; }
+.trip-attachment-open {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 160px;
+  min-width: 0; min-height: 40px; cursor: pointer;
+}
+.trip-attachment-open:focus-visible { outline-offset: -2px; }
+.trip-attachment-open:focus-visible img { outline: 2px solid var(--accent); outline-offset: -3px; }
+.trip-attachment-open img { width: 48px; height: 48px; object-fit: cover; }
+.trip-attachment-open > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-attachment-open > :is(svg, span:last-child) { flex-shrink: 0; }
+.trip-attachment-preview { width: fit-content; min-width: min(260px, 90vw); max-width: calc((100vw - 24px) / var(--overlay-scale, 1)); }
+.trip-attachment-preview > :is(img, embed) {
+  max-width: 100%; max-height: calc((100dvh - 24px) / var(--overlay-scale, 1) - 80px);
+  border-radius: 8px; justify-self: center; object-fit: contain;
+}
+.trip-attachment-preview > embed { width: 84vw; height: 84dvh; background: white; }
+.trip-attachment-fallback { max-width: 340px; display: grid; gap: 12px; }
+.trip-attachment-fallback a {
+  display: inline-flex; align-items: center; justify-self: start;
+  min-height: 44px; color: var(--accent); font-weight: 600; text-decoration: underline;
+}

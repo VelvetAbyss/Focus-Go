@@ -478,3 +478,19 @@
   padding: 0 10px;
   color: var(--ink-2);
 }
+
+.timeline-page__search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (hover: none), (pointer: coarse) {
+  .timeline-item__actions { opacity: 1; }
+  .timeline-item__actions :is(button, a) { min-height: 44px; min-width: 44px; }
+}
+@container workspace (max-width: 620px) {
+  .timeline-item { grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+  .timeline-item__actions { grid-column: 2; opacity: 1; flex-wrap: wrap; }
+  .timeline-item .timeline-item__meta { white-space: normal; overflow-wrap: anywhere; }
+  .timeline-page__stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+  .timeline-page__stats > div { flex-direction: column; padding: 10px 4px; gap: 4px; text-align: center; }
+}

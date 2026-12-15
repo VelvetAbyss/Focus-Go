@@ -973,6 +973,8 @@ export type TranslationKey =
   | 'focus.task.clear'
   | 'focus.empty.firstSession'
   | 'focus.breathe'
+  | 'focus.cancelBreathing'
+  | 'focus.afterBreathing'
   | 'focus.breatheIn'
   | 'focus.hold'
   | 'focus.breatheOut'
