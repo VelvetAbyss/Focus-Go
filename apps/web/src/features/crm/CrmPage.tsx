@@ -93,13 +93,6 @@ export function CrmWorkspace() {
   const selectCustomer = (c: CrmCustomer) => {
     setParams({ mode: c.mode, customer: c.id }); setEditor(null); setError(''); setDuplicateId(undefined)
     setDrafts(all => all[c.id] ? all : { ...all, [c.id]: freshDraft() })
-    requestAnimationFrame(() => {
-      const pane = detailRef.current
-      if (!pane) return
-      pane.focus({ preventScroll: true })
-      if (window.matchMedia('(min-width: 701px)').matches) pane.scrollTop = 0
-      else pane.scrollIntoView({ block: 'start' })
-    })
   }
   const jumpToSection = (id: string) => {
     const target = document.getElementById(`crm-${id}`)
@@ -115,6 +108,15 @@ export function CrmWorkspace() {
   }
   const current = data.customers.find(c => c.id === selectedId)
   const selected = current?.mode === mode ? current : undefined
+  // A new record can arrive through the live query after the URL has already changed.
+  useEffect(() => {
+    if (!selected?.id || editor) return
+    const pane = detailRef.current
+    if (!pane) return
+    pane.focus({ preventScroll: true })
+    if (window.matchMedia('(min-width: 701px)').matches) pane.scrollTop = 0
+    else pane.scrollIntoView?.({ block: 'start', behavior: 'instant' })
+  }, [selected?.id, editor])
   const allCustomers = data.customers.filter(c => c.mode === mode)
   const active = allCustomers.filter(c => !c.archivedAt)
   const taskIndex = useMemo(() => {
@@ -138,6 +140,7 @@ export function CrmWorkspace() {
   })
   const todayComplete = view === 'today' && filter === 'all' && !query && active.length > 0 && !filtered.length
   const visibleIds = new Set(filtered.map(c => c.id))
+  const checkedVisible = checked.filter(id => visibleIds.has(id))
   const activeIds = new Set(active.map(c => c.id))
   const modeIds = new Set(allCustomers.map(c => c.id))
   const lifetimeWon = data.deals.filter(d => modeIds.has(d.customerId) && d.stage === 'won')
@@ -170,8 +173,8 @@ export function CrmWorkspace() {
     </header>
     <div className="crm-summary" id="crm-overview" hidden={headerCollapsed}>
       <div className="crm-agenda-summary"><span className="crm-summary-caption"><CalendarDays size={15} />{t('今日行动', 'TODAY’S AGENDA')}</span><div>
-        <button disabled={!!editor} onClick={() => { setFilter('due'); setView('today'); setParams({ mode }) }}><strong>{due.length}</strong><span>{t('到期需跟进', 'Due to follow up')}<ArrowUpRight size={13} /></span></button>
-        <button disabled={!!editor} onClick={() => { setFilter('unplanned'); setView('today'); setParams({ mode }) }}><strong>{unplanned.length}</strong><span>{t('待安排下一步', 'No next step')}<ArrowUpRight size={13} /></span></button>
+        <button disabled={!!editor} onClick={() => { setChecked([]); setFilter('due'); setView('today'); setParams({ mode }) }}><strong>{due.length}</strong><span>{t('到期需跟进', 'Due to follow up')}<ArrowUpRight size={13} /></span></button>
+        <button disabled={!!editor} onClick={() => { setChecked([]); setFilter('unplanned'); setView('today'); setParams({ mode }) }}><strong>{unplanned.length}</strong><span>{t('待安排下一步', 'No next step')}<ArrowUpRight size={13} /></span></button>
       </div></div>
       <div className="crm-sales-summary"><span className="crm-summary-caption"><TrendingUp size={15} />{mode === 'b2b' ? t('进行中商机', 'OPEN OPPORTUNITIES') : t('进行中购买意向', 'OPEN PURCHASES')}</span><div><strong>{deals.filter(isOpenDeal).length}</strong><span>{totals(deals.filter(isOpenDeal))}</span></div></div>
       <div className="crm-won-summary"><span className="crm-summary-caption"><CircleCheck size={15} />{mode === 'b2b' ? t('已赢单 · 累计', 'WON · ALL TIME') : t('已成交 · 累计', 'PURCHASED · ALL TIME')}</span><div><strong className="crm-summary-money">{totals(lifetimeWon)}</strong></div></div>
@@ -183,7 +186,7 @@ export function CrmWorkspace() {
     <div className={`crm-workspace ${selected || editor ? 'has-detail' : ''} ${view === 'pipeline' ? 'is-pipeline' : ''}`}>
       <section className="crm-list-pane" aria-label={t('客户列表', 'Customer list')}>
         <div className="crm-list-toolbar"><label className="crm-search"><Search size={16} /><input aria-label={t('搜索客户', 'Search customers')} placeholder={t('搜索名称、联系人、需求…', 'Search names, contacts, needs…')} value={query} onChange={e => { setQuery(e.target.value); setChecked([]) }} /></label><label className="crm-filter"><ListFilter size={15} /><select aria-label={t('筛选客户', 'Filter customers')} value={filter} onChange={e => { setFilter(e.target.value as Filter); setChecked([]) }}>{Object.entries({ all: t('全部客户', 'All customers'), due: t('到期跟进', 'Due follow-ups'), unplanned: t('未安排下一步', 'No next step'), archived: t('已归档', 'Archived') }).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label></div>
-        {checked.length > 0 && <div className="crm-bulk"><span>{t(`已选 ${checked.length} 位`, `${checked.length} selected`)}</span><button disabled={busy || !!editor} onClick={() => void archive(checked, filter !== 'archived')}>{filter === 'archived' ? t('恢复所选', 'Restore selected') : t('归档所选', 'Archive selected')}</button><button onClick={() => setChecked([])}>{t('取消选择', 'Clear')}</button></div>}
+        {checkedVisible.length > 0 && <div className="crm-bulk"><span>{t(`已选 ${checkedVisible.length} 位`, `${checkedVisible.length} selected`)}</span><button disabled={busy || !!editor} onClick={() => void archive(checkedVisible, filter !== 'archived')}>{filter === 'archived' ? t('恢复所选', 'Restore selected') : t('归档所选', 'Archive selected')}</button><button onClick={() => setChecked([])}>{t('取消选择', 'Clear')}</button></div>}
         {view === 'pipeline' ? <div className="crm-pipeline">{STAGES.map(stage => {
           const stageDeals = data.deals.filter(d => d.stage === stage && visibleIds.has(d.customerId))
           return <section className="crm-stage" data-stage={stage} key={stage}><header><h3><StageChip stage={stage}>{stageLabel(stage, mode, zh)}</StageChip></h3><span>{stageDeals.length}</span></header><p>{totals(stageDeals)}</p>{stageDeals.map(deal => { const c = data.customers.find(c => c.id === deal.customerId)!; return <button className="crm-deal-card" key={deal.id} disabled={!!editor} onClick={() => selectCustomer(c)}><span className="crm-deal-customer"><CustomerAvatar name={c.name} />{c.name}</span><strong>{deal.title}</strong><b>{money(deal.amount, deal.currency)}</b><small><CalendarDays size={12} />{deal.expectedCloseDate || t('未设成交日期', 'No close date')}</small></button> })}{stageDeals.length === 0 && <div className="crm-stage-empty">{t('机会会在这里汇集', 'Opportunities land here')}</div>}</section>
@@ -195,7 +198,7 @@ export function CrmWorkspace() {
             <input type="checkbox" aria-label={`${t('选择', 'Select')} ${c.name}`} checked={checked.includes(c.id)} onChange={e => setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id))} />
             <button className="crm-customer-select" disabled={!!editor} aria-pressed={selected?.id === c.id} onClick={() => selectCustomer(c)}><CustomerAvatar name={c.name} /><span className="crm-row-main"><strong>{c.name}</strong><span>{c.mode === 'b2b' ? c.contacts[0]?.name || c.industry || t('企业客户', 'Company') : wonCount > 1 ? t(`已购买 ${wonCount} 次`, `${wonCount} purchases`) : c.source || t('个人客户', 'Individual')}{c.owner && ` · ${c.owner}`}</span><small className={overdue ? 'crm-overdue' : ''}><Clock3 size={12} />{c.archivedAt ? t('已归档', 'Archived') : c.doNotContact ? t('已暂停联系', 'Do not contact') : next ? `${next.dueDate || t('未排期', 'Unscheduled')} · ${next.title.replace(`${c.name} · `, '')}` : t('待安排下一步', 'Plan the next step')}</small>{currentDeal && <span className="crm-row-stage"><StageChip stage={currentDeal.stage}>{stageLabel(currentDeal.stage, mode, zh)}</StageChip></span>}</span><ChevronRight className="crm-row-chevron" size={16} /></button>
           </div>
-        })}{filtered.length > rowLimit && <button className="crm-load-more" onClick={() => setRowLimit(n => n + 100)}>{t(`继续显示 · 还有 ${filtered.length - rowLimit} 位客户`, `Show more · ${filtered.length - rowLimit} remaining`)}</button>}{filtered.length > 0 && <button className="crm-list-add" disabled={!!editor || busy} onClick={() => setEditor({ kind: 'customer' })}><Plus size={15} />{t('添加客户', 'Add customer')}</button>}{filtered.length === 0 && <div className="crm-empty"><Users size={28} strokeWidth={1.3} /><h2>{active.length === 0 && filter === 'all' && !query ? t('从一位客户开始', 'Start with one customer') : todayComplete ? t('今天的跟进已安排妥当', 'You’re all set for today') : t('没有符合条件的客户', 'No matching customers')}</h2><p>{active.length === 0 && filter === 'all' && !query ? t('记录需求、安排跟进，让每段关系都有下一步。', 'Capture their needs and give each relationship a next step.') : todayComplete ? t('查看全部客户，继续经营每一段关系。', 'Visit all customers to keep your relationships moving.') : t('试试其他关键词或筛选条件。', 'Try another search or filter.')}</p><button disabled={!!editor} onClick={() => active.length === 0 && filter === 'all' && !query ? setEditor({ kind: 'customer' }) : (setQuery(''), setFilter('all'), todayComplete && setView('customers'))}>{active.length === 0 && filter === 'all' && !query ? t('添加第一位客户', 'Add your first customer') : todayComplete ? t('查看全部客户', 'View all customers') : t('清除筛选', 'Clear filters')}</button></div>}</>}
+        })}{filtered.length > rowLimit && <button className="crm-load-more" onClick={() => setRowLimit(n => n + 100)}>{t(`继续显示 · 还有 ${filtered.length - rowLimit} 位客户`, `Show more · ${filtered.length - rowLimit} remaining`)}</button>}{filtered.length > 0 && <button className="crm-list-add" disabled={!!editor || busy} onClick={() => setEditor({ kind: 'customer' })}><Plus size={15} />{t('添加客户', 'Add customer')}</button>}{filtered.length === 0 && <div className="crm-empty"><Users size={28} strokeWidth={1.3} /><h2>{active.length === 0 && filter === 'all' && !query ? t('从一位客户开始', 'Start with one customer') : todayComplete ? t('今天的跟进已安排妥当', 'You’re all set for today') : t('没有符合条件的客户', 'No matching customers')}</h2><p>{active.length === 0 && filter === 'all' && !query ? t('记录需求、安排跟进，让每段关系都有下一步。', 'Capture their needs and give each relationship a next step.') : todayComplete ? t('查看全部客户，继续经营每一段关系。', 'Visit all customers to keep your relationships moving.') : t('试试其他关键词或筛选条件。', 'Try another search or filter.')}</p><button disabled={!!editor} onClick={() => active.length === 0 && filter === 'all' && !query ? setEditor({ kind: 'customer' }) : (setChecked([]), setQuery(''), setFilter('all'), todayComplete && setView('customers'))}>{active.length === 0 && filter === 'all' && !query ? t('添加第一位客户', 'Add your first customer') : todayComplete ? t('查看全部客户', 'View all customers') : t('清除筛选', 'Clear filters')}</button></div>}</>}
       </section>
       <section className="crm-detail" ref={detailRef} tabIndex={-1} aria-label={t('客户工作台', 'Customer workspace')}>
         {editor?.kind === 'customer' ? <CustomerForm key={editor.customer?.id ?? mode} mode={mode} customer={editor.customer} zh={zh} busy={busy} onCancel={() => setEditor(null)} onSave={value => void run(async () => { const c = await crmRepo.saveCustomer(value, editor.customer?.id); selectCustomer(c); setMessage(t('客户已保存。', 'Customer saved.')) })} /> : editor?.kind === 'deal' && selected ? <DealForm key={editor.deal?.id ?? 'new'} deal={editor.deal} customer={selected} zh={zh} busy={busy} onCancel={() => setEditor(null)} onSave={value => void run(async () => { await crmRepo.saveDeal(value, editor.deal?.id); setEditor(null); setMessage(t('商机已保存。', 'Opportunity saved.')) })} /> : selected ? <>

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRight, BookOpen, RotateCcw, Shuffle } from 'lucide-react'
 import { SymbolicShell, SymbolicTabs, DataStatus } from '../symbolic/SymbolicShell'
 import { useSymbolic, useSymbolicCopy, useSymbolicNow } from '../symbolic/useSymbolic'
@@ -31,8 +31,10 @@ function TarotWorkspace({ owner, readings, sessions, timeZone }: { owner: string
  const [review, setReview] = useState(false), [reverse, setReverse] = useState(true)
  const [sessionId, setSessionId] = useState<string | null>(null), [readingId, setReadingId] = useState<string | null>(null)
  const [fresh, setFresh] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
+ const step = useRef<HTMLElement>(null)
+ const pendingFocus = useRef<'review' | 'deck' | 'reveal' | null>(null)
  const navigation = useRef(0), operation = useRef(0)
- const invalidateNavigation = () => { navigation.current += 1; operation.current += 1; setBusy(false); setError('') }
+ const invalidateNavigation = () => { pendingFocus.current = null; navigation.current += 1; operation.current += 1; setBusy(false); setError('') }
  const todayId = dailyReadingId(now, timeZone)
  const active = readings.find(r => r.id === readingId) ?? (tab === 'daily' ? readings.find(r => r.id === todayId && !r.archived) : undefined)
  const session = sessions.find(s => s.id === sessionId && !s.completedReadingId && (s.spread !== 'daily' || s.dateKey === localDateKey(now, timeZone) && s.timeZone === timeZone)) ?? (!fresh && !active ? sessions.find(s => !s.completedReadingId && (tab === 'daily' ? s.spread === 'daily' && s.dateKey === localDateKey(now, timeZone) && s.timeZone === timeZone : tab === 'question' && s.spread !== 'daily')) : undefined)
@@ -40,6 +42,19 @@ function TarotWorkspace({ owner, readings, sessions, timeZone }: { owner: string
  const selectedContext = active ? active.context ?? defaultTarotContext() : session?.context ?? context
  const positions = active?.contentVersion === '1' ? legacySpreadPositions(active.spread) : spreadPositions(active?.spread ?? session?.spread ?? spread, selectedContext)
  const fullSelection = session && session.selected.length === positions.length
+ // Advance focus only for a deliberate action, never when restoring a saved reading.
+ useLayoutEffect(() => {
+   const target = pendingFocus.current
+   if (!target || busy) return
+   if (error) { pendingFocus.current = null; return }
+   const next = target === 'review' ? step.current : step.current?.querySelector<HTMLElement>(
+     target === 'deck' ? '.tarot-deck-card:enabled' : '.tarot-card-button:enabled'
+   )
+   if (!next) return
+   pendingFocus.current = null
+   next.focus({ preventScroll: true })
+   next.scrollIntoView?.({ block: target === 'review' ? 'start' : 'center', behavior: 'instant' })
+ }, [active, busy, error, review, session])
  const perform = async (action: (navigationId: number) => Promise<unknown>) => {
   const navigationId = navigation.current, operationId = ++operation.current
   setBusy(true); setError('')
@@ -52,7 +67,7 @@ function TarotWorkspace({ owner, readings, sessions, timeZone }: { owner: string
  }
  const finish = async (current: TarotSession, navigationId: number) => {
   const saved = await finishTarotSession(owner, current.id, buildTarotReports(current))
-  if (navigationId === navigation.current) { setReadingId(saved.id); setSessionId(null) }
+  if (navigationId === navigation.current) { pendingFocus.current = 'reveal'; setReadingId(saved.id); setSessionId(null) }
  }
  const pick = (index: number) => perform(async navigationId => {
   if (!session) return
@@ -63,7 +78,7 @@ function TarotWorkspace({ owner, readings, sessions, timeZone }: { owner: string
   const ctx = spread === 'daily' ? { ...defaultTarotContext(), question: text('今天我可以留意什么？', 'What can I pay attention to today?') } : context
   if (validateTarotContext(ctx, spread)) throw new Error('Invalid question')
   const saved = await startTarotSession(owner, { spread, timeZone, reverse, question: ctx.question, context: ctx })
-  if (navigationId === navigation.current) { setSessionId(saved.id); setReadingId(null); setFresh(false) }
+  if (navigationId === navigation.current) { pendingFocus.current = 'deck'; setSessionId(saved.id); setReadingId(null); setFresh(false) }
  })
  const switchTab = (value: Tab) => { invalidateNavigation(); setTab(value); setReadingId(null); setSessionId(null); setFresh(false) }
  const allRevealed = active?.cards.every(c => c.revealed)
@@ -72,7 +87,7 @@ function TarotWorkspace({ owner, readings, sessions, timeZone }: { owner: string
   {error && <p className="symbolic-error" role="alert">{error}</p>}
   {(tab === 'daily' || tab === 'question') && <>
    <div className="tarot-controls"><span className="symbolic-eyebrow">{active ? spreadName(active.spread, language) : session ? spreadName(session.spread, language) : tab === 'daily' ? text('留给今天的一张牌','ONE CARD FOR TODAY') : text('先把问题说清楚','BEGIN WITH THE QUESTION')}</span><span className="symbolic-note">{active?.dateKey ?? localDateKey(now, timeZone)} · {active?.timeZone ?? timeZone}</span></div>
-   {!active && !session && tab === 'question' && !review && <form className="symbolic-panel tarot-question-form" onSubmit={event => { event.preventDefault(); if (!validateTarotContext(context, spread)) setReview(true) }}>
+   {!active && !session && tab === 'question' && !review && <form className="symbolic-panel tarot-question-form" onSubmit={event => { event.preventDefault(); if (!validateTarotContext(context, spread)) { pendingFocus.current = 'review'; setReview(true) } }}>
     <fieldset><legend>{text('01 · 选择主题','01 · Choose a topic')}</legend><div className="tarot-topic-options">{(['general','career','money','love'] as const).map(topic => <button key={topic} type="button" aria-pressed={context.topic === topic} onClick={() => setContext({ ...context, topic, intent: context.intent === 'relationship' && topic !== 'love' ? 'action' : context.intent })}>{tarotTopicName(topic, language)}</button>)}</div></fieldset>
     <label>{text('02 · 你想问什么？','02 · What would you like to explore?')}<textarea required value={context.question} maxLength={300} rows={3} placeholder={text('例如：推进这个项目，我下一步该怎样做？','For example: What can I do next to move this project forward?')} onChange={event => setContext({ ...context, question: event.target.value })}/></label>
     <label>{text('03 · 这次更想看哪一面？','03 · What is the focus?')}<select value={context.intent} onChange={event => setContext({ ...context, intent: event.target.value as TarotContext['intent'] })}><option value="action">{text('看清阻力与下一步行动','Understand friction and the next step')}</option><option value="development">{text('观察事情发展的趋势','Explore a developing situation')}</option><option value="choice">{text('比较两个具体选项','Compare two specific options')}</option>{context.topic === 'love' && <option value="relationship">{text('理解关系中的相处模式','Understand relationship patterns')}</option>}</select></label>
@@ -81,12 +96,12 @@ function TarotWorkspace({ owner, readings, sessions, timeZone }: { owner: string
     <p className="symbolic-note">{text('解读按主题、问题方向与牌位展开。写具体一点，之后更容易用实际处境核对。','The reading uses your topic, question focus and card positions. A concrete question makes it easier to relate the result to real circumstances.')}</p>
     <button className="symbolic-button symbolic-button--primary" disabled={Boolean(validateTarotContext(context, spread))}>{text('查看推荐牌阵','See recommended spread')}<ArrowRight size={14}/></button>
    </form>}
-   {!active && !session && (tab === 'daily' || review) && <section className="symbolic-panel tarot-spread-review">
+   {!active && !session && (tab === 'daily' || review) && <section ref={step} tabIndex={-1} className="symbolic-panel tarot-spread-review">
     <div><span className="symbolic-eyebrow">{tab === 'daily' ? text('每日一牌','DAILY CARD') : text('为这个问题推荐','RECOMMENDED FOR YOUR QUESTION')}</span><h2>{spreadName(spread, language)}</h2><p>{tab === 'daily' ? text('亲手从 78 张牌中选出一张。今天首次抽取后固定，页面与 widget 显示同一张。','Choose one card yourself from all 78. Your first draw is fixed for today and shared by this page and the widget.') : context.question}</p></div>
     <ol className="tarot-position-outline">{positions.map((p, i) => <li key={p.role}><span>{String(i + 1).padStart(2, '0')}</span><div><strong>{p.name[language === 'zh' ? 0 : 1]}</strong><p>{p.purpose[language === 'zh' ? 0 : 1]}</p></div></li>)}</ol>
     <div className="symbolic-section-head"><label className="symbolic-check"><input type="checkbox" checked={reverse} onChange={event => setReverse(event.target.checked)}/>{text('包含逆位','Include reversals')}</label><div className="tarot-form-actions">{review && <button className="symbolic-button" disabled={busy} onClick={() => setReview(false)}>{text('修改问题','Edit question')}</button>}<button className="symbolic-button symbolic-button--primary" disabled={busy} onClick={() => void begin()}><Shuffle size={15}/>{busy ? text('正在洗牌与保存…','Shuffling and saving…') : text('确认并洗牌','Confirm and shuffle')}</button></div></div>
    </section>}
-   {session && <section className="tarot-table tarot-selection-table">
+   {session && <section ref={step} className="tarot-table tarot-selection-table">
     <div className="tarot-table-heading"><span className="symbolic-eyebrow">{text('牌已洗好，交给你的选择','SHUFFLED. YOUR CHOICE NOW.')}</span><h2>{session.context.question}</h2><p role="status" aria-live="polite">{fullSelection ? text('已选齐。保存完成后，就可以逐张翻开。','Selection complete. Once saved, reveal the cards one by one.') : text(`已选 ${session.selected.length} / ${positions.length} 张 · 接下来选择「${positions[session.selected.length].name[0]}」`, `${session.selected.length} / ${positions.length} selected · Next: ${positions[session.selected.length].name[1]}`)}</p></div>
     <div className="tarot-chosen-slots">{positions.map((p, i) => <div key={p.role} data-selected={i < session.selected.length}><span>{i < session.selected.length ? text('已选定','Selected') : String(i + 1).padStart(2,'0')}</span><strong>{p.name[language === 'zh' ? 0 : 1]}</strong></div>)}</div>
     {!fullSelection && <div className="tarot-deck-grid" aria-label={text('78 张牌背，按选择顺序放入牌阵','78 face-down cards; picks fill the spread in order')}>{session.deck.map((_, i) => <button key={i} className="tarot-deck-card" aria-label={text(`选择第 ${i + 1} 张牌`, `Choose card ${i + 1}`)} aria-pressed={session.selected.includes(i)} disabled={busy || session.selected.includes(i)} onClick={() => void pick(i)}><TarotArt back/><span>{session.selected.includes(i) ? '✓' : i + 1}</span></button>)}</div>}
@@ -95,7 +110,7 @@ function TarotWorkspace({ owner, readings, sessions, timeZone }: { owner: string
     <p className="symbolic-note tarot-selection-note">{text('选择会保存，刷新后可以继续；选中的牌不会因刷新而更换。','Selections are saved. Refreshing lets you continue without changing selected cards.')}</p>
    </section>}
    {active && <>
-    <section className="tarot-table"><div className="tarot-table-heading"><span className="symbolic-eyebrow">{text('你的牌阵','YOUR SPREAD')}</span><h2>{active.question || text('今天我可以留意什么？','What can I pay attention to today?')}</h2><p>{text('按顺序逐张翻开。所有牌揭示后，阅读完整的综合解读。','Reveal the cards in order. The complete reading appears after all cards are revealed.')}</p></div>
+    <section ref={step} className="tarot-table"><div className="tarot-table-heading"><span className="symbolic-eyebrow">{text('你的牌阵','YOUR SPREAD')}</span><h2>{active.question || text('今天我可以留意什么？','What can I pay attention to today?')}</h2><p>{text('按顺序逐张翻开。所有牌揭示后，阅读完整的综合解读。','Reveal the cards in order. The complete reading appears after all cards are revealed.')}</p></div>
      <div className={`tarot-spread tarot-spread--${active.cards.length}`}>{active.cards.map((entry, i) => { const card = tarotById.get(entry.id)!; const next = active.cards.findIndex(c => !c.revealed); return <div className="tarot-slot" key={i}><small>{positions[i]?.name[language === 'zh' ? 0 : 1]}</small><button className="tarot-card-button" disabled={busy || entry.revealed || next !== i} aria-label={entry.revealed ? `${cardName(card, language)} · ${entry.reversed ? text('逆位','Reversed') : text('正位','Upright')}` : text(`翻开第 ${i + 1} 张牌`, `Reveal card ${i + 1}`)} onClick={() => void perform(() => updateReading(owner, active.id, { reveal: i }))}><TarotArt card={entry.revealed ? card : undefined} back={!entry.revealed} reversed={entry.revealed && entry.reversed}/></button><strong>{entry.revealed ? cardName(card, language) : next === i ? text('轻触翻开','Tap to reveal') : text('稍后揭示','Reveal in order')}</strong><span>{entry.revealed ? entry.reversed ? text('逆位','Reversed') : text('正位','Upright') : ' '}</span></div> })}</div>
      {active.spread !== 'daily' && allRevealed && <button className="symbolic-button tarot-table-button" onClick={() => { invalidateNavigation(); setReadingId(null); setSessionId(null); setContext(defaultTarotContext()); setReview(false); setFresh(true); setTab('question') }}><RotateCcw size={14}/>{text('开始新的问题','Begin a new question')}</button>}
     </section>

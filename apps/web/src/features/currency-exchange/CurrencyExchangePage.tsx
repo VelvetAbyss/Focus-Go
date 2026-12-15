@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { ArrowLeftRight, Plus, X } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -39,6 +39,7 @@ export default function CurrencyExchangePage() {
   const [base, setBase] = useState('USD')
   const [amount, setAmount] = useState('100')
   const [targets, setTargets] = useState(defaultTargets)
+  const rows = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState('CNY')
   const [add, setAdd] = useState('')
   const [period, setPeriod] = useState<Period>('1m')
@@ -77,6 +78,14 @@ export default function CurrencyExchangePage() {
     const nextTargets = [...new Set([base, ...targets.filter(code => code !== next)])]
     setBase(next); setTargets(nextTargets); if (selected === next) setSelected(base)
   }
+  const removeTarget = (code: string) => {
+    const next = targets.filter(item => item !== code)
+    if (!next.length) return
+    const neighbor = next[Math.min(targets.indexOf(code), next.length - 1)]
+    setTargets(next)
+    if (selected === code) setSelected(neighbor)
+    rows.current?.querySelector<HTMLButtonElement>(`[data-currency="${neighbor}"]`)?.focus()
+  }
   if (!ready) return <BrandLoader variant="inline" />
   if (!installed) return <Navigate to={ROUTES.LABS} replace />
   return <div className="module-page-shell currency-page">
@@ -85,7 +94,7 @@ export default function CurrencyExchangePage() {
       <label className="currency-label" htmlFor="currency-amount">{zh ? '基准金额与货币' : 'Amount and base currency'}</label>
       <div className="currency-input"><input id="currency-amount" type="number" min="0" step="any" value={amount} onChange={e => setAmount(e.target.value)} /><select aria-label={zh ? '基准货币' : 'Base currency'} value={base} onChange={e => changeBase(e.target.value)}>{Object.entries(currencies).sort(([a], [b]) => a.localeCompare(b)).map(([code]) => <option key={code} value={code}>{code} · {currencyName(code)}</option>)}{!currencies[base] && <option value={base}>{base}</option>}</select></div>
       <h3>{zh ? '换算结果' : 'Converted amounts'}</h3>
-      <div className="currency-rows">{targets.map(code => <div className={`currency-row ${selected === code ? 'is-selected' : ''}`} key={code}><button className="currency-row-select" onClick={() => setSelected(code)} aria-pressed={selected === code}><strong>{code}</strong><span>{currencyName(code)}</span><b>{rates?.rates[code] && amount !== '' && Number(amount) >= 0 ? format(Number(amount) * rates.rates[code], 2) : '—'}</b></button><button className="currency-remove" disabled={targets.length === 1} aria-label={`${zh ? '移除' : 'Remove'} ${code}`} onClick={() => { const next = targets.filter(item => item !== code); setTargets(next); if (selected === code) setSelected(next[0]) }}><X size={16} /></button></div>)}</div>
+      <div className="currency-rows" ref={rows}>{targets.map(code => <div className={`currency-row ${selected === code ? 'is-selected' : ''}`} key={code}><button className="currency-row-select" data-currency={code} onClick={() => setSelected(code)} aria-pressed={selected === code}><strong>{code}</strong><span>{currencyName(code)}</span><b>{rates?.rates[code] && amount !== '' && Number(amount) >= 0 ? format(Number(amount) * rates.rates[code], 2) : '—'}</b></button><button className="currency-remove" disabled={targets.length === 1} aria-label={`${zh ? '移除' : 'Remove'} ${code}`} onClick={() => removeTarget(code)}><X size={16} /></button></div>)}</div>
       <div className="currency-add"><select aria-label={zh ? '选择货币' : 'Choose currency'} value={add} onChange={e => setAdd(e.target.value)}><option value="">{zh ? '选择货币' : 'Choose currency'}</option>{available.map(code => <option key={code} value={code}>{code} · {currencyName(code)}</option>)}</select><button disabled={!available.includes(add)} onClick={() => { setTargets([...targets, add]); setAdd('') }}><Plus size={16} /> {zh ? '添加' : 'Add'}</button></div>
       <p className="currency-note">{status === 'loading' ? (zh ? '正在获取汇率…' : 'Loading rates…') : status === 'error' ? (zh ? '汇率获取失败，请检查网络后重试。' : 'Could not load rates. Check your connection and retry.') : `${zh ? '数据日期' : 'Rate date'}: ${rates?.date}`} {status === 'error' && <button onClick={() => setRetry(value => value + 1)}>{zh ? '重试' : 'Retry'}</button>}</p>
     </section><section className="currency-panel currency-trend"><div className="currency-trend-head"><h2>{base} / {selected} {zh ? '汇率走势' : 'exchange rate'}</h2><button onClick={() => changeBase(selected)}><ArrowLeftRight size={16} /> {zh ? '切换货币' : 'Swap'}</button></div>

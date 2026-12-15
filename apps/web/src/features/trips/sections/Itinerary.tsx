@@ -1,3 +1,4 @@
+import { navigateTabs } from '../../../shared/ui/tabNavigation'
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown, ChevronUp, Clock, GripVertical, MapPin, Plus, Trash2, AlertTriangle, ArrowRight } from 'lucide-react'
 import {
@@ -600,7 +601,7 @@ export const ItinerarySection = ({ trip, t, collapsedDays, setCollapsedDays, onC
 }
 
 const ViewToggle = ({ value, onChange, t }: { value: ViewMode; onChange: (v: ViewMode) => void; t: ItineraryT }) => (
-  <div style={{ display: 'inline-flex', border: `1px solid ${subtleBorder}`, borderRadius: 999, padding: 2, background: 'var(--bg-elevated)' }} role="tablist" aria-label={t('life.trips.detail.itinerary')}>
+  <div style={{ display: 'inline-flex', border: `1px solid ${subtleBorder}`, borderRadius: 999, padding: 2, background: 'var(--bg-elevated)' }} role="tablist" onKeyDown={navigateTabs} aria-label={t('life.trips.detail.itinerary')}>
     {(['list', 'timeline', 'map'] as const).map((mode) => {
       const active = mode === value
       return (
@@ -609,6 +610,7 @@ const ViewToggle = ({ value, onChange, t }: { value: ViewMode; onChange: (v: Vie
           type="button"
           role="tab"
           aria-selected={active}
+          tabIndex={active ? 0 : -1}
           onClick={() => onChange(mode)}
           style={{
             ...tx(11, 600, active ? ink : muted),

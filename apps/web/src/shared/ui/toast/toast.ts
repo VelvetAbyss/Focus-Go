@@ -3,6 +3,7 @@ import { createContext, useContext } from 'react'
 export type ToastVariant = 'info' | 'success' | 'error'
 
 export type ToastPushArgs = {
+  replaceKey?: string
   title?: string
   message: string
   variant?: ToastVariant

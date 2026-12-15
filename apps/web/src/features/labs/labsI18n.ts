@@ -56,6 +56,7 @@ type LabsMessages = {
     installed: string
     removed: string
     restored: string
+    failed: string
   }
 }
 
@@ -122,7 +123,7 @@ const messages: Record<LabsLang, LabsMessages> = {
       upgradeDesc: 'Choose a payment method to open Premium monthly membership.',
       upgradeConfirm: 'Continue to pay',
       cancel: 'Cancel',
-      removeTitle: 'Remove feature?',
+      removeTitle: 'Remove {name}?',
       removeDesc: 'This feature will be removed from your installed list. You can restore it later.',
       loading: 'Loading Labs…',
     },
@@ -132,6 +133,7 @@ const messages: Record<LabsLang, LabsMessages> = {
       installed: 'Feature installed.',
       removed: 'Feature removed.',
       restored: 'Feature restored.',
+      failed: 'Could not update the feature. Please try again.',
     },
   },
   zh: {
@@ -196,7 +198,7 @@ const messages: Record<LabsLang, LabsMessages> = {
       upgradeDesc: '选择支付方式，完成后立即开通 Premium 月会员。',
       upgradeConfirm: '继续支付',
       cancel: '取消',
-      removeTitle: '移除该功能？',
+      removeTitle: '移除「{name}」？',
       removeDesc: '该功能会从已安装列表移除，你可以稍后恢复。',
       loading: '加载实验室中…',
     },
@@ -206,6 +208,7 @@ const messages: Record<LabsLang, LabsMessages> = {
       installed: '功能安装成功。',
       removed: '功能已移除。',
       restored: '功能已恢复。',
+      failed: '未能更新功能，请重试。',
     },
   },
 }

@@ -26,6 +26,7 @@ type Timer = { handle: number; remaining: number; startedAt: number }
 
 export const ToastProvider = ({ children }: { children: ReactNode }) => {
   const [toasts, setToasts] = useState<ToastItem[]>([])
+  const pausedRef = useRef(false)
   const timersRef = useRef<Record<string, Timer>>({})
 
   const dismiss = useCallback((id: string) => {
@@ -39,15 +40,18 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
 
   const schedule = useCallback(
     (id: string, ms: number) => {
-      timersRef.current[id] = { handle: window.setTimeout(() => dismiss(id), ms), remaining: ms, startedAt: Date.now() }
+      const existing = timersRef.current[id]
+      if (existing) window.clearTimeout(existing.handle)
+      const handle = pausedRef.current ? 0 : window.setTimeout(() => dismiss(id), ms)
+      timersRef.current[id] = { handle, remaining: ms, startedAt: Date.now() }
     },
     [dismiss],
   )
 
   const push = useCallback(
-    ({ title, message, variant = 'info', durationMs = 3200, actionLabel, onAction }: ToastPushArgs) => {
-      const id = createId()
-      setToasts((prev) => [...prev, { id, title, message, variant, actionLabel, onAction }])
+    ({ replaceKey, title, message, variant = 'info', durationMs = 3200, actionLabel, onAction }: ToastPushArgs) => {
+      const id = replaceKey ? `notice:${replaceKey}` : createId()
+      setToasts((prev) => [...prev.filter(item => item.id !== id), { id, title, message, variant, actionLabel, onAction }])
       schedule(id, durationMs)
     },
     [schedule],
@@ -56,6 +60,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
   // Reading a toast shouldn't race its timer: hovering the stack pauses
   // every countdown, leaving resumes them with the time they had left.
   const pauseAll = useCallback(() => {
+    pausedRef.current = true
     Object.values(timersRef.current).forEach((timer) => {
       window.clearTimeout(timer.handle)
       timer.remaining = Math.max(0, timer.remaining - (Date.now() - timer.startedAt))
@@ -63,6 +68,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   const resumeAll = useCallback(() => {
+    pausedRef.current = false
     Object.entries(timersRef.current).forEach(([id, timer]) => schedule(id, Math.max(900, timer.remaining)))
   }, [schedule])
 

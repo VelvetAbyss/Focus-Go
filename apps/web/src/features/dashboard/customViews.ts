@@ -53,3 +53,20 @@ export function appendViewWidget(items: DashboardLayoutItem[], key: string, w: n
   }
   return [...items, { key, x: 0, y: bottom, w, h }]
 }
+
+/** Keep the edited widget in place and push only colliding rows down. */
+export function resizeViewWidget(items: DashboardLayoutItem[], key: string, size: { w: number } | { h: number }) {
+  const ordered = [...items].sort((a, b) => a.y - b.y || a.x - b.x)
+  const placed: DashboardLayoutItem[] = []
+  for (const row of ordered) {
+    const item = row.key === key ? { ...row, ...size } : { ...row }
+    item.x = Math.min(item.x, 12 - item.w)
+    for (const prev of placed) {
+      if (item.x < prev.x + prev.w && item.x + item.w > prev.x) {
+        item.y = Math.max(item.y, prev.y + prev.h)
+      }
+    }
+    placed.push(item)
+  }
+  return placed
+}

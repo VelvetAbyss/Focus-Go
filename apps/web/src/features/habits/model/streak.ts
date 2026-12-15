@@ -6,6 +6,8 @@ type StreakLog = Pick<HabitLog, 'dateKey' | 'status'>
 const contributesToStreak = (status: HabitStatus) => status === 'completed' || status === 'frozen'
 
 export const calculateStreak = (logs: StreakLog[], dateKey: string, freezesAllowed: number) => {
+  // A freeze can preserve a streak, but cannot start one before the first check-in.
+  if (!logs.some(log => log.dateKey <= dateKey && contributesToStreak(log.status))) return 0
   const byDate = new Map(logs.map((log) => [log.dateKey, log.status]))
   const earliestDateKey = logs.length > 0 ? logs.reduce((min, log) => (log.dateKey < min ? log.dateKey : min), logs[0].dateKey) : null
   let streak = 0

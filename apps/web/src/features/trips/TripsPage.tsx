@@ -1,3 +1,4 @@
+import { navigateTabs } from '../../shared/ui/tabNavigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NewTripPicker, type NewTripChoice } from './NewTripPicker'
 import type { CSSProperties } from 'react'
@@ -197,12 +198,13 @@ const TripsPage = () => {
               <p className="trips-journal__subtitle">{t('life.trips.description')}</p>
             </div>
             <div className="trips-journal__header-actions">
-              <div className="trips-journal__view-switch" role="tablist" aria-label={t('life.trips.title')}>
+              <div className="trips-journal__view-switch" role="tablist" onKeyDown={navigateTabs} aria-label={t('life.trips.title')}>
                 <ActiveIndicator selector={SELECTED_TAB} />
                 <button
                   type="button"
                   role="tab"
                   aria-selected={viewMode === 'grid'}
+                  tabIndex={viewMode === 'grid' ? 0 : -1}
                   className="trips-journal__view-tab"
                   onClick={() => switchView('grid')}
                 >
@@ -212,6 +214,7 @@ const TripsPage = () => {
                   type="button"
                   role="tab"
                   aria-selected={viewMode === 'timeline'}
+                  tabIndex={viewMode === 'timeline' ? 0 : -1}
                   className="trips-journal__view-tab"
                   onClick={() => switchView('timeline')}
                 >
@@ -221,6 +224,7 @@ const TripsPage = () => {
                   type="button"
                   role="tab"
                   aria-selected={viewMode === 'calendar'}
+                  tabIndex={viewMode === 'calendar' ? 0 : -1}
                   className="trips-journal__view-tab"
                   onClick={() => switchView('calendar')}
                 >
@@ -230,6 +234,7 @@ const TripsPage = () => {
                   type="button"
                   role="tab"
                   aria-selected={viewMode === 'atlas'}
+                  tabIndex={viewMode === 'atlas' ? 0 : -1}
                   className="trips-journal__view-tab"
                   onClick={() => switchView('atlas')}
                 >

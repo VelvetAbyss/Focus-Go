@@ -50,3 +50,13 @@
 @media (min-width: 961px) {
   .dashboard .header-pill { flex-wrap: nowrap; max-width: none; }
 }
+
+.custom-view__layout-row select, .custom-view__create select {
+  appearance: auto;
+  -webkit-appearance: auto;
+  background-image: none;
+}
+.custom-view__layout-row :is(button, select, input) { min-height: 36px; }
+.custom-view__layout-row button { min-width: 32px; }
+.custom-view__layout-row input { appearance: textfield; }
+.custom-view__layout-row input::-webkit-inner-spin-button { appearance: none; }

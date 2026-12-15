@@ -239,18 +239,19 @@ const HabitTrackerPage = () => {
                   const completedDates = completedDatesByHabit[habit.id] ?? []
                   if (completedDates.includes(today)) {
                     await undoHabit(habit.id)
-                    toast.push({ variant: 'info', message: i18n.toastUndone })
+                    toast.push({ variant: 'info', message: i18n.toastUndone, replaceKey: `habit-${habit.id}` })
                     return
                   }
                   await completeHabit(habit)
                   toast.push({
                     variant: 'success',
                     message: i18n.toastCompleted,
+                    replaceKey: `habit-${habit.id}`,
                     actionLabel: i18n.undo,
                     durationMs: 6000,
                     onAction: () => {
                       void undoHabit(habit.id).then(() => {
-                        toast.push({ variant: 'info', message: i18n.toastUndone })
+                        toast.push({ variant: 'info', message: i18n.toastUndone, replaceKey: `habit-${habit.id}` })
                       })
                     },
                   })
@@ -263,7 +264,7 @@ const HabitTrackerPage = () => {
                 }}
                 onArchive={async (habitId) => {
                   await archiveHabit(habitId)
-                  toast.push({ variant: 'info', message: i18n.toastArchived })
+                  toast.push({ variant: 'info', message: i18n.toastArchived, replaceKey: `habit-${habitId}` })
                 }}
               />
             )}
@@ -284,7 +285,7 @@ const HabitTrackerPage = () => {
                   whileTap={{ scale: 0.97 }}
                   onClick={() => {
                     void restoreHabit(habit.id).then(() => {
-                      toast.push({ variant: 'success', message: i18n.toastRestored })
+                      toast.push({ variant: 'success', message: i18n.toastRestored, replaceKey: `habit-${habit.id}` })
                     })
                   }}
                 >

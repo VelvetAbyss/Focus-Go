@@ -29,6 +29,26 @@ const LabsPage = () => {
   const { ready, catalog, install, remove, restore } = useLabs()
   const [removingFeature, setRemovingFeature] = useState<FeatureCatalogItem | null>(null)
 
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [pending, setPending] = useState<string | null>(null)
+
+  const updateFeature = async (feature: FeatureCatalogItem, operation: 'install' | 'remove' | 'restore', keyboard = false) => {
+    if (pending) return
+    const key = feature.featureKey
+    setPending(key)
+    try {
+      await { install, remove, restore }[operation](key)
+      const message = { install: i18n.toast.installed, remove: i18n.toast.removed, restore: i18n.toast.restored }[operation]
+      toast.push({ variant: operation === 'remove' ? 'info' : 'success', message, replaceKey: 'labs-change' })
+      if (operation === 'remove') setConfirmOpen(false)
+      else if (keyboard) requestAnimationFrame(() => document.getElementById(`labs-actions-${key}`)?.querySelector('a')?.focus())
+    } catch {
+      toast.push({ variant: 'error', message: i18n.toast.failed })
+    } finally {
+      setPending(null)
+    }
+  }
+
   if (!ready) {
     return <div className="module-page-shell">{i18n.labs.loading}</div>
   }
@@ -101,12 +121,8 @@ const LabsPage = () => {
                   <div className="labs-card__foot">
                     <Button
                       size="sm"
-                      disabled={feature.comingSoon}
-                      onClick={() => {
-                        void install(feature.featureKey).then(() => {
-                          toast.push({ variant: 'success', message: i18n.toast.installed })
-                        })
-                      }}
+                      disabled={feature.comingSoon || !!pending}
+                      onClick={event => void updateFeature(feature, 'install', event.detail === 0)}
                     >
                       {feature.comingSoon ? i18n.labs.comingSoon : i18n.labs.install}
                     </Button>
@@ -140,7 +156,7 @@ const LabsPage = () => {
                     <span className="labs-row__title">{i18n.featureTitles[feature.featureKey] ?? feature.title}</span>
                     <span className="labs-row__desc">{i18n.featureDescriptions[feature.featureKey] ?? feature.description}</span>
                   </div>
-                  <div className="labs-row__actions">
+                  <div className="labs-row__actions" id={`labs-actions-${feature.featureKey}`}>
                     {feature.featureKey === 'crm' ? (
                       <Button size="sm" asChild><Link to={ROUTES.CRM}>{i18n.labs.open}</Link></Button>
                     ) : feature.featureKey === 'currency-exchange' ? (
@@ -162,7 +178,10 @@ const LabsPage = () => {
                     ) : (
                       <Button size="sm" disabled>{i18n.labs.comingSoon}</Button>
                     )}
-                    <Button size="sm" variant="outline" onClick={() => setRemovingFeature(feature)}>
+                    <Button size="sm" variant="outline" disabled={!!pending} onClick={() => {
+                      setRemovingFeature(feature)
+                      setConfirmOpen(true)
+                    }}>
                       {i18n.labs.remove}
                     </Button>
                   </div>
@@ -195,17 +214,15 @@ const LabsPage = () => {
                     <span className="labs-row__title">{i18n.featureTitles[feature.featureKey] ?? feature.title}</span>
                     <span className="labs-row__desc">{i18n.featureDescriptions[feature.featureKey] ?? feature.description}</span>
                   </div>
-                  <div className="labs-row__actions">
+                  <div className="labs-row__actions" id={`labs-actions-${feature.featureKey}`}>
                     {feature.comingSoon ? (
                       <Button size="sm" variant="secondary" disabled>{i18n.labs.comingSoon}</Button>
                     ) : (
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => {
-                          void restore(feature.featureKey)
-                          toast.push({ variant: 'success', message: i18n.toast.restored })
-                        }}
+                        disabled={!!pending}
+                        onClick={event => void updateFeature(feature, 'restore', event.detail === 0)}
                       >
                         <RotateCcw size={13} strokeWidth={2} />
                         {i18n.labs.restore}
@@ -219,20 +236,24 @@ const LabsPage = () => {
         </section>
       )}
 
-      <AlertDialog open={Boolean(removingFeature)} onOpenChange={(open: boolean) => (open ? null : setRemovingFeature(null))}>
-        <AlertDialogContent>
+      <AlertDialog open={confirmOpen} onOpenChange={open => { if (!open && !pending) setConfirmOpen(false) }}>
+        <AlertDialogContent onCloseAutoFocus={event => {
+          event.preventDefault()
+          const target = document.getElementById(`labs-actions-${removingFeature?.featureKey}`)?.querySelector('button')
+          target?.focus({ preventScroll: true })
+          target?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+        }}>
           <AlertDialogHeader>
-            <AlertDialogTitle>{i18n.labs.removeTitle}</AlertDialogTitle>
+            <AlertDialogTitle>{i18n.labs.removeTitle.replace('{name}', removingFeature ? i18n.featureTitles[removingFeature.featureKey] ?? removingFeature.title : '')}</AlertDialogTitle>
             <AlertDialogDescription>{i18n.labs.removeDesc}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{i18n.labs.cancel}</AlertDialogCancel>
+            <AlertDialogCancel disabled={!!pending}>{i18n.labs.cancel}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => {
-                if (!removingFeature) return
-                void remove(removingFeature.featureKey)
-                toast.push({ variant: 'info', message: i18n.toast.removed })
-                setRemovingFeature(null)
+              disabled={!!pending}
+              onClick={event => {
+                event.preventDefault()
+                if (removingFeature) void updateFeature(removingFeature, 'remove')
               }}
             >
               {i18n.labs.remove}

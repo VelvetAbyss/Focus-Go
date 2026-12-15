@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type FormEvent } from 'react'
+import { useRef, useState, type ReactNode, type FormEvent } from 'react'
 import { PencilLine, Plus, X } from 'lucide-react'
 import { useSymbolic, useSymbolicCopy } from './useSymbolic'
 import { emptyBirthInput, type BirthInput, type BirthProfile } from './types'
@@ -53,7 +53,7 @@ export function BirthForm({ owner, initial, onSaved, onCancel, onDraftStarted }:
       <label>{text('称呼（可选）','Name (optional)')}<input value={input.name} maxLength={60} onChange={e=>change('name',e.target.value)} autoComplete="off"/></label>
       <label>{text('与我的关系（可选）','Relationship (optional)')}<input value={input.relationship??''} maxLength={40} placeholder={text('自己、家人、朋友…','Self, family, friend…')} onChange={e=>change('relationship',e.target.value)}/></label>
       <label>{text('历法','Calendar')}<select value={input.calendar} onChange={e=>change('calendar',e.target.value as BirthInput['calendar'])}><option value="solar">{text('公历','Gregorian')}</option><option value="lunar">{text('中国农历','Chinese lunar')}</option></select></label>
-      <label>{text('出生日期 · YYYY-MM-DD','Birth date · YYYY-MM-DD')}<input required value={input.date} placeholder="YYYY-MM-DD" inputMode="numeric" onChange={e=>change('date',e.target.value)}/></label>
+      <label>{text('出生日期 · YYYY-MM-DD','Birth date · YYYY-MM-DD')}<input required value={input.date} placeholder="YYYY-MM-DD" inputMode="numeric" onChange={e=>change('date',e.target.value.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'))}/></label>
       <label>{text('出生时刻（可留空）','Birth time (optional)')}<input type="time" value={input.time} onChange={e=>change('time',e.target.value)}/></label>
       <BirthplaceSearch value={input.place??''} onChange={place=>{change('place',place);setPlaceNeedsReview(true)}} onManual={()=>setAdvanced(true)} onSelect={place=>{setInput(prev=>({...prev,place:place.name,latitude:place.lat,longitude:place.lon,timeZone:place.zone}));setPlaceNeedsReview(false)}}/>
 <label>{text('大运顺逆计算参数','Luck-cycle direction parameter')}<select value={input.direction} onChange={e=>change('direction',e.target.value as BirthInput['direction'])}><option value="">{text('不提供 · 暂不计算大运','Unspecified · no luck cycles')}</option><option value="male">{text('男命规则','Traditional male rule')}</option><option value="female">{text('女命规则','Traditional female rule')}</option></select></label>
@@ -83,5 +83,30 @@ function BirthplaceSearch({value,onChange,onSelect,onManual}:{value:string;onCha
  const {text}=useSymbolicCopy(),[open,setOpen]=useState(false)
  const query=value.trim().toLowerCase()
  const matches=BIRTHPLACES.filter(p=>!query||p.name.includes(query)||p.en.toLowerCase().includes(query)).slice(0,8)
- return <div className="birthplace-search"><label>{text('出生城市','Birthplace')}<input aria-label={text('搜索出生城市','Search birthplace')} placeholder={text('搜索常用城市，支持中文或英文','Search common cities in Chinese or English')} value={value} maxLength={100} onChange={e=>{onChange(e.target.value);setOpen(true)}} onFocus={()=>setOpen(true)} onKeyDown={e=>{if(e.key==='Escape')setOpen(false)}} autoComplete="off"/></label>{open&&<div className="birthplace-results">{matches.map(p=><button type="button" key={p.name} onClick={()=>{onSelect(p);setOpen(false)}}>{text(p.name,p.en)}</button>)}<button type="button" onClick={()=>{setOpen(false);onManual()}}>{text('手动填写坐标与时区','Enter coordinates and zone manually')}</button></div>}<small className="symbolic-note">{text('内置23个常用城市，选中后填入市中心坐标与时区；其他地点可手动填写。','23 common city presets fill approximate center coordinates and time zone; enter other places manually.')}</small></div>
+ const search = useRef<HTMLInputElement>(null)
+ const close = () => {
+   search.current?.focus({ preventScroll: true })
+   setOpen(false)
+ }
+ return <div className="birthplace-search"
+   onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
+   onKeyDown={event => {
+     if (event.nativeEvent.isComposing || !open) return
+     if (event.key === 'Escape') {
+       event.preventDefault()
+       close()
+     }
+   }}
+ >
+   <label>{text('出生城市','Birthplace')}
+     <input ref={search} aria-label={text('搜索出生城市','Search birthplace')}
+       placeholder={text('搜索常用城市，支持中文或英文','Search common cities in Chinese or English')}
+       value={value} maxLength={100} onChange={e=>{onChange(e.target.value);setOpen(true)}}
+       onFocus={()=>setOpen(true)} onClick={()=>setOpen(true)} autoComplete="off"/>
+   </label>
+   {open && <div className="birthplace-results" onMouseDown={event => event.preventDefault()}>
+     {matches.map(p=><button type="button" key={p.name} onClick={()=>{onSelect(p);close()}}>{text(p.name,p.en)}</button>)}
+     <button type="button" onClick={()=>{close();onManual()}}>{text('手动填写坐标与时区','Enter coordinates and zone manually')}</button>
+   </div>}
+   <small className="symbolic-note">{text('内置23个常用城市，选中后填入市中心坐标与时区；其他地点可手动填写。','23 common city presets fill approximate center coordinates and time zone; enter other places manually.')}</small></div>
 }
