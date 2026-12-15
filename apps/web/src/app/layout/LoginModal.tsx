@@ -2,8 +2,9 @@ import { PolicyConfirmationFields } from '../../shared/legal/PolicyConfirmationF
 import { policyConfirmation } from '../../shared/legal/policies'
 import { X, LogIn, UserPlus, Mail, KeyRound, Eye, EyeOff } from 'lucide-react'
 import type { FormEvent } from 'react'
-import { useState, useEffect } from 'react'
-import { createPortal } from 'react-dom'
+import { useRef, useState } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { navigateTabs } from '../../shared/ui/tabNavigation'
 import { authClient, desktopOAuthCallbackURL } from '../../config/authClient'
 import { finishBetterAuthSession, getGoogleAuthCallbackURL } from '../../config/authRuntime'
 import { getPlatform } from '../../platform'
@@ -35,10 +36,7 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
-  // Animate in on mount
-  useEffect(() => {
-    document.querySelector('.login-modal--auth')?.classList.add('is-visible')
-  }, [])
+  const triggerRef = useRef<HTMLElement | null>(null)
 
   const copy = {
     eyebrow: 'Focus&go',
@@ -138,25 +136,43 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
     }
   }
 
-  return createPortal(
-    <div className="login-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="login-modal login-modal--auth" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="login-modal__close" onClick={onClose} aria-label="Close">
+  return (
+    <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="login-modal-backdrop">
+          <Dialog.Content
+            className="login-modal login-modal--auth"
+            aria-modal="true"
+            onOpenAutoFocus={() => {
+              triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+            }}
+            onCloseAutoFocus={event => {
+              event.preventDefault()
+              // Focusing a restricted guest action would immediately open the same dialog.
+              const trigger = triggerRef.current
+              const gated = trigger?.closest('[data-auth-gated]') && !trigger.closest('[data-auth-preview-allowed="true"]')
+              const target = gated || trigger?.closest('[inert]') || !trigger?.isConnected || trigger === document.body
+                ? document.querySelector<HTMLElement>('.focus-shell__mobile-bar [aria-controls="workspace-navigation"], .sidebar-user-panel--guest')
+                : trigger
+              target?.focus({ preventScroll: true })
+            }}
+          >
+        <button type="button" className="login-modal__close" onClick={onClose} aria-label={language === 'zh' ? '关闭' : 'Close'}>
           <X size={13} strokeWidth={2.5} />
         </button>
 
         <div className="login-modal__content">
           <div className="login-modal__header">
             <p className="login-modal__eyebrow">{copy.eyebrow}</p>
-            <h2 className="login-modal__title">{copy.title}</h2>
-            <p className="login-modal__subtitle">{copy.subtitle}</p>
+            <Dialog.Title className="login-modal__title">{copy.title}</Dialog.Title>
+            <Dialog.Description className="login-modal__subtitle">{copy.subtitle}</Dialog.Description>
           </div>
 
-          <div className="login-modal__tabs" role="tablist">
-            <button type="button" className={mode === 'login' ? 'is-active' : ''} onClick={() => setMode('login')}>
+          <div className="login-modal__tabs" role="tablist" aria-label={copy.title} onKeyDown={navigateTabs}>
+            <button type="button" role="tab" aria-selected={mode === 'login'} tabIndex={mode === 'login' ? 0 : -1} className={mode === 'login' ? 'is-active' : ''} onClick={() => setMode('login')}>
               {copy.login}
             </button>
-            <button type="button" className={mode === 'signup' ? 'is-active' : ''} onClick={() => setMode('signup')}>
+            <button type="button" role="tab" aria-selected={mode === 'signup'} tabIndex={mode === 'signup' ? 0 : -1} className={mode === 'signup' ? 'is-active' : ''} onClick={() => setMode('signup')}>
               {copy.signup}
             </button>
           </div>
@@ -261,9 +277,10 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
             {mode === 'login' ? copy.switchToSignup : copy.switchToLogin}
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 

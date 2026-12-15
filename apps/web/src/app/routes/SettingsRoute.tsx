@@ -860,6 +860,12 @@ const SettingsRoute = () => {
         ? 0
         : -1
 
+  const cityListVisible = manualCityOpen && shouldShowManualCitySuggestions
+  const activeCityId = cityListVisible && resolvedActiveIndex >= 0 ? `manual-city-option-${resolvedActiveIndex}` : undefined
+  useEffect(() => {
+    if (activeCityId) document.getElementById(activeCityId)?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+  }, [activeCityId, manualCityInput])
+
   const applyManualCitySuggestion = (suggestion: CitySuggestion) => {
     setManualCityInput(suggestion.label)
     setWeatherManualCity(suggestion.searchValue)
@@ -1467,7 +1473,8 @@ const SettingsRoute = () => {
                                 placeholder={t('settings.weather.manualCity.placeholder')}
                                 disabled={weatherAutoLocationEnabled}
                                 role="combobox"
-                                aria-expanded={manualCityOpen && shouldShowManualCitySuggestions}
+                                aria-expanded={cityListVisible}
+                                aria-activedescendant={activeCityId}
                                 aria-controls="manual-city-suggestions"
                                 aria-autocomplete="list"
                                 onFocus={() => {
@@ -1484,7 +1491,7 @@ const SettingsRoute = () => {
                                   setManualCityActiveIndex(0)
                                 }}
                                 onKeyDown={(event) => {
-                                  if (weatherAutoLocationEnabled) return
+                                  if (weatherAutoLocationEnabled || event.nativeEvent.isComposing || event.keyCode === 229) return
                                   if (!shouldShowManualCitySuggestions) return
 
                                   if (event.key === 'ArrowDown') {
@@ -1533,18 +1540,19 @@ const SettingsRoute = () => {
                                 }}
                               />
 
-                              {manualCityOpen && shouldShowManualCitySuggestions ? (
+                              {cityListVisible ? (
                                 <div
                                   id="manual-city-suggestions"
                                   role="listbox"
-                                  className="absolute left-0 right-0 top-[calc(100%+8px)] z-20 overflow-hidden rounded-lg border border-border bg-popover shadow-xl"
+                                  className="mt-2 max-h-[min(16rem,36dvh)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover shadow-sm"
                                 >
-                                  <ScrollArea className="max-h-64">
                                     <div className="p-1">
                                       {manualCitySuggestions.map((suggestion, index) => (
                                         <button
                                           key={suggestion.id}
                                           type="button"
+                                          id={`manual-city-option-${index}`}
+                                          tabIndex={-1}
                                           role="option"
                                           aria-selected={resolvedActiveIndex === index}
                                           className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm transition ${
@@ -1563,7 +1571,6 @@ const SettingsRoute = () => {
                                         <p className="px-3 py-2 text-sm text-muted-foreground">{t('settings.weather.manualCity.empty')}</p>
                                       ) : null}
                                     </div>
-                                  </ScrollArea>
                                 </div>
                               ) : null}
                             </div>

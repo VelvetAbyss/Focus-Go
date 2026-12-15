@@ -144,9 +144,10 @@ test('registration records explicit confirmation and legacy notice remains optio
   try {
     const page = await context.newPage()
     await page.goto('/')
+    await page.locator('.focus-shell__mobile-bar [aria-controls="workspace-navigation"]').click()
     await page.locator('.sidebar-user-panel--guest').click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByRole('button', { name: 'Create account', exact: true }).first().click()
+    const dialog = page.locator('.login-modal')
+    await dialog.getByRole('tab', { name: 'Create account', exact: true }).click()
     const submit = dialog.locator('button[type=submit]')
     await expect(submit).toBeDisabled()
     const email = `policy-${crypto.randomUUID()}@example.test`

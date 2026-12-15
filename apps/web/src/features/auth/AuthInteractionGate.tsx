@@ -57,6 +57,7 @@ const AuthInteractionGate = ({ children, className, style }: AuthInteractionGate
   return (
     <div
       className={className}
+      data-auth-gated={isGated || undefined}
       style={style}
       onClickCapture={guard}
       onChangeCapture={guard}

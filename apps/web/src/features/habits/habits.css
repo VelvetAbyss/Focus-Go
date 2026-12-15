@@ -508,6 +508,17 @@ html[data-theme='dark'] .hb-stats__sub {
   margin: 0;
 }
 
+@keyframes habit-month-in {
+  from { opacity: .65; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .habit-calendar__grid {
+    animation: habit-month-in var(--motion-duration-fast) var(--ease-standard);
+  }
+}
+
 .habit-calendar__grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -577,67 +588,20 @@ html[data-theme='dark'] .hb-stats__sub {
 }
 
 /* ─── dialog ─────────────────────────────────────────────── */
-.habit-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(20, 18, 24, 0.42);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-}
-
 .habit-dialog__panel {
-  width: 100%;
   max-width: 460px;
-  max-height: calc(90vh / var(--overlay-scale, 1));
-  overflow-y: auto;
-  border-radius: var(--radius-lg);
+  grid-template-columns: minmax(0, 1fr);
+  overscroll-behavior: contain;
   background: var(--paper-raised);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.14), 0 4px 16px rgba(0,0,0,0.08);
   scrollbar-width: thin;
 }
 
 .habit-dialog__content {
-  padding: 28px;
-}
-
-.habit-dialog__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 24px;
+  padding: clamp(16px, 5vw, 26px);
 }
 
 .habit-dialog__title {
-  color: var(--ink-1);
-  font-family: var(--font-body);
-  font-size: var(--type-section-size);
-  font-weight: 600;
-  line-height: var(--type-ui-leading);
-  letter-spacing: normal;
-  text-transform: none;
-  margin: 0;
-}
-
-.habit-dialog__close {
-  border: none;
-  background: color-mix(in srgb, var(--ink-1) 6%, transparent);
-  color: var(--ink-2);
-  cursor: pointer;
-  padding: 8px;
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  transition: background var(--motion-duration-fast) var(--ease-standard), color var(--motion-duration-fast) var(--ease-standard);
-  line-height: 1;
-}
-
-.habit-dialog__close:hover {
-  background: color-mix(in srgb, var(--ink-1) 10%, transparent);
+  margin: 0 32px 20px 0;
   color: var(--ink-1);
 }
 
@@ -694,7 +658,7 @@ html[data-theme='dark'] .hb-stats__sub {
 
 .habit-dialog__icon-grid {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
   gap: 6px;
 }
 
@@ -713,36 +677,40 @@ html[data-theme='dark'] .hb-stats__sub {
 
 .habit-dialog__icon-swatch:hover:not(.is-active) {
   background: color-mix(in srgb, var(--ink-1) 8%, transparent);
-  transform: scale(1.1);
 }
 
 .habit-dialog__icon-swatch.is-active {
   border-color: var(--ink-1);
   background: color-mix(in srgb, var(--ink-1) 7%, transparent);
-  transform: scale(1.08);
 }
 
 .habit-dialog__color-grid {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));
+  gap: 9px;
 }
 
 .habit-dialog__color-swatch {
   aspect-ratio: 1;
-  border: 2.5px solid transparent;
+  border: 1px solid color-mix(in srgb, var(--ink-1) 15%, transparent);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: transform var(--motion-duration-fast) var(--ease-standard), box-shadow var(--motion-duration-fast) var(--ease-standard);
 }
 
 .habit-dialog__color-swatch:hover {
-  transform: scale(1.1);
+  border-color: var(--ink-1);
 }
 
 .habit-dialog__color-swatch.is-active {
-  box-shadow: 0 0 0 2px var(--paper-raised), 0 0 0 4px var(--ink-1);
-  transform: scale(1.12);
+  outline: 2px solid var(--ink-1);
+  outline-offset: 2px;
+}
+
+.habit-dialog__icon-swatch:focus-visible,
+.habit-dialog__color-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .habit-dialog__preview {
@@ -763,6 +731,7 @@ html[data-theme='dark'] .hb-stats__sub {
 }
 
 .habit-dialog__preview-row {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -982,16 +951,6 @@ html[data-theme='dark'] .habit-dialog__title {
   color: var(--ink-1);
 }
 
-html[data-theme='dark'] .habit-dialog__close {
-  background: color-mix(in srgb, var(--ink-1) 8%, transparent);
-  color: color-mix(in srgb, var(--ink-1) 68%, transparent);
-}
-
-html[data-theme='dark'] .habit-dialog__close:hover {
-  background: color-mix(in srgb, var(--ink-1) 13%, transparent);
-  color: var(--ink-1);
-}
-
 html[data-theme='dark'] .habit-dialog__label {
   color: color-mix(in srgb, var(--ink-1) 58%, transparent);
 }
@@ -1127,3 +1086,8 @@ html[data-theme='dark'] .habits-page-design__empty p {
     grid-template-columns: 1fr;
   }
 }
+
+/* Leave room for the undo notice when scrolling to the last habit. */
+.habits-page-design__container { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.habit-card-design__calendar-toggle,
+.habits-page-design__archived-item { scroll-margin-bottom: 96px; }

@@ -9,9 +9,27 @@ import { useLifeI18n } from '../life/lifeI18n'
 import { reflowDashboardLayout } from './responsiveLayout'
 import { getDashboardCards, getLifeCards } from './registry'
 import { useDashboardGridEdit } from './useDashboardGridEdit'
-import { appendViewWidget, uniqueViewName, viewNameError, type CustomView } from './customViews'
+import { appendViewWidget, resizeViewWidget, uniqueViewName, viewNameError, type CustomView } from './customViews'
 import './custom-views.css'
 import { useLabs } from '../labs/LabsContext'
+
+function HeightInput({ label, value, onChange }: { label: string; value: number; onChange: (height: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return <input
+    type="number" min={2} max={30} inputMode="numeric" aria-label={label}
+    value={draft ?? value}
+    onChange={event => setDraft(event.target.value)}
+    onKeyDown={event => {
+      if (event.key === 'Enter') event.currentTarget.blur()
+      if (event.key === 'Escape') setDraft(null)
+    }}
+    onBlur={event => {
+      const height = event.target.valueAsNumber
+      if (height !== value && Number.isInteger(height) && height >= 2 && height <= 30) onChange(height)
+      setDraft(null)
+    }}
+  />
+}
 
 type Props = {
   view: CustomView
@@ -122,10 +140,17 @@ export default function CustomDashboard({ view, views, isNew, onSave, onDelete, 
           <span>{title(item.key)}</span>
           <button type="button" disabled={index === 0} aria-label={text(`上移 ${title(item.key)}`, `Move ${title(item.key)} up`)} onClick={() => reorder(index, -1)}><ArrowUp size={14} /></button>
           <button type="button" disabled={index === ordered.length - 1} aria-label={text(`下移 ${title(item.key)}`, `Move ${title(item.key)} down`)} onClick={() => reorder(index, 1)}><ArrowDown size={14} /></button>
-          <select aria-label={text(`${title(item.key)}宽度`, `${title(item.key)} width`)} value={item.w} onChange={e => setDraft(prev => ({ ...prev, items: prev.items.map(row => row.key === item.key ? { ...row, w: Number(e.target.value), x: 0, y: prev.items.reduce((y, other) => Math.max(y, other.y + other.h), 0) } : row) }))}>
+          <select aria-label={text(`${title(item.key)}宽度`, `${title(item.key)} width`)} value={item.w} onChange={event => {
+            const w = Number(event.target.value)
+            setDraft(prev => ({ ...prev, items: resizeViewWidget(prev.items, item.key, { w }) }))
+          }}>
             {Array.from({ length: 11 }, (_, i) => i + 2).map(w => <option value={w} key={w}>{w}/12</option>)}
           </select>
-          <input type="number" min={2} max={30} aria-label={text(`${title(item.key)}高度`, `${title(item.key)} height`)} value={item.h} onChange={e => { const h = Number(e.target.value); if (Number.isInteger(h) && h >= 2 && h <= 30) setDraft(prev => ({ ...prev, items: prev.items.map(row => row.key === item.key ? { ...row, h, y: prev.items.reduce((y, other) => Math.max(y, other.y + other.h), 0) } : row) })) }} />
+          <HeightInput
+            label={text(`${title(item.key)}高度`, `${title(item.key)} height`)}
+            value={item.h}
+            onChange={h => setDraft(prev => ({ ...prev, items: resizeViewWidget(prev.items, item.key, { h }) }))}
+          />
           <button type="button" aria-label={text(`移除 ${title(item.key)}`, `Remove ${title(item.key)}`)} onClick={() => toggle(item.key)}><X size={14} /></button>
         </div>)}
       </div>

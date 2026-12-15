@@ -49,7 +49,7 @@ export const useHabitTracker = () => {
   const dateKey = todayDateKey()
 
   const refresh = useCallback(async () => {
-    setState((prev) => ({ ...prev, loading: true }))
+    // Refresh in place so a check-in keeps the expanded card and its selected month mounted.
     const [activeHabits, archivedHabits] = await Promise.all([listHabits(false), listHabits(true)])
     const allHabits = [...activeHabits, ...archivedHabits]
     const [dailyProgress, heatmap, logsRows, streakRows] = await Promise.all([

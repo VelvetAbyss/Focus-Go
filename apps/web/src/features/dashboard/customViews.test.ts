@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { CUSTOM_VIEWS_KEY, readCustomViews, saveCustomViews, uniqueViewName, viewNameError } from './customViews'
+import { CUSTOM_VIEWS_KEY, readCustomViews, resizeViewWidget, saveCustomViews, uniqueViewName, viewNameError } from './customViews'
 const view = { id: 'one', name: 'Work', items: [{ key: 'tasks', x: 0, y: 0, w: 4, h: 4 }] }
 beforeEach(() => localStorage.clear())
 describe('saved custom views', () => {
@@ -20,6 +20,21 @@ describe('saved custom views', () => {
     expect(viewNameError(' ', [])).toBe('name')
     expect(uniqueViewName('Work', [view])).toBe('Work 2')
   })
+  it('resizes at the current position and only moves widgets in the collision path', () => {
+    const items = [
+      { key: 'a', x: 0, y: 0, w: 4, h: 3 },
+      { key: 'b', x: 4, y: 0, w: 4, h: 3 },
+      { key: 'c', x: 8, y: 0, w: 4, h: 3 },
+      { key: 'd', x: 0, y: 3, w: 8, h: 3 },
+    ]
+    const wider = resizeViewWidget(items, 'a', { w: 6 })
+    expect(wider.map(row => row.y)).toEqual([0, 3, 0, 6])
+    const taller = resizeViewWidget(wider, 'a', { h: 12 })
+    expect(taller.map(row => [row.key, row.y])).toEqual([['a', 0], ['c', 0], ['b', 12], ['d', 15]])
+    expect(items[0].w).toBe(4)
+    expect(resizeViewWidget(items, 'c', { w: 8 })[2].x).toBe(4)
+  })
+
   it('reports storage failures to the caller', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Quota') })
     expect(() => saveCustomViews([view])).toThrow('Quota')

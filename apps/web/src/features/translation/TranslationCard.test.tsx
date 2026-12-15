@@ -29,6 +29,26 @@ describe('Dashboard translation card', () => {
     fireEvent.click(screen.getByRole('button', { name: '翻译' }))
     await waitFor(() => expect((screen.getByLabelText('译文') as HTMLTextAreaElement).value).toBe('请确认交货日期。'))
     expect(translateOnline).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '在线' }))
+    expect((screen.getByLabelText('译文') as HTMLTextAreaElement).value).toBe('请确认交货日期。')
+  })
+
+  it('ignores composition, key repeat, busy requests and missing packs for keyboard submission', async () => {
+    vi.mocked(translateOnline).mockReturnValueOnce(new Promise(() => {}))
+    render(<TranslationCard />)
+    const source = screen.getByLabelText('原文')
+    fireEvent.change(source, { target: { value: 'Good morning' } })
+    const shortcut = { key: 'Enter', ctrlKey: true }
+    fireEvent.keyDown(source, { ...shortcut, isComposing: true })
+    fireEvent.keyDown(source, { ...shortcut, repeat: true })
+    expect(translateOnline).not.toHaveBeenCalled()
+    fireEvent.keyDown(source, shortcut)
+    fireEvent.keyDown(source, { key: 'Enter', metaKey: true })
+    expect(translateOnline).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('button', { name: '离线' }))
+    fireEvent.keyDown(source, shortcut)
+    expect(translateOffline).not.toHaveBeenCalled()
   })
 
   it('aborts stale translations on editing and discards late results', async () => {
@@ -80,7 +100,7 @@ describe('Dashboard translation card', () => {
     fireEvent.click(screen.getByRole('button', { name: '展开翻译' }))
     expect(await screen.findByRole('dialog', { name: '翻译' })).toBeTruthy()
     expect((screen.getByLabelText('原文') as HTMLTextAreaElement).value).toBe('My draft')
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect((screen.getByLabelText('原文') as HTMLTextAreaElement).value).toBe('My draft')
   })
