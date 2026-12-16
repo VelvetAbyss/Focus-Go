@@ -50,7 +50,8 @@ it('shows the actual distribution and today on wide summaries and fits narrow ca
   const id = 'task-progress-summary'
   const cards = [{ id, title: 'Progress', defaultSize: { w: 12, h: 4 }, render: () => <Summary /> }]
   const { container } = render(<AdaptiveDashboardGrid layout={[{ key: id, x: 0, y: 0, w: 12, h: 4 }]} cards={cards} columns={12} label="Widgets" />)
-  measure(1200, 220)
+  // Leave enough height for seven summary bars, below the inline recap minimum.
+  measure(1200, 170)
   await waitFor(() => expect(container.querySelectorAll('.widget-week__day')).toHaveLength(7))
   const bars = container.querySelectorAll('.widget-week__track > span')
   expect(bars).toHaveLength(2)
@@ -60,4 +61,30 @@ it('shows the actual distribution and today on wide summaries and fits narrow ca
   measure(350, 220)
   await waitFor(() => expect(container.querySelector('.widget-week')).toBeNull())
   expect(screen.getByText('3')).toBeVisible()
+})
+
+it('keeps the six desktop widgets inline in three short rows and falls back for smaller spaces', () => {
+  const layout = [
+    { key: 'tasks', x: 0, y: 0, w: 7, h: 9 },
+    { key: 'weather', x: 7, y: 0, w: 5, h: 3 },
+    { key: 'world_clock', x: 7, y: 3, w: 2, h: 3 },
+    { key: 'widget-todos', x: 9, y: 3, w: 3, h: 3 },
+    { key: 'salary-earned', x: 7, y: 6, w: 2, h: 3 },
+    { key: 'spend', x: 9, y: 6, w: 3, h: 3 },
+  ]
+  const cards = layout.map(({ key: id, w, h }) => ({ id, title: id, defaultSize: { w, h }, render: () => <span>{id}</span> }))
+  const { container } = render(<AdaptiveDashboardGrid layout={layout} cards={cards} columns={12} label="Widgets" />)
+  const full = () => [...container.querySelectorAll('[data-mode="full"]')].map(el => el.getAttribute('data-widget'))
+  for (const height of [540, 539, 525, 504, 492]) {
+    measure(1218, height)
+    expect(full()).toEqual(layout.map(item => item.key))
+  }
+  measure(1218, 491)
+  expect(full()).toEqual(['tasks', 'weather'])
+  measure(1218, 300)
+  expect(full()).toEqual([])
+  measure(390, 700)
+  expect(full()).toEqual([])
+  measure(1218, 525)
+  expect(full()).toHaveLength(6)
 })

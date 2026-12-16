@@ -1,15 +1,15 @@
 import { BookOpen, CalendarDays, CheckCheck, CheckSquare2, CloudSun, Compass, CreditCard, Globe2, Headphones, HeartHandshake, Languages, ListChecks, Moon, Play, Sparkles, Timer, TrendingUp, Wallet, Coffee, Coins, ArrowLeftRight, type LucideIcon } from 'lucide-react'
 
-type WidgetProfile = { zh: string; en: string; hintZh: string; hintEn: string; icon: LucideIcon; minWidth: number; minHeight: number; tone?: string }
+type WidgetProfile = { zh: string; en: string; hintZh: string; hintEn: string; icon: LucideIcon; minWidth: number; minHeight: number; denseMin?: { width: number; height: number }; tone?: string }
 export const widgetProfiles: Record<string, WidgetProfile> = {
   tasks: { zh: '任务', en: 'Tasks', hintZh: '从下一件小事开始', hintEn: 'Your next small step', icon: CheckSquare2, minWidth: 340, minHeight: 300 },
-  'task-progress-summary': { zh: '进度总结', en: 'Progress', hintZh: '看看这一段的积累', hintEn: 'See how far you’ve come', icon: TrendingUp, minWidth: 360, minHeight: 280, tone: 'blue' },
-  weather: { zh: '天气', en: 'Weather', hintZh: '窗外的此时此刻', hintEn: 'Outside, right now', icon: CloudSun, minWidth: 260, minHeight: 172, tone: 'blue' },
-  world_clock: { zh: '世界时钟', en: 'World clock', hintZh: '与远方保持同频', hintEn: 'A moment around the world', icon: Globe2, minWidth: 300, minHeight: 290 },
-  'widget-todos': { zh: '日常清单', en: 'Routines', hintZh: '日、周、月的小习惯', hintEn: 'Daily, weekly, monthly', icon: ListChecks, minWidth: 320, minHeight: 270 },
-  spend: { zh: '日常开销', en: 'Spending', hintZh: '记下今天的一笔', hintEn: 'Make a little note of today', icon: Wallet, minWidth: 320, minHeight: 270, tone: 'clay' },
+  'task-progress-summary': { zh: '进度总结', en: 'Progress', hintZh: '看看这一段的积累', hintEn: 'See how far you’ve come', icon: TrendingUp, denseMin: { width: 720, height: 184 }, minWidth: 360, minHeight: 280, tone: 'blue' },
+  weather: { zh: '天气', en: 'Weather', hintZh: '窗外的此时此刻', hintEn: 'Outside, right now', icon: CloudSun, denseMin: { width: 360, height: 104 }, minWidth: 260, minHeight: 172, tone: 'blue' },
+  world_clock: { zh: '世界时钟', en: 'World clock', hintZh: '与远方保持同频', hintEn: 'A moment around the world', icon: Globe2, denseMin: { width: 172, height: 156 }, minWidth: 300, minHeight: 290 },
+  'widget-todos': { zh: '日常清单', en: 'Routines', hintZh: '日、周、月的小习惯', hintEn: 'Daily, weekly, monthly', icon: ListChecks, denseMin: { width: 264, height: 156 }, minWidth: 320, minHeight: 270 },
+  spend: { zh: '日常开销', en: 'Spending', hintZh: '记下今天的一笔', hintEn: 'Make a little note of today', icon: Wallet, denseMin: { width: 264, height: 156 }, minWidth: 320, minHeight: 270, tone: 'clay' },
   translation: { zh: '翻译', en: 'Translate', hintZh: '随手译一段', hintEn: 'Across languages', icon: Languages, minWidth: 360, minHeight: 350 },
-  'salary-earned': { zh: '今日收入', en: 'Paid today', hintZh: '工作时间的价值', hintEn: 'The value of your time', icon: Coins, minWidth: 260, minHeight: 188, tone: 'clay' },
+  'salary-earned': { zh: '今日收入', en: 'Paid today', hintZh: '工作时间的价值', hintEn: 'The value of your time', icon: Coins, denseMin: { width: 172, height: 156 }, minWidth: 260, minHeight: 188, tone: 'clay' },
   'salary-price': { zh: '时间价格', en: 'Time price', hintZh: '用工作时间衡量价格', hintEn: 'A price, in working time', icon: Timer, minWidth: 300, minHeight: 320 },
   'salary-breaks': { zh: '带薪休息', en: 'Paid breaks', hintZh: '给自己留一点空白', hintEn: 'Leave a little breathing room', icon: Coffee, minWidth: 300, minHeight: 300 },
   bazi: { zh: '八字 · 今日', en: 'BaZi today', hintZh: '今日的观察与思考', hintEn: 'A daily reflection', icon: Compass, minWidth: 300, minHeight: 280 },
