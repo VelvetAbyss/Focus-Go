@@ -279,7 +279,7 @@ const SpendCard = () => {
 
         <div className="spend-fg__viewport" aria-label="Spend panels">
           <div className="spend-fg__track" style={{ transform: `translate3d(-${activeIndex * 100}%, 0, 0)` }}>
-            <section className="spend-fg__panel" role="tabpanel" aria-label={t('spend.today')}>
+            <section className="spend-fg__panel" role="tabpanel" inert={view !== 'today'} aria-label={t('spend.today')}>
               <div className="spend">
                 <div className="spend__total">
                   <span className="muted">{t('spend.totalToday')}</span>
@@ -401,7 +401,7 @@ const SpendCard = () => {
               </div>
             </section>
 
-            <section className="spend-fg__panel" role="tabpanel" aria-label={t('spend.trend')}>
+            <section className="spend-fg__panel" role="tabpanel" inert={view !== 'trend'} aria-label={t('spend.trend')}>
               <div className="spend__trend">
                 {view === 'trend' ? (
                   SpendChartComponent ? <SpendChartComponent entries={entries} now={now} baseCurrency={summaryCurrency} /> : <div className="min-h-[160px] sm:min-h-[200px]" aria-hidden="true" />

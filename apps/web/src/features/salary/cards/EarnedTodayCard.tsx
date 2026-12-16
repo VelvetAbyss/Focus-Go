@@ -81,6 +81,7 @@ const EarnedTodayCard = () => {
       </div>
     )
   } else {
+    const percent = Math.floor(status.progress * 100)
     const worked = t('salary.earned.worked', { duration: formatWorkDuration(status.paidMs / 1000, t) })
     const meta =
       status.phase === 'working'
@@ -109,7 +110,8 @@ const EarnedTodayCard = () => {
           {gridParams ? <GridCanvas params={gridParams} className="salary-grid--day" /> : null}
         </div>
         <p className="salary-meta salary-meta--split salary-earned__foot">
-          <span>{t('salary.earned.progress', { percent: Math.floor(status.progress * 100) })}</span>
+          <span className="salary-earned__progress">{t('salary.earned.progress', { percent })}</span>
+          <span className="salary-earned__percent" aria-hidden="true">{percent}%</span>
           <span>{t('salary.earned.expected', { amount: money(status.expected) })}</span>
         </p>
         {countdownLine}

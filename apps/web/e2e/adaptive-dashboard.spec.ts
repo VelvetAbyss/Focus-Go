@@ -171,8 +171,7 @@ test('default desktop task cards and mobile summaries retain the working data', 
   await expect(page.locator('[data-widget="tasks"] .widget-glance__value')).toHaveText('4')
 })
 
-test('short desktop weather and pay cards keep their own controls and content', async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 928 })
+async function seedForecast(page: Page) {
   await page.clock.setFixedTime(new Date(2026, 10, 17, 14, 20))
   const forecastURL = 'https://api.open-meteo.com/v1/forecast?**'
   await page.addInitScript(() => {
@@ -195,6 +194,12 @@ test('short desktop weather and pay cards keep their own controls and content', 
     },
   }))
   await seed(page, false)
+  return forecastURL
+}
+
+test('short desktop weather and pay cards keep their own controls and content', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 928 })
+  const forecastURL = await seedForecast(page)
   await page.evaluate(async () => {
     const dashboardPath = '/src/data/repositories/dashboardRepo.ts'
     const salaryPath = '/src/features/salary/salaryStorage.ts'
@@ -264,5 +269,79 @@ test('short desktop weather and pay cards keep their own controls and content', 
   }
   await page.setViewportSize({ width: 1920, height: 928 })
   await expect(tomorrow).toHaveAttribute('aria-selected', 'true')
+  expect(await savedLayouts(page)).toEqual(before)
+})
+
+test('six widgets stay usable on a short laptop without scrolling the desk', async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 748 })
+  await seedForecast(page)
+  // The default desk has an even shorter weather slot above the clock and routines.
+  await expect(page.locator('.adaptive-widget[data-mode="full"]')).toHaveCount(5)
+  await expect(page.locator('.weather-card__days')).toBeInViewport({ ratio: 0.99, timeout: 20_000 })
+  await expect(page.locator('.recap-grid')).toBeInViewport({ ratio: 0.99, timeout: 20_000 })
+  await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path)
+    const { dashboardRepo } = await load('/src/data/repositories/dashboardRepo.ts')
+    await dashboardRepo.upsert({
+      items: [
+        { key: 'tasks', x: 0, y: 0, w: 7, h: 9 },
+        { key: 'weather', x: 7, y: 0, w: 5, h: 3 },
+        { key: 'world_clock', x: 7, y: 3, w: 2, h: 3 },
+        { key: 'widget-todos', x: 9, y: 3, w: 3, h: 3 },
+        { key: 'salary-earned', x: 7, y: 6, w: 2, h: 3 },
+        { key: 'spend', x: 9, y: 6, w: 3, h: 3 },
+      ],
+      hiddenCardIds: ['task-progress-summary'], layoutVersion: 1, themeOverride: null,
+    })
+    const { writeSalaryState } = await load('/src/features/salary/salaryStorage.ts')
+    writeSalaryState({
+      settings: {
+        monthlySalary: 12_000, currency: 'CNY', workStart: 540, workEnd: 1080,
+        lunch: { start: 720, end: 780 }, workdays: [1, 2, 3, 4, 5], payday: 30, followCnHolidays: false,
+      },
+      breaks: [], wishlist: [], activeBreakStartAt: null,
+    })
+    const { widgetTodoRepo } = await load('/src/data/repositories/widgetTodoRepo.ts')
+    await widgetTodoRepo.add({ scope: 'day', title: '阅读日报', done: false, priority: 'medium' })
+  })
+  await page.reload()
+  await expect(page.locator('.adaptive-widget')).toHaveCount(6)
+  const before = await savedLayouts(page)
+  await expect(page.locator('.wc-rows .wc-row')).toHaveCount(3, { timeout: 20_000 })
+  const routines = page.locator('[data-widget="widget-todos"]')
+  const spend = page.locator('[data-widget="spend"]')
+  for (const [width, height] of [[1512, 748], [1440, 720], [1512, 768]]) {
+    await page.setViewportSize({ width, height })
+    await expect(page.locator('.adaptive-widget[data-mode="full"]')).toHaveCount(6)
+    for (const selector of [
+      '.weather-card__refresh', '.weather-card__days', '.wc-globe', '.wc-rows__list',
+      '.salary-grid--day', '.salary-earned__foot', '.salary-earned__countdown',
+      '.widget-todos__tabs', '.widget-todos__item', '.widget-todos-card .tasks-fg__add-btn',
+      '.spend-fg__tabs', '.spend__form',
+    ]) {
+      await expect(page.locator(selector).first()).toBeInViewport({ ratio: 0.99 })
+    }
+    const bounds = await geometry(page)
+    expect(bounds.tiles.every(tile => tile.inBounds)).toBe(true)
+    expect(bounds.bodyOverflow || bounds.routeOverflow).toBe(false)
+  }
+  await page.setViewportSize({ width: 1512, height: 748 })
+  await page.locator('.weather-card__day').nth(1).click()
+  await expect(page.locator('.weather-card__temp-value')).toHaveText('17')
+  await page.locator('.wc-add-icon-btn').click()
+  await page.locator('.wc-composer__input').fill('Tokyo')
+  await expect(page.locator('.wc-composer__suggestion').first()).toBeInViewport({ ratio: 0.95 })
+  await page.locator('.wc-composer__dismiss').click()
+  await routines.getByRole('tab').last().click()
+  await expect(routines.locator('input[type="date"]')).toBeInViewport({ ratio: 0.99 })
+  await routines.getByRole('tab').first().click()
+  await spend.locator('.spend__form input').fill('午餐 28')
+  await spend.getByRole('tab').last().click()
+  await expect(spend.locator('.spend__trend')).toBeInViewport({ ratio: 0.99 })
+  await spend.getByRole('tab').first().click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.widget-glance')).toHaveCount(6)
+  await page.setViewportSize({ width: 1512, height: 748 })
+  await expect(spend.locator('.spend__form input')).toHaveValue('午餐 28')
   expect(await savedLayouts(page)).toEqual(before)
 })

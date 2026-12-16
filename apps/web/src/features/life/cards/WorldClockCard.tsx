@@ -221,7 +221,7 @@ const WorldClockRow = ({
             event.preventDefault()
             dragControls.start(event)
           }}
-          title={t('worldClock.reorder')}
+          title={[item.alias || city, weekday, workLabel(work, t), offsetLabel, t('worldClock.reorder')].join(' · ')}
         >
           {isHome && <span className="wc-row__home-dot" aria-hidden />}
           <span className="wc-row__city">{item.alias || city}</span>
@@ -447,6 +447,11 @@ const WorldClockCard = () => {
 
   const scrubFrom = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' && event.buttons !== 0) return
+    // In the small clock, the city and its controls share a line with the live time.
+    if (event.currentTarget.closest('[data-dense]') && !(event.target as Element).closest('.wc-strip')) {
+      setScrubAt(null)
+      return
+    }
     const strip = rowsRef.current?.querySelector('.wc-strip')
     if (!strip) return
     // On-screen geometry: the shell is zoomed, so measure, don't use layout widths.

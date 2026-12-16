@@ -10,6 +10,7 @@ import { fitDashboardLayout, type WidgetRect } from './fitDashboardLayout'
 import { WidgetExpandedContext, WidgetPresentationContext, type WidgetSummary } from './widgetPresentation'
 import { widgetProfiles } from './widgetCatalog'
 import './adaptive-dashboard.css'
+import './dense-widgets.css'
 
 function WeekGlance({ week, zh }: { week: NonNullable<WidgetSummary['week']>; zh: boolean }) {
   const peak = Math.max(1, ...week.counts)
@@ -37,8 +38,11 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
   const Icon = profile?.icon ?? Maximize2
   // A wide weather slot can hold the sky and forecast even in the overview layout.
   const showWideWeather = card.id === 'weather' && rect.width >= 360
-  const compact = (overview && !showWideWeather)
-    || rect.width < (profile?.minWidth ?? 320) || rect.height < (profile?.minHeight ?? 300)
+  const fits = rect.width >= (profile?.minWidth ?? 320) && rect.height >= (profile?.minHeight ?? 300)
+  // Dense desktop cards keep the same component, controls and drafts as the regular layout.
+  const minimum = profile?.denseMin
+  const dense = !overview && !fits && minimum != null && rect.width >= minimum.width && rect.height >= minimum.height
+  const compact = !dense && (!fits || (overview && !showWideWeather))
   const density = rect.height < 76 ? 'micro' : rect.height < 145 ? 'small' : 'comfortable'
   const [summary, setSummary] = useState<WidgetSummary>({})
   const showTaskList = card.id === 'tasks' && rect.width >= 274 && rect.height >= 164 && Boolean(summary.items?.length)
@@ -100,7 +104,7 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
   const content = useMemo(() => card.render(), [card])
   const openLabel = zh ? `展开${title}` : `Open ${title}`
   return (
-    <article className="adaptive-widget" data-widget={card.id} data-mode={compact ? 'summary' : 'full'} data-density={density} data-narrow={rect.width < 100} data-tone={profile?.tone ?? 'neutral'}
+    <article className="adaptive-widget" data-widget={card.id} data-mode={compact ? 'summary' : 'full'} data-dense={dense || undefined} data-density={density} data-narrow={rect.width < 100} data-tone={profile?.tone ?? 'neutral'}
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }} aria-label={title}>
       <div ref={inlineRef} className="adaptive-widget__inline" hidden={compact || expanded} />
       {compact ? (

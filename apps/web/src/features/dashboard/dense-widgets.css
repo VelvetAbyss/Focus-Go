@@ -1,0 +1,190 @@
+/* Only the inline desktop surface is dense. The portal keeps its regular
+   layout when a card is expanded. */
+.adaptive-widget[data-dense] {
+  & > .adaptive-widget__expand {
+    inset: 5px 7px auto auto;
+    width: 28px;
+    height: 28px;
+  }
+
+  & .adaptive-widget__inline .card > .card__header {
+    align-items: center;
+    gap: 4px;
+    min-height: 36px;
+    padding: 5px 39px 5px 12px;
+  }
+
+  & .adaptive-widget__inline .card:where(:not(.weather-card)) > .card__body {
+    min-height: 0;
+    padding: 0 12px 8px;
+  }
+
+  & .card__heading:has(.card__title) .card__eyebrow { display: none; }
+  & .card__heading :is(.card__title, .card__eyebrow) { font-size: 14px; line-height: 1.25; }
+  & .card__actions { gap: 4px; }
+
+  /* Temperature and observations share a baseline above the forecast strip. */
+  & .weather-card__content { padding: 9px 14px; }
+  & .weather-card__head { padding-inline-end: 30px; }
+  & .weather-card__hero { display: flex; align-items: center; gap: 16px; margin-block: auto; }
+  & .weather-card__temp-value { font-size: 42px; }
+  & .weather-card__meta { margin: 0; flex-wrap: wrap; row-gap: 2px; }
+  & .weather-card__days { margin-top: 0; }
+  & .weather-card__day { padding: 0 3px; gap: 4px; }
+
+  /* Clock globe in the header, three daylight scales below the shared axis. */
+  & .dashboard-widget-card--worldclock { position: relative; }
+  & .dashboard-widget-card--worldclock > .card__header .card__heading { padding-left: 30px; }
+  & .dashboard-widget-card--worldclock .card__title { font-size: 13px; white-space: nowrap; }
+  & .wc-hero { position: absolute; inset: 4px auto auto 8px; width: 28px; height: 28px; margin: 0; }
+  & .wc-axis { display: flex; align-items: center; justify-content: space-between; }
+  & .wc-axis__tick { display: none; }
+  & .wc-axis :is(.wc-axis__now, .wc-axis__caption) { position: static; translate: none; }
+  & .wc-rows__list { gap: 0; }
+  & .wc-row { padding: clamp(1px, 5cqh - 7px, 6px) 0; gap: 1px 4px; }
+  & .wc-row__main { gap: 4px; justify-content: space-between; }
+  & .wc-row__head { flex-shrink: 1; max-width: 100%; }
+  & .wc-row__meta { padding-inline-end: 3px; }
+  & .wc-row__city { font-size: 13px; }
+  & .wc-row__time { font-size: 16px; }
+  & .wc-row__tail { gap: 2px; }
+  & .wc-row__remove { position: absolute; right: 0; transform: none; pointer-events: none; }
+  & .wc-row:is(:hover, :focus-within, :has(.wc-row__edit[data-state='open'])) .wc-row__meta { display: none; }
+  & .wc-row:is(:hover, :focus-within, :has(.wc-row__edit[data-state='open'])) .wc-row__remove { position: static; opacity: 1; pointer-events: auto; }
+  & .wc-strip { height: 10px; }
+  & .wc-strip__band { top: 1px; height: 5px; }
+  & .wc-strip__work { top: 8px; }
+  & .wc-strip__now { height: 8px; }
+  & .card__body:has(.wc-composer) :is(.wc-rows, .wc-axis) { display: none; }
+  & .wc-composer { margin: 0; min-height: 0; display: flex; flex-direction: column; }
+  & .wc-composer__suggestions { position: static; min-height: 0; }
+  & .wc-composer__suggestions-scroll { height: 100%; }
+
+  /* Leave the full countdown and the time grid in view together. */
+  & .adaptive-widget__inline .salary-card--earned.card > .card__header { padding: 3px 39px 3px 9px; min-height: 32px; }
+  & .adaptive-widget__inline .salary-card--earned.card > .card__body { padding: 0 9px 5px; }
+  & .salary-card--earned .card__eyebrow { color: var(--ink-1); font-weight: 600; }
+  & .salary-earned__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 46px;
+    align-items: center;
+    gap: 1px 4px;
+  }
+  & .salary-earned__figures { display: contents; }
+  & .salary-earned__amount { margin: 0; font-size: clamp(24px, 13cqw, 32px); }
+  & .salary-earned__figures .salary-meta:last-child { grid-column: 1 / -1; }
+  & .salary-grid--day {
+    display: block;
+    grid-area: 1 / 2 / 3 / 3;
+    width: 46px;
+    height: 35px;
+    margin: 0;
+  }
+  & .salary-earned .salary-meta { line-height: 1.2; gap: 3px; }
+  & .salary-earned__foot { padding-block: 2px; }
+  & .salary-earned__progress { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  & .salary-earned__percent { display: inline; }
+  & .salary-setup { gap: 3px; }
+  & .salary-setup__title { font-size: 14px; }
+  & .salary-setup__body { font-size: 12px; line-height: 1.25; margin: 0; }
+
+  & .widget-todos-card { gap: 4px; }
+  & .widget-todos__completed { padding: 2px 6px; gap: 5px; }
+  & .widget-todos__tab { padding: 3px 0; font-size: 13px; }
+  & .widget-todos__list-wrap { display: flex; mask-image: none; }
+  & .widget-todos__list-wrap .widget-todos__list { margin: 0; min-width: 0; padding: 1px; gap: 3px; }
+  & .widget-todos__row { flex: none; }
+  & .widget-todos__item { padding: 2px 5px; gap: 5px; grid-template-columns: 18px minmax(0,1fr) 32px; }
+  & .widget-todos__empty { padding: 0; gap: 0; }
+  & .widget-todos__empty-art, & .widget-todos__empty-hint { display: none; }
+  & .widget-todos__empty-title { font-size: 13px; margin: 0; }
+  & .widget-todos__custom-time { flex: none; margin: 0; padding: 0 3px; white-space: nowrap; }
+  & .widget-todos-card .widget-todos__custom-time input { width: auto; min-width: 0; padding: 0 3px; height: 23px; min-height: 0; }
+  & .widget-todos-card .tasks-fg__composer { padding: 0; margin: 0; flex: none; }
+  & .widget-todos-card .tasks-workspace-composer-field { width: 100%; min-width: 0; padding: 2px 4px; gap: 4px; }
+  & .widget-todos-card .tasks-fg__input { min-width: 0; font-size: 13px; }
+  & .widget-todos-card .tasks-fg__add-btn { height: 26px; transform: none; translate: none; padding-inline: 6px; }
+
+  /* The tab strip shares the title row, keeping the form on a single line. */
+  & .spend-fg { gap: 0; }
+  & .spend-fg__tabs { position: absolute; top: 4px; right: 42px; grid-template-columns: 1fr 1fr; --tab-pad: 2px; padding: 2px; }
+  & .spend-fg__tab { padding: 3px 5px; font-size: 13px; }
+  & .spend-fg__track { width: 100%; min-width: 0; }
+  & .spend-fg__panel { flex: 0 0 100%; }
+  & .spend__total { display: flex; align-items: baseline; justify-content: space-between; margin: 0; }
+  & .spend__amount-row--main { font-size: 22px; margin: 0; }
+  & .spend__total > .muted { font-size: 13px; }
+  & .spend__form {
+    grid-template-columns: minmax(0,1fr) 42px minmax(76px, 1fr) auto;
+    gap: 4px;
+    margin: 5px 0;
+  }
+  & .spend__form > * { grid-column: auto; min-width: 0; }
+  & .spend__form :is(input, .select__trigger, .spend__add-btn) {
+    padding-inline: 5px;
+    gap: 2px;
+    min-height: 0;
+    height: 30px;
+    font-size: 13px;
+  }
+  & .spend__category-option { gap: 3px; }
+  & .spend__category-icon { width: 16px; }
+  & .spend__list { margin: 0; padding: 0; gap: 2px; }
+  & .spend__item { padding: 2px 5px; }
+  & .spend__delete { height: 26px; }
+  & .spend__list-wrap .animated-scroll-list__gradient { height: 3px; }
+  & .spend__list-wrap .ds-empty { padding: 0; min-height: 0; }
+  & .spend__list-wrap :is(.ds-empty__art, .ds-empty__body) { display: none; }
+  & .spend__list-wrap .ds-empty__title { font-size: 13px; }
+  & .spend__trend, & .spend__trend > div { min-height: 0; height: 100%; padding: 0; }
+  & .spend__chart-period { margin-bottom: 0; }
+  & .spend__chart-plot { flex: 1; min-height: 0; height: auto; }
+}
+
+@container adaptive-widget (width < 320px) {
+  .adaptive-widget[data-dense] .wc-row__meta > :not(.wc-row__weekday) { display: none; }
+}
+
+@container adaptive-widget (width < 205px) {
+  .adaptive-widget[data-dense] .adaptive-widget__inline .dashboard-widget-card--worldclock > .card__header {
+    padding-left: 5px;
+    padding-right: 36px;
+  }
+  .adaptive-widget[data-dense] .adaptive-widget__inline .dashboard-widget-card--worldclock > .card__body {
+    padding: 0 8px 4px;
+  }
+  .adaptive-widget[data-dense] .wc-hero { left: 4px; }
+}
+
+/* The default layout gives weather three of thirteen rows. */
+@container adaptive-widget (height < 150px) {
+  .adaptive-widget[data-dense] {
+    & .weather-card__content { padding: 4px 10px 6px; }
+    & .weather-card__head, & .weather-card__place { display: flex; align-items: center; gap: 8px; }
+    & .weather-card__city { flex: none; max-width: 40%; }
+    & .weather-card__condition { margin: 0; font-size: 12px; }
+    & .weather-card__hero { gap: 8px; }
+    & .weather-card__temp-value { font-size: 30px; }
+    & .weather-card__temp-unit { font-size: 14px; margin-top: 3px; }
+    & .weather-card__meta { font-size: 12px; line-height: 1.15; }
+    & .weather-card__meta .weather-card__sep { margin: 0 3px; }
+    & .weather-card__days { padding: 2px; }
+    & .weather-card__day { height: 26px; font-size: 12px; gap: 3px; }
+  }
+}
+
+/* On a wide short recap the selectors fit between the headline and copy action. */
+.adaptive-widget[data-dense] .recap-card {
+  & .recap-card__body {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-rows: auto 1px minmax(0,1fr) auto;
+    gap: 5px 12px;
+    padding: 7px 14px;
+  }
+  & .recap-card__masthead { align-items: center; padding: 0; }
+  & .recap-card__controls { margin: 0 32px 0 0; }
+  & :is(.recap-card__rule, .recap-card__scroll, .recap-card__footer) { grid-column: 1 / -1; margin: 0; }
+  & .recap-card__stats--caption .recap-card__stat-label { flex-basis: auto; }
+  & .recap-grid { margin-top: 4px; }
+}

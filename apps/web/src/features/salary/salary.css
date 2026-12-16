@@ -374,6 +374,10 @@ li:hover .salary-row-end > :first-child,
   }
 }
 
+.salary-earned__percent {
+  display: none;
+}
+
 .salary-earned__foot {
   margin-top: auto;
   padding-top: 10px;
