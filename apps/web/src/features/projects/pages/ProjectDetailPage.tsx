@@ -7,6 +7,9 @@ import {
 } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { cn } from '@/lib/utils'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { navigateTabs } from '../../../shared/ui/tabNavigation'
+import { useMotionPreference } from '../../../shared/prefs/useMotionPreference'
 import { Input } from '@/components/ui/input'
 import { EditableText } from '@/components/ui/EditableText'
 import Dialog from '../../../shared/ui/Dialog'
@@ -97,8 +100,14 @@ const ProjectDetailPage = () => {
   const location = useLocation()
   const { projectId } = useParams()
   const [params, setParams] = useSearchParams()
-  const tab = (params.get('tab') as ProjectTab | null) ?? 'overview'
   const i18n = useProjectsI18n()
+  const { reduceMotion } = useMotionPreference()
+  const tabsRef = useRef<HTMLDivElement>(null)
+  const unlinkTrigger = useRef<HTMLButtonElement | null>(null)
+  const [unlinkNote, setUnlinkNote] = useState<NoteItem | null>(null)
+  const [confirmUnlink, setConfirmUnlink] = useState(false)
+  const [unlinking, setUnlinking] = useState(false)
+  const [unlinkFailed, setUnlinkFailed] = useState(false)
 
   const [project, setProject] = useState<ProjectItem | null>(null)
   const activeProjectId = project?.id ?? null
@@ -145,6 +154,8 @@ const ProjectDetailPage = () => {
     { key: 'notes', label: i18n.tabs.notes, Icon: FileText },
   ], [i18n])
 
+  const tab = TABS.find(item => item.key === params.get('tab'))?.key ?? 'overview'
+
   const HEALTH_CONFIG: Record<ProjectHealth, { label: string; cls: string }> = useMemo(() => ({
     'on-track': { label: i18n.health.onTrack, cls: 'pd-badge pd-badge--green' },
     'at-risk': { label: i18n.health.atRisk, cls: 'pd-badge pd-badge--amber' },
@@ -168,6 +179,16 @@ const ProjectDetailPage = () => {
   }, [projectId])
 
   useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    const strip = tabsRef.current
+    const active = strip?.querySelector<HTMLElement>('[aria-selected=true]')
+    if (!strip || !active || strip.scrollWidth <= strip.clientWidth) return
+    const bounds = strip.getBoundingClientRect()
+    const item = active.getBoundingClientRect()
+    if (item.left < bounds.left) strip.scrollLeft += item.left - bounds.left
+    else if (item.right > bounds.right) strip.scrollLeft += item.right - bounds.right
+  }, [tab, loading])
 
   useEffect(() => {
     if (loading) return
@@ -206,6 +227,14 @@ const ProjectDetailPage = () => {
         const target = Array.from(document.querySelectorAll<HTMLButtonElement>('.pd-note-card__open'))
           .find((button) => button.dataset.noteId === focusId)
         target?.focus({ preventScroll: true })
+        // Editing a note can move it to the top of the list.
+        if (target && container) {
+          const item = target.getBoundingClientRect()
+          const bounds = container.getBoundingClientRect()
+          if (item.bottom <= bounds.top || item.top >= bounds.bottom) {
+            target.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+          }
+        }
       }
     })
     return () => window.cancelAnimationFrame(frame)
@@ -307,7 +336,7 @@ const ProjectDetailPage = () => {
     return (
       <section className="pd-page">
         <div className="pd-loading">
-          <motion.div className="pd-loading__pulse" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.6, repeat: Infinity }} />
+          <motion.div className="pd-loading__pulse" animate={reduceMotion ? undefined : { opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.6, repeat: Infinity }} />
           <p>{i18n.detail.loading}</p>
         </div>
       </section>
@@ -323,13 +352,19 @@ const ProjectDetailPage = () => {
   }
 
   const hCfg = HEALTH_CONFIG[project.health]
+  const tabMotion = {
+    variants: tabContent,
+    initial: reduceMotion ? false as const : 'hidden',
+    animate: 'show',
+    exit: reduceMotion ? undefined : 'exit',
+  }
 
   return (
     <section className="pd-page">
       {/* ── Hero ──────────────────────────────────────────────── */}
       <motion.header
         className="pd-hero"
-        initial={{ opacity: 0 }}
+        initial={reduceMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: DURATION.slow }}
       >
@@ -373,7 +408,7 @@ const ProjectDetailPage = () => {
         <motion.div
           className="pd-hero__content"
           variants={stagger}
-          initial="hidden"
+          initial={reduceMotion ? false : "hidden"}
           animate="show"
         >
           <div className="pd-hero__info">
@@ -464,6 +499,7 @@ const ProjectDetailPage = () => {
             <ProgressRing
               progress={project.progress}
               size={100}
+              animate={!reduceMotion}
               label={i18n.t(i18n.detail.progressComplete, { progress: project.progress })}
             />
             <div className="pd-hero__quickstats">
@@ -490,13 +526,14 @@ const ProjectDetailPage = () => {
         </motion.div>
 
         {/* Tabs */}
-        <div className="pd-tabs" role="tablist" aria-label={i18n.detail.projectSections}>
+        <div ref={tabsRef} className="pd-tabs" role="tablist" onKeyDown={navigateTabs} aria-label={i18n.detail.projectSections}>
           {TABS.map(({ key, label, Icon }) => (
             <button
               key={key}
               type="button"
               role="tab"
               aria-selected={tab === key}
+              tabIndex={tab === key ? 0 : -1}
               className={`pd-tab${tab === key ? ' pd-tab--active' : ''}`}
               onClick={() => setParams({ tab: key })}
             >
@@ -504,7 +541,7 @@ const ProjectDetailPage = () => {
               {label}
               {tab === key ? (
                 <motion.span
-                  layoutId="pd-tab-indicator"
+                  layoutId={reduceMotion ? undefined : 'pd-tab-indicator'}
                   className="pd-tab__indicator"
                   transition={{ type: 'spring', stiffness: 500, damping: 40 }}
                 />
@@ -519,14 +556,14 @@ const ProjectDetailPage = () => {
         <AnimatePresence mode="wait" initial={false}>
           {/* ── OVERVIEW ──────────────────────────────────────── */}
           {tab === 'overview' ? (
-            <motion.div key="overview" variants={tabContent} initial="hidden" animate="show" exit="exit">
+            <motion.div key="overview" {...tabMotion}>
               {/* Counts and the progress ring live in the header above; the overview starts
                   with what to do next instead of repeating them. */}
               <motion.article
                 variants={slideUp}
-                initial="hidden"
+                initial={reduceMotion ? false : "hidden"}
                 animate="show"
-                className={cn('pd-focus-card', showFocusCardPulse && 'pd-focus-card--pulse')}
+                className={cn('pd-focus-card', !reduceMotion && showFocusCardPulse && 'pd-focus-card--pulse')}
               >
                 <div className="pd-focus-card__main">
                   <p className="pd-focus-card__eyebrow">{i18n.detail.nextAction}</p>
@@ -567,7 +604,7 @@ const ProjectDetailPage = () => {
               {/* Activity feed */}
               <motion.article
                 className="pd-activity"
-                initial={{ opacity: 0, y: 16 }}
+                initial={reduceMotion ? false : { opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: DURATION.slow, delay: 0.2 }}
               >
@@ -580,7 +617,7 @@ const ProjectDetailPage = () => {
                       <motion.div
                         key={item.id}
                         className="pd-activity__item"
-                        initial={{ opacity: 0, x: -8 }}
+                        initial={reduceMotion ? false : { opacity: 0, x: -8 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: 0.25 + idx * 0.04, duration: DURATION.medium }}
                       >
@@ -601,10 +638,7 @@ const ProjectDetailPage = () => {
           {tab === 'tasks' ? (
             <motion.div
               key="tasks"
-              variants={tabContent}
-              initial="hidden"
-              animate="show"
-              exit="exit"
+              {...tabMotion}
               className="pd-tab-fill"
             >
               <TasksBoard asCard={false} topView="board" scope={{ kind: 'project', projectId: project.id }} />
@@ -615,10 +649,7 @@ const ProjectDetailPage = () => {
           {tab === 'timeline' ? (
             <motion.div
               key="timeline"
-              variants={tabContent}
-              initial="hidden"
-              animate="show"
-              exit="exit"
+              {...tabMotion}
               className="pd-tab-fill"
             >
               <div className="pd-section-header">
@@ -678,7 +709,7 @@ const ProjectDetailPage = () => {
 
           {/* ── PEOPLE ────────────────────────────────────────── */}
           {tab === 'people' ? (
-            <motion.div key="people" variants={tabContent} initial="hidden" animate="show" exit="exit">
+            <motion.div key="people" {...tabMotion}>
               <div className="pd-section-header">
                 <h2 className="pd-section-title">{i18n.detail.team} <span className="pd-count">{people.length}</span></h2>
                 <button
@@ -690,7 +721,7 @@ const ProjectDetailPage = () => {
                 </button>
               </div>
 
-              <motion.div className="pd-people-grid pd-people-grid--cards" variants={stagger} initial="hidden" animate="show">
+              <motion.div className="pd-people-grid pd-people-grid--cards" variants={stagger} initial={reduceMotion ? false : "hidden"} animate="show">
                 {people.map((person) => {
                   const linkedCount = tasks.filter(
                     (t) => t.ownerId === person.id || t.collaboratorIds?.includes(person.id),
@@ -752,8 +783,8 @@ const ProjectDetailPage = () => {
 
           {/* ── NOTES ─────────────────────────────────────────── */}
           {tab === 'notes' ? (
-            <motion.div key="notes" variants={tabContent} initial="hidden" animate="show" exit="exit">
-              <div className="pd-section-header">
+            <motion.div key="notes" {...tabMotion}>
+              <div className="pd-section-header pd-notes-header">
                 <h2 className="pd-section-title">
                   {i18n.detail.notes} <span className="pd-count">{visibleNotes.length}</span>
                 </h2>
@@ -769,6 +800,7 @@ const ProjectDetailPage = () => {
                         return next
                       }, { replace: true })}
                       className="pd-search__input"
+                      aria-label={i18n.detail.searchNotes}
                       placeholder={i18n.detail.searchNotes}
                     />
                   </div>
@@ -814,13 +846,12 @@ const ProjectDetailPage = () => {
                   </button>
                 </div>
               ) : (
-                <motion.div className="pd-note-list pd-note-list--cards" variants={stagger} initial="hidden" animate="show">
+                <div className="pd-note-list pd-note-list--cards">
                   {visibleNotes.map(({ note }) => (
                     <motion.article
                       key={note.id}
-                      variants={slideUp}
                       className="pd-note-card"
-                      whileHover={{ y: -1, transition: { duration: DURATION.fast } }}
+                      whileHover={reduceMotion ? undefined : { y: -1, transition: { duration: DURATION.fast } }}
                     >
                       <button
                         type="button"
@@ -851,16 +882,19 @@ const ProjectDetailPage = () => {
                         type="button"
                         className="pd-note-card__unlink"
                         title={i18n.detail.unlink}
+                        aria-label={i18n.t(i18n.detail.unlinkNote, { title: note.title || i18n.detail.untitledNote })}
                         onClick={(event) => {
-                          event.stopPropagation()
-                          void projectNoteLinksRepo.remove(project.id, note.id).then(load)
+                          unlinkTrigger.current = event.currentTarget
+                          setUnlinkFailed(false)
+                          setUnlinkNote(note)
+                          setConfirmUnlink(true)
                         }}
                       >
                         ×
                       </button>
                     </motion.article>
                   ))}
-                </motion.div>
+                </div>
               )}
             </motion.div>
           ) : null}
@@ -868,6 +902,42 @@ const ProjectDetailPage = () => {
       </div>
 
       {/* ── Dialogs ───────────────────────────────────────────── */}
+      <AlertDialog open={confirmUnlink} onOpenChange={open => { if (!open && !unlinking) setConfirmUnlink(false) }}>
+        <AlertDialogContent onCloseAutoFocus={event => {
+          event.preventDefault()
+          const trigger = unlinkTrigger.current
+          if (trigger?.isConnected) trigger.focus()
+          else tabsRef.current?.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus()
+        }}>
+          <AlertDialogHeader className="min-w-0">
+            <AlertDialogTitle className="[overflow-wrap:anywhere]">
+              {i18n.t(i18n.detail.unlinkNote, { title: unlinkNote?.title || i18n.detail.untitledNote })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{i18n.detail.unlinkHint}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {unlinkFailed && <p role="alert">{i18n.detail.unlinkFailed}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={unlinking}>{i18n.detail.cancel}</AlertDialogCancel>
+            <AlertDialogAction disabled={unlinking} onClick={async event => {
+              event.preventDefault()
+              if (!unlinkNote || unlinking) return
+              setUnlinking(true)
+              try {
+                await projectNoteLinksRepo.remove(project.id, unlinkNote.id)
+                setNotes(current => current.filter(({ note }) => note.id !== unlinkNote.id))
+                setConfirmUnlink(false)
+              } catch {
+                setUnlinkFailed(true)
+              } finally {
+                setUnlinking(false)
+              }
+            }}>
+              {i18n.detail.unlink}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <ProjectFormDialog
         open={projectDialogOpen}
         project={project}

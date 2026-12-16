@@ -14,6 +14,10 @@ test('a new visitor opens the same dashboard as local port 5174', async ({ page 
   await expect(page.getByText('选择数据存放方式')).toHaveCount(0)
   await expect(page.getByText('仪表盘', { exact: true }).first()).toBeVisible()
   await expect(page.locator('.adaptive-widget')).toHaveCount(5)
+  // The entry's static imports and the requested route must be discoverable
+  // without waiting for the main script or the route stylesheet to finish.
+  await expect(page.locator('link[rel="modulepreload"][href*="/vendor-react-"]')).toHaveCount(1)
+  await expect(page.locator('link[rel="modulepreload"][href*="/DashboardRoute-"][href$=".js"]')).toHaveCount(1)
   await page.locator('[data-widget="task-progress-summary"] > button').click()
   await expect(page.getByRole('heading', { name: '本周成果' })).toBeVisible()
   await expect(page.locator('.recap-card__stats')).toHaveCSS('display', 'grid')

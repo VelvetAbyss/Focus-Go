@@ -7,6 +7,7 @@ type ProgressRingProps = {
   label?: string
   className?: string
   showText?: boolean
+  animate?: boolean
 }
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const
@@ -23,13 +24,14 @@ const ProgressRing = ({
   label,
   className,
   showText = true,
+  animate = true,
 }: ProgressRingProps) => {
   const r = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * r
   const clamped = Math.max(0, Math.min(100, progress))
   const offset = circumference * (1 - clamped / 100)
   return (
-    <svg width={size} height={size} className={className ?? 'pd-ring'} aria-label={label}>
+    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} className={className ?? 'pd-ring'} aria-label={label}>
       <circle
         cx={size / 2}
         cy={size / 2}
@@ -44,9 +46,9 @@ const ProgressRing = ({
         className="pd-ring__fill"
         strokeWidth={strokeWidth}
         strokeDasharray={circumference}
-        initial={{ strokeDashoffset: circumference }}
+        initial={animate ? { strokeDashoffset: circumference } : false}
         animate={{ strokeDashoffset: offset }}
-        transition={{ duration: 1.2, ease: EASE_OUT, delay: 0.3 }}
+        transition={animate ? { duration: 1.2, ease: EASE_OUT, delay: 0.3 } : { duration: 0 }}
         transform={`rotate(-90 ${size / 2} ${size / 2})`}
       />
       {showText ? (

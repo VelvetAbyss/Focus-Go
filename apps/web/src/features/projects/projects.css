@@ -959,7 +959,7 @@ html[data-theme='dark'] .project-dialog {
   /* Shared shell canvas (see "Route canvas contract" in styles.css). */
   background: transparent;
   color: var(--pd-text);
-  overflow: hidden;
+  overflow: hidden auto;
   font-feature-settings: 'kern' 1;
 }
 
@@ -1356,12 +1356,15 @@ html[data-theme='dark'] .project-dialog {
 /* ── Tabs ──────────────────────────────────────────────────────── */
 .pd-tabs {
   display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 0;
   border-bottom: none;
   margin-top: 8px;
 }
 
 .pd-tab {
+  flex: none;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -1378,6 +1381,12 @@ html[data-theme='dark'] .project-dialog {
   transition: color var(--motion-duration-base) var(--ease-standard);
   white-space: nowrap;
   overflow: hidden;
+}
+
+.pd-tab:focus-visible,
+.pd-note-card__open:focus-visible {
+  outline: 2px solid var(--pd-accent);
+  outline-offset: -3px;
 }
 
 .pd-tab:hover {
@@ -1402,7 +1411,7 @@ html[data-theme='dark'] .project-dialog {
 .pd-body {
   /* Owns the scrollbar for tab content; hero/tabs stay fixed above. */
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: min(280px, 50dvh);
   padding: 32px 36px 64px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -2613,14 +2622,24 @@ html[data-theme='dark'] .project-dialog {
 
 /* ── New project notes UI ────────────────────────────────────────── */
 .pd-notes-toolbar {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
+.pd-notes-toolbar .pd-search,
+.pd-notes-toolbar .pd-search__input {
+  min-width: 0;
+}
+
+.pd-notes-toolbar .pd-search__input {
+  width: 100%;
+}
+
 .pd-note-list--cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -2655,6 +2674,8 @@ html[data-theme='dark'] .project-dialog {
 }
 
 .pd-note-card__title {
+  padding-right: 24px;
+  overflow-wrap: anywhere;
   color: var(--pd-text);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2701,13 +2722,13 @@ html[data-theme='dark'] .project-dialog {
 
 .pd-note-card__unlink {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 4px;
+  right: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   background: transparent;
   color: var(--pd-muted);
@@ -2719,7 +2740,7 @@ html[data-theme='dark'] .project-dialog {
   cursor: pointer;
 }
 
-.pd-note-card:hover .pd-note-card__unlink {
+.pd-note-card:is(:hover, :focus-within) .pd-note-card__unlink {
   opacity: 1;
 }
 
@@ -2811,12 +2832,6 @@ html[data-theme='dark'] .project-dialog {
 
   .pd-panel-grid {
     grid-template-columns: 1fr;
-  }
-
-  .pd-tabs {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 1px;
   }
 
   .pd-tab {
@@ -4969,4 +4984,41 @@ html[data-theme='dark'] .pd-drawer__textarea {
   .pd-hero__actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .pd-hero__actions .pd-icon-btn { width: 100%; padding-inline: 4px; }
   .pd-hero__actions .pd-btn--primary { grid-column: 1 / -1; }
+}
+
+@container workspace (max-width: 780px) {
+  .pd-body { padding: 20px 16px 36px; }
+  .pd-hero { padding: 14px 16px 0; }
+  .pd-hero__content { padding-bottom: 8px; }
+  .pd-hero__ring-section .pd-ring { width: 70px; height: 70px; }
+  .pd-tabs { margin-inline: -8px; }
+  .pd-tab { padding-inline: 10px; }
+  .pd-section-header { flex-wrap: wrap; gap: 12px; }
+  .pd-notes-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .pd-notes-header .pd-section-title { font-size: 22px; gap: 6px; }
+  .pd-notes-toolbar { display: contents; }
+  .pd-notes-toolbar .pd-search { grid-area: 2 / 1 / auto / -1; }
+  .pd-notes-toolbar .pd-search__input { height: 42px; }
+  .pd-notes-toolbar .pd-btn { height: 44px; padding-inline: 12px; }
+  .pd-note-card__unlink { opacity: 1; }
+}
+
+@container workspace (max-width: 480px) {
+  .pd-tab { flex: 1 0 auto; justify-content: center; padding-inline: 5px; }
+  .pd-tab > svg { display: none; }
+  .pd-tab__indicator { inset-inline: 6px; }
+}
+
+/* A tall project summary must never push the section below a clipped viewport. */
+@media (max-width: 800px), (max-height: 520px) {
+  .pd-body { flex: 1 0 auto; overflow: visible; }
+  .pd-tab-fill { height: max(360px, 70dvh); }
+}
+
+@media (hover: none) {
+  .pd-note-card__unlink { opacity: 1; }
 }

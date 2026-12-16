@@ -124,6 +124,9 @@ type ProjectsMessages = {
     searchNotes: string
     open: string
     unlink: string
+    unlinkNote: string
+    unlinkHint: string
+    unlinkFailed: string
     noLinkedNotes: string
     progressComplete: string
     activityTaskCompleted: string
@@ -350,6 +353,9 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       searchNotes: 'Search notes…',
       open: 'Open',
       unlink: 'Unlink',
+      unlinkNote: 'Unlink “{{title}}” from this project?',
+      unlinkHint: 'The note will stay in Notes and in any other projects.',
+      unlinkFailed: 'Could not unlink this note. Please try again.',
       noLinkedNotes: 'No linked notes yet. Tag a note with project:{{id}} to link it here.',
       progressComplete: '{{progress}}% complete',
       activityTaskCompleted: '{{title}} completed',
@@ -574,6 +580,9 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       searchNotes: '搜索笔记…',
       open: '打开',
       unlink: '取消关联',
+      unlinkNote: '将“{{title}}”移出此项目？',
+      unlinkHint: '笔记会保留在笔记库中，其他项目的关联也会保留。',
+      unlinkFailed: '未能取消关联，请重试。',
       noLinkedNotes: '暂无关联笔记。在笔记中添加标签 project:{{id}} 即可关联。',
       progressComplete: '{{progress}}% 已完成',
       activityTaskCompleted: '{{title}} 已完成',
