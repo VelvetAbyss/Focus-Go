@@ -44,11 +44,11 @@ const nextWoodTap = () => {
   return woodTapBag.pop()!
 }
 
-const loadFile = (theme: SoundTheme) => {
+const loadFile = (theme: SoundTheme, priority: RequestPriority = 'auto') => {
   let pending = files.get(theme)
   if (!pending) {
     if (performance.now() < (retryAfter.get(theme) ?? 0)) return Promise.reject(new Error('Sound retry deferred'))
-    pending = fetch(urls[theme]).then((response) => {
+    pending = fetch(urls[theme], { priority }).then((response) => {
       if (!response.ok) throw new Error('Sound unavailable')
       return response.arrayBuffer()
     }).catch((error: unknown) => {
@@ -174,7 +174,7 @@ export const installInteractionSounds = () => {
     const next = getSoundPreferences()
     if (!next.enabled || next.volume === 0 || next.theme !== previous.theme) stopInteractionSounds()
     if (master && context) master.gain.setTargetAtTime(next.volume * 0.72, context.currentTime, 0.01)
-    if (next.enabled && next.volume > 0) void loadFile(next.theme).catch(() => {})
+    if (next.enabled && next.volume > 0) void loadFile(next.theme, 'low').catch(() => {})
     previous = next
   }
   const gesture = () => prepareInteractionAudio()

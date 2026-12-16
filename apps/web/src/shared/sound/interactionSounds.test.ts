@@ -47,6 +47,7 @@ describe('optional interaction audio', () => {
     expect(prefs.getSoundPreferences()).toEqual({ enabled: true, theme: 'wood', volume: 0.45 })
     cleanup = engine.installInteractionSounds()
     await flush()
+    expect(fetch).toHaveBeenCalledWith(expect.any(String), { priority: 'low' })
     expect(AudioContext).not.toHaveBeenCalled()
     expect(start).not.toHaveBeenCalled()
     window.dispatchEvent(new Event('pointerdown'))

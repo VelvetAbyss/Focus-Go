@@ -102,7 +102,8 @@ export default defineConfig(({ mode }) => ({
     },
   },
   build: {
-    modulePreload: false,
+    // Let browsers discover a route's static dependencies alongside its CSS.
+    modulePreload: mode === 'desktop' ? false : { polyfill: false },
     chunkSizeWarningLimit: 500,
     rollupOptions: {
       output: {
