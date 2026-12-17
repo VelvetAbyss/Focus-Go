@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { useNavigationSound } from '../../shared/sound/useNavigationSound'
 import { playInterfaceSound } from '../../shared/sound/interactionSounds'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import {
   Search,
   Languages,
@@ -122,13 +122,16 @@ const StaticSidebarNav = ({
   collapsed,
   ariaLabel,
   onRequestDragNav,
+  navRef,
 }: {
   items: SidebarNavItem[]
   collapsed: boolean
   ariaLabel: string
+  navRef: Ref<HTMLElement>
   onRequestDragNav: () => void
 }) => (
   <nav
+    ref={navRef}
     className="focus-sidebar__nav"
     aria-label={ariaLabel}
     onPointerEnter={onRequestDragNav}
@@ -148,6 +151,26 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
   const [savedOrder, setSavedOrder] = useState<string[]>(() => readSidebarOrder())
   const isAdmin = useIsAdmin()
   const [dragNavReady, setDragNavReady] = useState(false)
+
+  // The static list and the lazy sortable list render different DOM nodes.
+  // Capture the outgoing list before React removes it, including during Suspense.
+  const savedNav = useRef<{ scrollTop: number; href?: string }>({ scrollTop: 0 })
+  const navRef = useCallback((nav: HTMLElement | null) => {
+    if (!nav) return
+    const { scrollTop, href } = savedNav.current
+    nav.scrollTop = scrollTop
+    if (href && document.activeElement === document.body) {
+      const links = nav.querySelectorAll<HTMLAnchorElement>('a[href]')
+      Array.from(links).find(link => link.href === href)?.focus({ preventScroll: true })
+    }
+    return () => {
+      const active = document.activeElement
+      savedNav.current = {
+        scrollTop: nav.scrollTop,
+        href: active instanceof HTMLAnchorElement && nav.contains(active) ? active.href : undefined,
+      }
+    }
+  }, [])
 
   const FEATURE_ICONS: Record<FeatureKey, LucideIcon> = {
     crm: Users,
@@ -308,6 +331,7 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
         <Suspense
           fallback={(
             <StaticSidebarNav
+              navRef={navRef}
               items={orderedVisibleItems}
               collapsed={collapsed}
               ariaLabel={mainModulesLabel}
@@ -316,6 +340,7 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
           )}
         >
           <SidebarDndNav
+            navRef={navRef}
             items={orderedVisibleItems}
             collapsed={collapsed}
             ariaLabel={mainModulesLabel}
@@ -324,6 +349,7 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
         </Suspense>
       ) : (
         <StaticSidebarNav
+          navRef={navRef}
           items={orderedVisibleItems}
           collapsed={collapsed}
           ariaLabel={mainModulesLabel}
