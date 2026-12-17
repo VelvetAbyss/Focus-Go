@@ -92,6 +92,9 @@ html .focus-shell[data-layout='drawer'] .focus-sidebar .focus-sidebar__nav--syst
 .focus-shell .settings-page { height: 100%; min-width: 0; container: settings / inline-size; }
 .focus-shell .settings-page__layout { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .focus-shell .settings-page__navigation { overflow-y: auto; }
+.focus-shell .settings-nav [role='tab']:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.focus-shell .settings-nav [aria-selected='true'] { color: var(--accent); }
+.focus-shell .settings-nav { --indicator-radius: 8px; }
 .focus-shell .settings-page__content { min-width: 0; }
 .focus-shell .settings-page__header { flex: none; }
 @container workspace (max-width: 1050px) {
@@ -99,11 +102,13 @@ html .focus-shell[data-layout='drawer'] .focus-sidebar .focus-sidebar__nav--syst
   .focus-shell .settings-page__navigation { height: auto; min-width: 0; overflow: hidden; border: 0; border-radius: 10px; }
   .focus-shell .settings-page__nav-heading { display: none; }
   .focus-shell .settings-page__nav-body { padding: 6px; }
-  .focus-shell .settings-nav { display: flex; flex-direction: row; justify-content: flex-start; gap: 4px; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
-  .focus-shell .settings-page__nav-item { flex: none; }
+  .focus-shell .settings-nav {
+    display: flex; flex-direction: row; justify-content: flex-start; gap: 4px;
+    overflow-x: auto; scrollbar-width: thin; padding: 4px 12px; scroll-padding-inline: 12px;
+    mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
+  }
+  .focus-shell .settings-page__nav-item { flex: none; width: auto; gap: 7px; }
   .focus-shell .settings-nav [role='tab'] { padding: 10px 12px; min-height: 44px; white-space: nowrap; }
-  .focus-shell .settings-nav [role='tab'] > div { gap: 7px; }
-  .focus-shell .settings-page__nav-hint, .focus-shell .settings-page__nav-badge { display: none; }
 }
 
 /* Feature workspaces respond to the space after navigation, not screen size. */

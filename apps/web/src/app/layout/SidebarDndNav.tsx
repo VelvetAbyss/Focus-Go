@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useNavigationSound } from '../../shared/sound/useNavigationSound'
 import {
@@ -18,6 +19,7 @@ import type { SidebarNavItem } from './Sidebar'
 import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 
 type SidebarDndNavProps = {
+  navRef: Ref<HTMLElement>
   items: SidebarNavItem[]
   collapsed: boolean
   ariaLabel: string
@@ -53,7 +55,8 @@ const SortableSidebarItem = ({ item, collapsed }: SortableSidebarItemProps) => {
         navigationSound(event, isDragging)
         if (discoveryTarget) markDiscoveryNewTargetSeen(discoveryTarget)
       }}
-      {...attributes}
+      aria-describedby={attributes['aria-describedby']}
+      aria-keyshortcuts="Space"
       {...listeners}
     >
       <item.Icon size={18} aria-hidden="true" />
@@ -63,7 +66,7 @@ const SortableSidebarItem = ({ item, collapsed }: SortableSidebarItemProps) => {
   )
 }
 
-const SidebarDndNav = ({ items, collapsed, ariaLabel, onOrderChange }: SidebarDndNavProps) => {
+const SidebarDndNav = ({ navRef, items, collapsed, ariaLabel, onOrderChange }: SidebarDndNavProps) => {
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -72,6 +75,8 @@ const SidebarDndNav = ({ items, collapsed, ariaLabel, onOrderChange }: SidebarDn
       },
     }),
     useSensor(KeyboardSensor, {
+      // Enter follows the native link. Space picks it up for reordering.
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter', 'Tab'] },
       coordinateGetter: sortableKeyboardCoordinates,
     }),
   )
@@ -83,7 +88,7 @@ const SidebarDndNav = ({ items, collapsed, ariaLabel, onOrderChange }: SidebarDn
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-      <nav className="focus-sidebar__nav" aria-label={ariaLabel}>
+      <nav ref={navRef} className="focus-sidebar__nav" aria-label={ariaLabel}>
         <ActiveIndicator selector=":scope > .focus-sidebar__item.is-active" />
         <SortableContext items={items.map((item) => item.id)} strategy={verticalListSortingStrategy}>
           {items.map((item) => (

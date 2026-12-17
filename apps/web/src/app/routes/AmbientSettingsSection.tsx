@@ -124,7 +124,7 @@ const AmbientSettingsSection = () => {
               setAmbientPreferences({ frameRate: Number(value) as AmbientFrameRate })
             }
           >
-            <SelectTrigger className="w-full sm:max-w-[220px]">
+            <SelectTrigger aria-label={t('settings.ambient.fps.title')} className="w-full sm:max-w-[220px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -143,6 +143,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.audioCoupling.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.audioCoupling.title')}
             checked={prefs.audioReactivity}
             onCheckedChange={(checked) => setAmbientPreferences({ audioReactivity: checked })}
           />
@@ -154,6 +155,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.easing.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.easing.title')}
             checked={prefs.intensityRamp}
             onCheckedChange={(checked) => setAmbientPreferences({ intensityRamp: checked })}
           />
@@ -165,6 +167,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.pointer.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.pointer.title')}
             checked={prefs.cursorReactivity}
             onCheckedChange={(checked) => setAmbientPreferences({ cursorReactivity: checked })}
           />
@@ -176,6 +179,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.daily.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.daily.title')}
             checked={prefs.sessionVariation}
             onCheckedChange={(checked) => setAmbientPreferences({ sessionVariation: checked })}
           />
@@ -189,6 +193,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.condensation.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.condensation.title')}
             checked={prefs.effects.rainyCafe.condensationDrops}
             onCheckedChange={(checked) => setSceneEffect('rainyCafe', { condensationDrops: checked })}
           />
@@ -199,6 +204,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.warmHaze.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.warmHaze.title')}
             checked={prefs.effects.rainyCafe.steamFog}
             onCheckedChange={(checked) => setSceneEffect('rainyCafe', { steamFog: checked })}
           />
@@ -209,6 +215,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.passersby.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.passersby.title')}
             checked={prefs.effects.rainyCafe.passerbySilhouettes}
             onCheckedChange={(checked) => setSceneEffect('rainyCafe', { passerbySilhouettes: checked })}
           />
@@ -222,6 +229,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.lightningRain.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.lightningRain.title')}
             checked={prefs.effects.stormyNight.lightningFlashOnRain}
             onCheckedChange={(checked) => setSceneEffect('stormyNight', { lightningFlashOnRain: checked })}
           />
@@ -232,6 +240,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.thunderShake.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.thunderShake.title')}
             checked={prefs.effects.stormyNight.thunderShake}
             onCheckedChange={(checked) => setSceneEffect('stormyNight', { thunderShake: checked })}
           />
@@ -242,6 +251,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.afterglow.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.afterglow.title')}
             checked={prefs.effects.stormyNight.afterFlashPurple}
             onCheckedChange={(checked) => setSceneEffect('stormyNight', { afterFlashPurple: checked })}
           />
@@ -252,6 +262,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.wetReflection.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.wetReflection.title')}
             checked={prefs.effects.stormyNight.wetGroundReflection}
             onCheckedChange={(checked) => setSceneEffect('stormyNight', { wetGroundReflection: checked })}
           />
@@ -265,6 +276,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.parallax.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.parallax.title')}
             checked={prefs.effects.oceanBreeze.parallaxLayers}
             onCheckedChange={(checked) => setSceneEffect('oceanBreeze', { parallaxLayers: checked })}
           />
@@ -275,6 +287,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.caustics.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.caustics.title')}
             checked={prefs.effects.oceanBreeze.surfaceCaustics}
             onCheckedChange={(checked) => setSceneEffect('oceanBreeze', { surfaceCaustics: checked })}
           />
@@ -285,6 +298,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.halo.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.halo.title')}
             checked={prefs.effects.oceanBreeze.sunMoonHighlight}
             onCheckedChange={(checked) => setSceneEffect('oceanBreeze', { sunMoonHighlight: checked })}
           />
@@ -298,6 +312,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.warmFlicker.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.warmFlicker.title')}
             checked={prefs.effects.cozyFireside.globalWarmFlicker}
             onCheckedChange={(checked) => setSceneEffect('cozyFireside', { globalWarmFlicker: checked })}
           />
@@ -308,6 +323,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.logs.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.logs.title')}
             checked={prefs.effects.cozyFireside.logSilhouette}
             onCheckedChange={(checked) => setSceneEffect('cozyFireside', { logSilhouette: checked })}
           />
@@ -318,6 +334,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.smoke.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.smoke.title')}
             checked={prefs.effects.cozyFireside.smokeWisps}
             onCheckedChange={(checked) => setSceneEffect('cozyFireside', { smokeWisps: checked })}
           />
@@ -328,6 +345,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.crackle.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.crackle.title')}
             checked={prefs.effects.cozyFireside.crackleSparkSync}
             onCheckedChange={(checked) => setSceneEffect('cozyFireside', { crackleSparkSync: checked })}
           />
@@ -341,6 +359,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.windowLight.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.windowLight.title')}
             checked={prefs.effects.idle.windowLight}
             onCheckedChange={(checked) => setSceneEffect('idle', { windowLight: checked })}
           />
@@ -351,6 +370,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.dayNight.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.dayNight.title')}
             checked={prefs.effects.idle.timeOfDayPalette}
             onCheckedChange={(checked) => setSceneEffect('idle', { timeOfDayPalette: checked })}
           />
@@ -361,6 +381,7 @@ const AmbientSettingsSection = () => {
           description={t('settings.ambient.breathe.desc')}
         >
           <Switch
+            aria-label={t('settings.ambient.breathe.title')}
             checked={prefs.effects.idle.slowBreath}
             onCheckedChange={(checked) => setSceneEffect('idle', { slowBreath: checked })}
           />

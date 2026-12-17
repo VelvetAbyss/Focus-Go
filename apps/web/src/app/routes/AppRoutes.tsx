@@ -44,10 +44,12 @@ export const RouteFallback = () => (
 
 const AppRoutes = () => {
   const location = useLocation()
+  // The legal documents are panels of the same settings picker. Keep its focus and scroll.
+  const routeKey = location.pathname.startsWith(ROUTES.SETTINGS + '/') ? ROUTES.SETTINGS : location.pathname
 
   return (
     <ErrorBoundary scope="route" resetKey={location.pathname}>
-      <Routes key={location.pathname} location={location}>
+      <Routes key={routeKey} location={location}>
         <Route path={LEGACY_ROUTES.KNOWLEDGE} element={<Navigate to={ROUTES.DASHBOARD} replace />} />
         <Route path="/rss" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
         <Route path={ROUTES.DASHBOARD} element={<Suspense fallback={<RouteFallback />}><DashboardRoute /></Suspense>} />

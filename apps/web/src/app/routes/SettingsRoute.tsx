@@ -1,7 +1,7 @@
 import AnonymousCountsSetting from '../../shared/metrics/AnonymousCountsSetting'
 import { useSyncAuthRequired } from '../../data/sync/auth'
 import { LEGAL_DOCUMENTS, policyUrl, type LegalDocument, type LegalDocumentKey } from '../../shared/legal/policies'
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -29,8 +29,7 @@ import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -152,22 +151,14 @@ const SECTION_META_KEYS: Array<{
     | 'settings.module.legal.hint'
     | 'settings.module.feedback.hint'
   icon: typeof Brush
-  badgeKey:
-    | 'settings.badge.visual'
-    | 'settings.badge.motion'
-    | 'settings.badge.widget'
-    | 'settings.badge.private'
-    | 'settings.badge.safety'
-    | 'settings.badge.legal'
-    | 'settings.badge.feedback'
 }> = [
-  { key: 'appearance', titleKey: 'settings.module.appearance.title', hintKey: 'settings.module.appearance.hint', icon: Brush, badgeKey: 'settings.badge.visual' },
-  { key: 'experience', titleKey: 'settings.module.experience.title', hintKey: 'settings.module.experience.hint', icon: Sparkles, badgeKey: 'settings.badge.motion' },
-  { key: 'weather', titleKey: 'settings.module.weather.title', hintKey: 'settings.module.weather.hint', icon: SunMedium, badgeKey: 'settings.badge.widget' },
-  { key: 'integrations', titleKey: 'settings.module.integrations.title', hintKey: 'settings.module.integrations.hint', icon: KeyRound, badgeKey: 'settings.badge.private' },
-  { key: 'data', titleKey: 'settings.module.data.title', hintKey: 'settings.module.data.hint', icon: Database, badgeKey: 'settings.badge.safety' },
-  { key: 'legal', titleKey: 'settings.module.legal.title', hintKey: 'settings.module.legal.hint', icon: Shield, badgeKey: 'settings.badge.legal' },
-  { key: 'feedback', titleKey: 'settings.module.feedback.title', hintKey: 'settings.module.feedback.hint', icon: Bell, badgeKey: 'settings.badge.feedback' },
+  { key: 'appearance', titleKey: 'settings.module.appearance.title', hintKey: 'settings.module.appearance.hint', icon: Brush },
+  { key: 'experience', titleKey: 'settings.module.experience.title', hintKey: 'settings.module.experience.hint', icon: Sparkles },
+  { key: 'weather', titleKey: 'settings.module.weather.title', hintKey: 'settings.module.weather.hint', icon: SunMedium },
+  { key: 'integrations', titleKey: 'settings.module.integrations.title', hintKey: 'settings.module.integrations.hint', icon: KeyRound },
+  { key: 'data', titleKey: 'settings.module.data.title', hintKey: 'settings.module.data.hint', icon: Database },
+  { key: 'legal', titleKey: 'settings.module.legal.title', hintKey: 'settings.module.legal.hint', icon: Shield },
+  { key: 'feedback', titleKey: 'settings.module.feedback.title', hintKey: 'settings.module.feedback.hint', icon: Bell },
 ]
 
 const LEGAL_ROOT_PATH = `${ROUTES.SETTINGS}/legal`
@@ -176,15 +167,62 @@ const LEGAL_ROOT_PATH = `${ROUTES.SETTINGS}/legal`
 const FEEDBACK_TYPES = ['feature_request', 'bug', 'confusion', 'praise'] as const
 type FeedbackType = (typeof FEEDBACK_TYPES)[number]
 
+// Follow the container layout (which also changes when the sidebar collapses).
+const useSettingsNavigation = (section: SettingsSection, language: LanguageCode) => {
+  const listRef = useRef<HTMLDivElement>(null)
+  const railRef = useRef<HTMLDivElement>(null)
+  const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('horizontal')
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const rail = railRef.current
+    if (!list || !rail) return
+
+    // Back/forward can change the selection without moving the keyboard cursor.
+    if (list.contains(document.activeElement)) {
+      list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
+    }
+
+    const sync = () => {
+      const vertical = getComputedStyle(list).flexDirection === 'column'
+      setOrientation(vertical ? 'vertical' : 'horizontal')
+      const active = list.querySelector<HTMLElement>('[aria-selected="true"]')
+      if (!active) return
+      // Only scroll the picker. Scrolling the whole page would move the form on short screens.
+      const item = active.getBoundingClientRect()
+      const box = (vertical ? rail : list).getBoundingClientRect()
+      if (vertical) {
+        if (item.top < box.top + 4) rail.scrollTop += item.top - box.top - 4
+        else if (item.bottom > box.bottom - 4) rail.scrollTop += item.bottom - box.bottom + 4
+      } else {
+        if (item.left < box.left + 12) list.scrollLeft += item.left - box.left - 12
+        else if (item.right > box.right - 12) list.scrollLeft += item.right - box.right + 12
+      }
+    }
+
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(sync)
+    observer.observe(list)
+    observer.observe(rail)
+    return () => observer.disconnect()
+  }, [section, language])
+
+  return { listRef, railRef, orientation }
+}
+
 const FeedbackForm = () => {
   const { t } = useI18n()
+  const id = useId()
+  const titleRef = useRef<HTMLInputElement>(null)
+  const bodyRef = useRef<HTMLTextAreaElement>(null)
   const [fbType, setFbType] = useState<FeedbackType>('feature_request')
   const [fbTitle, setFbTitle] = useState('')
   const [fbBody, setFbBody] = useState('')
   const [fbEmail, setFbEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<'title' | 'body' | 'generic' | null>(null)
 
   const reset = () => {
     setFbTitle('')
@@ -196,8 +234,16 @@ const FeedbackForm = () => {
   }
 
   const submit = async () => {
-    if (!fbTitle.trim()) { setError(t('settings.feedback.error.title.required')); return }
-    if (!fbBody.trim()) { setError(t('settings.feedback.error.body.required')); return }
+    if (!fbTitle.trim()) {
+      setError('title')
+      titleRef.current?.focus()
+      return
+    }
+    if (!fbBody.trim()) {
+      setError('body')
+      bodyRef.current?.focus()
+      return
+    }
     setError(null)
     setSubmitting(true)
     try {
@@ -216,7 +262,7 @@ const FeedbackForm = () => {
       if (!res.ok) throw new Error(`${res.status}`)
       setSubmitted(true)
     } catch {
-      setError(t('settings.feedback.error.generic'))
+      setError('generic')
     } finally {
       setSubmitting(false)
     }
@@ -244,7 +290,7 @@ const FeedbackForm = () => {
 
   return (
     <motion.div
-      className="space-y-5 rounded-2xl border border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_90%,transparent)] p-6 text-[var(--text-primary)] shadow-sm dark:border-white/10 dark:bg-background/50 dark:text-foreground"
+      className="space-y-5 sm:rounded-2xl sm:border sm:border-border sm:p-6 text-foreground"
       initial={{ opacity: 0, y: 18 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: DURATION.slow, ease: EASE.emphasized }}
@@ -255,15 +301,16 @@ const FeedbackForm = () => {
       </div>
 
       <div className="space-y-4">
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">
+        <fieldset className="min-w-0">
+          <legend className="mb-1.5 text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-muted-foreground">
             {t('settings.feedback.type.label')}
-          </label>
+          </legend>
           <div className="flex flex-wrap gap-2">
             {FEEDBACK_TYPES.map((type) => (
               <button
                 key={type}
                 type="button"
+                aria-pressed={fbType === type}
                 onClick={() => setFbType(type)}
                 className={`rounded-full border px-3 py-1 text-sm font-semibold transition ${
                   fbType === type
@@ -275,41 +322,58 @@ const FeedbackForm = () => {
               </button>
             ))}
           </div>
-        </div>
+        </fieldset>
 
         <div className="space-y-1.5">
-          <label className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">
+          <label htmlFor={id + '-title'} className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">
             {t('settings.feedback.title.label')}
           </label>
           <Input
+            id={id + '-title'}
+            ref={titleRef}
+            aria-required="true"
+            aria-invalid={error === 'title'}
+            aria-describedby={error === 'title' ? id + '-title-error' : undefined}
             value={fbTitle}
-            onChange={(e) => { setFbTitle(e.target.value); setError(null) }}
+            onChange={(e) => { setFbTitle(e.target.value); if (error !== 'body') setError(null) }}
             placeholder={t('settings.feedback.title.placeholder')}
             maxLength={200}
-            className="border-[color-mix(in_srgb,var(--text-primary)_14%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_70%,transparent)] dark:bg-white/10"
+            className="scroll-my-10 border-[color-mix(in_srgb,var(--text-primary)_14%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_70%,transparent)] dark:bg-white/10"
           />
+          {error === 'title' && (
+            <p id={id + '-title-error'} role="alert" className="text-sm text-destructive">{t('settings.feedback.error.title.required')}</p>
+          )}
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">
+          <label htmlFor={id + '-body'} className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">
             {t('settings.feedback.body.label')}
           </label>
           <textarea
+            id={id + '-body'}
+            ref={bodyRef}
+            aria-required="true"
+            aria-invalid={error === 'body'}
+            aria-describedby={error === 'body' ? id + '-body-error' : undefined}
             value={fbBody}
-            onChange={(e) => { setFbBody(e.target.value); setError(null) }}
+            onChange={(e) => { setFbBody(e.target.value); if (error !== 'title') setError(null) }}
             placeholder={t('settings.feedback.body.placeholder')}
             maxLength={5000}
             rows={5}
-            className="w-full resize-y rounded-md border border-[color-mix(in_srgb,var(--text-primary)_14%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_70%,transparent)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder-[color-mix(in_srgb,var(--text-primary)_38%,transparent)] outline-none transition focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] dark:border-white/14 dark:bg-white/10 dark:text-foreground dark:placeholder-white/38"
+            className="w-full scroll-my-10 resize-y rounded-md border border-[color-mix(in_srgb,var(--text-primary)_14%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_70%,transparent)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder-[color-mix(in_srgb,var(--text-primary)_38%,transparent)] outline-none transition focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] dark:border-white/14 dark:bg-white/10 dark:text-foreground dark:placeholder-white/38"
           />
+          {error === 'body' && (
+            <p id={id + '-body-error'} role="alert" className="text-sm text-destructive">{t('settings.feedback.error.body.required')}</p>
+          )}
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">
+          <label htmlFor={id + '-email'} className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">
             {t('settings.feedback.email.label')}
           </label>
           <Input
             type="email"
+            id={id + '-email'}
             value={fbEmail}
             onChange={(e) => setFbEmail(e.target.value)}
             placeholder={t('settings.feedback.email.placeholder')}
@@ -317,8 +381,8 @@ const FeedbackForm = () => {
           />
         </div>
 
-        {error && (
-          <p className="text-sm text-destructive">{error}</p>
+        {error === 'generic' && (
+          <p role="alert" className="text-sm text-destructive">{t('settings.feedback.error.generic')}</p>
         )}
 
         <Button
@@ -654,6 +718,7 @@ const SettingsRoute = () => {
   } = usePreferences()
 
   const [manualCityInput, setManualCityInput] = useState(weatherManualCity)
+  const playbackRef = useRef<HTMLButtonElement>(null)
   const [pendingNeteaseExperimentalToggle, setPendingNeteaseExperimentalToggle] = useState(false)
   const [manualCityOpen, setManualCityOpen] = useState(false)
   const [manualCityHasPendingSelection, setManualCityHasPendingSelection] = useState(false)
@@ -710,6 +775,7 @@ const SettingsRoute = () => {
 
   const isLegalSection = location.pathname === LEGAL_ROOT_PATH || legalDocumentKey !== null
   const resolvedSection: SettingsSection = isLegalSection ? 'legal' : activeSection
+  const { listRef, railRef, orientation } = useSettingsNavigation(resolvedSection, language)
   const legalDocument = legalDocumentKey ? LEGAL_DOCUMENTS[language][legalDocumentKey] : null
   const syncStatusLabel = !cloudSyncEnabled
     ? t('settings.data.sync.status.paused')
@@ -1104,48 +1170,37 @@ const SettingsRoute = () => {
           </div>
         </motion.header>
 
-        <Tabs value={resolvedSection} onValueChange={(value) => openSection(value as SettingsSection)} className="settings-page__layout grid min-h-0 flex-1 gap-4 xl:grid-cols-[280px_minmax(0,1fr)]">
-          <Card className="settings-page__navigation h-full min-h-0 bg-background/20 shadow-xl backdrop-blur dark:border-transparent">
+        <Tabs orientation={orientation} value={resolvedSection} onValueChange={(value) => openSection(value as SettingsSection)} className="settings-page__layout grid min-h-0 flex-1 gap-4 xl:grid-cols-[280px_minmax(0,1fr)]">
+          <Card ref={railRef} className="settings-page__navigation h-full min-h-0 bg-background/20 shadow-xl backdrop-blur dark:border-transparent">
             <CardHeader className="settings-page__nav-heading pb-3">
               <CardTitle className="text-base">{t('settings.modulesTitle')}</CardTitle>
               <CardDescription>{t('settings.modulesDescription')}</CardDescription>
             </CardHeader>
             <CardContent className="settings-page__nav-body pt-0">
-              <TabsList className="settings-nav h-auto w-full flex-col items-stretch gap-2 bg-transparent p-0">
-                <ActiveIndicator selector=':scope > div > [role="tab"][data-state="active"]' />
-                {SECTION_META_KEYS.map((section) => {
-                  const Icon = section.icon
-                  const active = resolvedSection === section.key
-                  return (
-                    <motion.div className="settings-page__nav-item" key={section.key} layout>
-                      <TabsTrigger
-                        value={section.key}
-                        className="relative h-auto w-full justify-start rounded-xl bg-background/40 px-3 py-3 text-left data-[state=active]:bg-primary/10 data-[state=active]:shadow-lg"
-                      >
-                        <div className="flex w-full items-center gap-3">
-                          <Icon className="h-4 w-4 shrink-0" />
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold">{t(section.titleKey)}</div>
-                            <div className="settings-page__nav-hint truncate text-xs text-muted-foreground">{t(section.hintKey)}</div>
-                          </div>
-                          <Badge variant={active ? 'default' : 'secondary'} className="settings-page__nav-badge h-6 px-2 text-meta">
-                            {t(section.badgeKey)}
-                          </Badge>
-                        </div>
-                      </TabsTrigger>
-                    </motion.div>
-                  )
-                })}
+              <TabsList ref={listRef} aria-label={t('settings.modulesTitle')} className="settings-nav h-auto w-full flex-col items-stretch gap-1 bg-transparent p-0">
+                <ActiveIndicator />
+                {SECTION_META_KEYS.map(({ key, icon: Icon, titleKey, hintKey }) => (
+                  <TabsTrigger
+                    key={key}
+                    value={key}
+                    title={t(hintKey)}
+                    className="settings-page__nav-item relative h-auto min-h-11 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="text-sm font-semibold">{t(titleKey)}</span>
+                  </TabsTrigger>
+                ))}
               </TabsList>
 
             </CardContent>
           </Card>
 
           <Card className="settings-page__content flex h-full min-h-0 flex-col bg-background/20 shadow-xl backdrop-blur dark:border-transparent">
-            <CardContent className="flex min-h-0 flex-1 p-0">
-              <ScrollArea key={resolvedSection} className="h-full min-h-0 flex-1">
-                <div className="p-5 md:p-6">
-                  <div className="space-y-4">
+            {SECTION_META_KEYS.map(({ key }) => key === resolvedSection ? (
+              <TabsContent key={key} value={key} className="mt-0 min-h-0 flex-1">
+                <ScrollArea key={legalDocumentKey} className="h-full min-h-0">
+                  <div className="p-5 md:p-6">
+                    <div className="space-y-4">
                       {resolvedSection === 'legal' ? <AnonymousCountsSetting language={language} /> : null}
                       {resolvedSection === 'legal' ? (
                         legalDocument ? (
@@ -1202,7 +1257,7 @@ const SettingsRoute = () => {
                             description={t('settings.language.description')}
                           >
                             <Select value={language} onValueChange={(value) => setLanguage(value as LanguageCode)}>
-                              <SelectTrigger className="w-full sm:max-w-[220px]">
+                              <SelectTrigger aria-label={t('settings.language.title')} className="w-full sm:max-w-[220px]">
                                 <SelectValue placeholder={t('settings.language.placeholder')} />
                               </SelectTrigger>
                               <SelectContent>
@@ -1225,7 +1280,7 @@ const SettingsRoute = () => {
                                 void saveThemeOverride(next)
                               }}
                             >
-                              <SelectTrigger className="w-full sm:max-w-[220px]">
+                              <SelectTrigger aria-label={t('settings.theme.title')} className="w-full sm:max-w-[220px]">
                                 <SelectValue placeholder={t('settings.theme.placeholder')} />
                               </SelectTrigger>
                               <SelectContent>
@@ -1281,6 +1336,7 @@ const SettingsRoute = () => {
                             description={t('settings.layoutLock.description')}
                           >
                             <Switch
+                              aria-label={t('settings.layoutLock.title')}
                               checked={layoutLocked}
                               onCheckedChange={(checked) => {
                                 setLayoutLocked(checked)
@@ -1296,6 +1352,7 @@ const SettingsRoute = () => {
                             description={t('settings.autoPage.description')}
                           >
                             <Switch
+                              aria-label={t('settings.autoPage.title')}
                               checked={autoPage}
                               onCheckedChange={(checked) => {
                                 setAutoPage(checked)
@@ -1310,7 +1367,7 @@ const SettingsRoute = () => {
                             description={t('settings.currency.description')}
                           >
                             <Select value={defaultCurrency} onValueChange={(value) => setDefaultCurrency(value as 'USD' | 'CNY')}>
-                              <SelectTrigger className="w-full sm:max-w-[220px]">
+                              <SelectTrigger aria-label={t('settings.currency.title')} className="w-full sm:max-w-[220px]">
                                 <SelectValue placeholder={t('settings.currency.placeholder')} />
                               </SelectTrigger>
                               <SelectContent>
@@ -1332,7 +1389,7 @@ const SettingsRoute = () => {
                             title={t('settings.experience.uiAnimations.title')}
                             description={t('settings.experience.uiAnimations.description')}
                           >
-                            <Switch sound checked={uiAnimationsEnabled} onCheckedChange={(checked) => setUiAnimationsEnabled(checked)} />
+                            <Switch sound aria-label={t('settings.experience.uiAnimations.title')} checked={uiAnimationsEnabled} onCheckedChange={(checked) => setUiAnimationsEnabled(checked)} />
                           </SettingRow>
 
                           <SettingRow
@@ -1340,7 +1397,7 @@ const SettingsRoute = () => {
                             title={t('settings.experience.numberAnimations.title')}
                             description={t('settings.experience.numberAnimations.description')}
                           >
-                            <Switch sound checked={numberAnimationsEnabled} onCheckedChange={(checked) => setNumberAnimationsEnabled(checked)} />
+                            <Switch sound aria-label={t('settings.experience.numberAnimations.title')} checked={numberAnimationsEnabled} onCheckedChange={(checked) => setNumberAnimationsEnabled(checked)} />
                           </SettingRow>
 
                           <SettingRow
@@ -1348,7 +1405,7 @@ const SettingsRoute = () => {
                             title={t('settings.experience.completionSound.title')}
                             description={t('settings.experience.completionSound.description')}
                           >
-                            <Switch sound checked={focusCompletionSoundEnabled} onCheckedChange={(checked) => setFocusCompletionSoundEnabled(checked)} />
+                            <Switch sound aria-label={t('settings.experience.completionSound.title')} checked={focusCompletionSoundEnabled} onCheckedChange={(checked) => setFocusCompletionSoundEnabled(checked)} />
                           </SettingRow>
 
                           <SettingRow
@@ -1357,6 +1414,8 @@ const SettingsRoute = () => {
                             description={t('settings.experience.neteaseExperimentalPlayback.description')}
                           >
                             <Switch
+                              ref={playbackRef}
+                              aria-label={t('settings.experience.neteaseExperimentalPlayback.title')}
                               checked={neteaseExperimentalPlaybackEnabled}
                               onCheckedChange={(checked) => {
                                 if (checked && !neteaseExperimentalPlaybackConfirmed) {
@@ -1373,7 +1432,7 @@ const SettingsRoute = () => {
                             title={t('settings.taskReminders.title')}
                             description={t('settings.taskReminders.description')}
                           >
-                            <Switch checked={taskReminderEnabled} onCheckedChange={(checked) => setTaskReminderEnabled(checked)} />
+                            <Switch aria-label={t('settings.taskReminders.title')} checked={taskReminderEnabled} onCheckedChange={(checked) => setTaskReminderEnabled(checked)} />
                           </SettingRow>
 
                           <DesktopNotificationRow />
@@ -1382,7 +1441,10 @@ const SettingsRoute = () => {
 
 
                           <AlertDialog open={pendingNeteaseExperimentalToggle} onOpenChange={setPendingNeteaseExperimentalToggle}>
-                            <AlertDialogContent>
+                            <AlertDialogContent onCloseAutoFocus={(event) => {
+                              event.preventDefault()
+                              playbackRef.current?.focus()
+                            }}>
                               <AlertDialogHeader>
                                 <AlertDialogTitle>{t('settings.experience.neteaseExperimentalPlayback.confirmTitle')}</AlertDialogTitle>
                                 <AlertDialogDescription>
@@ -1431,7 +1493,7 @@ const SettingsRoute = () => {
                               value={String(taskReminderLeadMinutes)}
                               onValueChange={(value) => setTaskReminderLeadMinutes(Number(value))}
                             >
-                              <SelectTrigger className="w-full sm:max-w-[220px]">
+                              <SelectTrigger aria-label={t('settings.reminderLead.title')} className="w-full sm:max-w-[220px]">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -1452,7 +1514,7 @@ const SettingsRoute = () => {
                             title={t('settings.weather.autoLocation.title')}
                             description={t('settings.weather.autoLocation.description')}
                           >
-                            <Switch checked={weatherAutoLocationEnabled} onCheckedChange={(checked) => setWeatherAutoLocationEnabled(checked)} />
+                            <Switch aria-label={t('settings.weather.autoLocation.title')} checked={weatherAutoLocationEnabled} onCheckedChange={(checked) => setWeatherAutoLocationEnabled(checked)} />
                           </SettingRow>
 
                           <motion.div
@@ -1469,6 +1531,7 @@ const SettingsRoute = () => {
                             <div className="relative">
                               <Input
                                 type="text"
+                                aria-label={t('settings.weather.manualCity.title')}
                                 value={manualCityInput}
                                 placeholder={t('settings.weather.manualCity.placeholder')}
                                 disabled={weatherAutoLocationEnabled}
@@ -1579,7 +1642,7 @@ const SettingsRoute = () => {
                               value={weatherTemperatureUnit}
                               onValueChange={(value) => setWeatherTemperatureUnit(value as 'celsius' | 'fahrenheit')}
                             >
-                              <SelectTrigger className="w-full sm:max-w-[220px]">
+                              <SelectTrigger aria-label={t('settings.weather.temperature.placeholder')} className="w-full sm:max-w-[220px]">
                                 <SelectValue placeholder={t('settings.weather.temperature.placeholder')} />
                               </SelectTrigger>
                               <SelectContent>
@@ -1925,10 +1988,11 @@ const SettingsRoute = () => {
                       {resolvedSection === 'feedback' ? (
                         <FeedbackForm />
                       ) : null}
+                    </div>
                   </div>
-                </div>
-              </ScrollArea>
-            </CardContent>
+                </ScrollArea>
+              </TabsContent>
+            ) : <TabsContent key={key} value={key} />)}
           </Card>
         </Tabs>
       </div>
