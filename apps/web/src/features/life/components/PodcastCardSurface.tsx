@@ -151,7 +151,7 @@ export const PodcastCardSurface = ({
   useEffect(() => {
     if (!episodesEl) return
     const observer = new ResizeObserver(([entry]) => {
-      setVisibleEpisodeCount(Math.max(0, Math.floor(entry.contentRect.height / EPISODE_ROW_HEIGHT)))
+      setVisibleEpisodeCount(Math.max(1, Math.floor(entry.contentRect.height / EPISODE_ROW_HEIGHT)))
     })
     observer.observe(episodesEl)
     return () => observer.disconnect()
@@ -200,8 +200,8 @@ export const PodcastCardSurface = ({
 
   return (
     <>
-      {!standalone && (<div onClick={onOpen} style={cardShellStyle}>
-        <div style={cardHeaderStyle}>
+      {!standalone && (<div className="life-tile" onClick={onOpen} style={cardShellStyle}>
+        <div className="life-tile__header" style={cardHeaderStyle}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
               <Headphones size={13} color="color-mix(in srgb, var(--text-primary) 38%, transparent)" />
@@ -212,12 +212,12 @@ export const PodcastCardSurface = ({
           <div style={cardArrowStyle}><ChevronRight size={15} /></div>
         </div>
 
-        <div style={{ padding: '16px 20px', flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div className="life-tile__content" style={{ padding: '16px 20px', flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {loading ? (
             <LifeCardLoader />
           ) : model.nowPlaying ? (
             <>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexShrink: 0 }}>
+              <div className="life-tile__playing" style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexShrink: 0 }}>
                 <div
                   style={{
                     width: 48,
@@ -283,7 +283,7 @@ export const PodcastCardSurface = ({
                 </div>
               )}
 
-              <div style={{ marginTop: 14, borderTop: `1px solid ${sectionBorder}`, paddingTop: 14, flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              <div className="life-tile__episodes" style={{ marginTop: 14, borderTop: `1px solid ${sectionBorder}`, paddingTop: 14, flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <p style={{ ...inter(10, 600, 'var(--text-tertiary)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 10, flexShrink: 0 }}>{t('life.podcast.recentEpisodes')}</p>
                 <div ref={setEpisodesEl} style={{ flex: 1, overflow: 'hidden' }}>
                   {model.recentEpisodes.slice(0, visibleEpisodeCount).map((episode, index) => (
@@ -300,7 +300,7 @@ export const PodcastCardSurface = ({
               </div>
             </>
           ) : (
-            <div style={{ display: 'flex', minHeight: 180, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left' }}>
+            <div className="life-card-empty" style={{ display: 'flex', minHeight: 180, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left' }}>
               <p style={{ ...playfair(18, 600), marginBottom: 6 }}>{t('life.podcast.emptyTitle')}</p>
               <p style={{ ...inter(12, 400, mutedText), lineHeight: 1.6, marginBottom: 18 }}>{t('life.podcast.emptyDescription')}</p>
               <button type="button" onClick={(event) => { event.stopPropagation(); onOpen() }} style={{ ...smallButtonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -311,7 +311,7 @@ export const PodcastCardSurface = ({
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', borderTop: `1px solid ${sectionBorder}` }}>
+        <div className="life-tile__footer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', borderTop: `1px solid ${sectionBorder}` }}>
           <p style={{ ...inter(11, 400, 'var(--text-tertiary)') }}>{model.statsLabel}</p>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, ...inter(11, 500) }}>
             <span>{model.nowPlaying?.source === 'netease' && !neteaseExperimentalPlaybackEnabled ? t('life.podcast.openOriginal') : t('life.podcast.openPlayer')}</span>

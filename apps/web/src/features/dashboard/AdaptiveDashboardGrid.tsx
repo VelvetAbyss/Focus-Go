@@ -6,7 +6,7 @@ import Dialog from '../../shared/ui/Dialog'
 import { useI18n } from '../../shared/i18n/useI18n'
 import type { DashboardLayoutItem } from '../../data/models/types'
 import type { DashboardCard } from './registry'
-import { fitDashboardLayout, type WidgetRect } from './fitDashboardLayout'
+import { fitDashboardLayout, fitsLifeCard, fitLifeDashboardLayout, type WidgetRect } from './fitDashboardLayout'
 import { WidgetExpandedContext, WidgetPresentationContext, type WidgetSummary } from './widgetPresentation'
 import { widgetProfiles } from './widgetCatalog'
 import './adaptive-dashboard.css'
@@ -41,7 +41,9 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
   const fits = rect.width >= (profile?.minWidth ?? 320) && rect.height >= (profile?.minHeight ?? 300)
   // Dense desktop cards keep the same component, controls and drafts as the regular layout.
   const minimum = profile?.denseMin
-  const dense = !overview && !fits && minimum != null && rect.width >= minimum.width && rect.height >= minimum.height
+  const dense = !overview && !fits && (card.pageScope === 'life'
+    ? fitsLifeCard(rect)
+    : minimum != null && rect.width >= minimum.width && rect.height >= minimum.height)
   const compact = !dense && (!fits || (overview && !showWideWeather))
   const density = rect.height < 76 ? 'micro' : rect.height < 145 ? 'small' : 'comfortable'
   const [summary, setSummary] = useState<WidgetSummary>({})
@@ -149,7 +151,8 @@ export default function AdaptiveDashboardGrid({ layout, cards, columns, label }:
   }, [])
   const byId = useMemo(() => new Map(cards.map(card => [card.id, card])), [cards])
   const visible = useMemo(() => layout.filter(item => byId.has(item.key)), [layout, byId])
-  const rects = useMemo(() => fitDashboardLayout(visible, size.width, size.height, columns), [visible, size, columns])
+  const fit = cards.every(card => card.pageScope === 'life') ? fitLifeDashboardLayout : fitDashboardLayout
+  const rects = useMemo(() => fit(visible, size.width, size.height, columns), [fit, visible, size, columns])
   return <section className="dashboard-overview" aria-label={label}><div ref={ref} className="dashboard-overview__canvas">
     {rects.map(rect => <AdaptiveWidget key={rect.key} card={byId.get(rect.key)!} rect={rect} overview={size.width < 1100} />)}
   </div></section>

@@ -1,4 +1,4 @@
-/* Focus and Life are viewport-sized desks. Opened tools own their scrolling. */
+/* Focus, Life and News are viewport-sized desks. Opened tools own their scrolling. */
 html .focus-shell__route-layer:has(.dashboard--fixed) { overflow: hidden; padding: 0; }
 html .focus-shell__route-content:has(.dashboard--fixed) { height: 100%; min-height: 0 !important; }
 html .dashboard.dashboard--fixed { --compact-header-height: 138px; position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; padding: 0; }

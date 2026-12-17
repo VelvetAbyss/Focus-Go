@@ -203,7 +203,7 @@ export const LibraryCardSurface = ({
   return (
     <>
       <div
-        onClick={onOpen}
+        className="life-tile" onClick={onOpen}
         style={{
           position: 'relative',
           display: 'flex',
@@ -219,7 +219,7 @@ export const LibraryCardSurface = ({
           boxShadow: 'var(--shadow-card)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 20px 16px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
+        <div className="life-tile__header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 20px 16px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
               <BookOpen size={14} color="color-mix(in srgb, var(--text-primary) 40%, transparent)" />
@@ -232,11 +232,11 @@ export const LibraryCardSurface = ({
           </div>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '0 20px' }}>
+        <div className="life-tile__content" style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '0 20px' }}>
           {loading ? (
             <LifeCardLoader />
           ) : books.length === 0 ? (
-            <div style={{ display: 'flex', flex: 1, minHeight: 180, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', padding: '32px 16px', textAlign: 'left' }}>
+            <div className="life-card-empty" style={{ display: 'flex', flex: 1, minHeight: 180, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', padding: '32px 16px', textAlign: 'left' }}>
               <p style={{ ...playfair(18, 600), marginBottom: 6 }}>{t('life.library.emptyTitle')}</p>
               <p style={{ ...inter(12, 400, mutedText), lineHeight: 1.5, marginBottom: 16 }}>{t('life.library.emptyDescription')}</p>
               <button
@@ -302,7 +302,7 @@ export const LibraryCardSurface = ({
         </form>
 
         {!loading && books.length > 0 ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '16px 20px', marginTop: 'auto', borderTop: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
+          <div className="life-tile__footer" style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '16px 20px', marginTop: 'auto', borderTop: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <div style={{ width: 6, height: 6, borderRadius: 999, background: statusConfig.reading.color }} />
               <span style={{ ...inter(11, 500, mutedText) }}>{t('life.library.reading')}</span>

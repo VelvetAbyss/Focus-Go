@@ -345,3 +345,85 @@ test('six widgets stay usable on a short laptop without scrolling the desk', asy
   await expect(spend.locator('.spend__form input')).toHaveValue('午餐 28')
   expect(await savedLayouts(page)).toEqual(before)
 })
+
+test('Life keeps all tools inline on a laptop and preserves a quick-add draft', async ({ page }) => {
+  await seed(page, true)
+  await page.getByRole('tab', { name: '生活', exact: true }).click()
+  const draft = page.locator('.life-quick-add--library input')
+  await draft.fill('未提交的书名')
+  const saved = await savedLayouts(page)
+  for (const [width, height] of [[1512, 748], [1440, 720]]) {
+    await page.setViewportSize({ width, height })
+    await expect(page.locator('.adaptive-widget[data-mode="full"]')).toHaveCount(9)
+    for (const selector of [
+      '.life-quick-add--library input', '.life-quick-add--media input', '.life-quick-add__segments',
+      '.life-tile__metrics > div:last-child', '.life-trip-empty button:last-child',
+      '[data-widget=podcast_card] .life-card-empty button', '[data-widget=subscriptions_card] .life-card-empty button',
+      '.fx-card__meta', '.life-card--stocks .life-card__stats',
+    ]) {
+      await expect(page.locator(selector).first()).toBeInViewport({ ratio: .99 })
+    }
+    const bounds = await geometry(page)
+    expect(bounds.tiles.every(tile => tile.inBounds)).toBe(true)
+    expect(bounds.bodyOverflow || bounds.routeOverflow).toBe(false)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.widget-glance')).toHaveCount(9)
+  await page.setViewportSize({ width: 1512, height: 748 })
+  await expect(draft).toHaveValue('未提交的书名')
+  expect(await savedLayouts(page)).toEqual(saved)
+})
+
+test('News pages through whole sources without scrolling the dashboard', async ({ page }) => {
+  const ids = ['zhihu', 'weibo', 'baidu', 'toutiao', 'bilibili', 'hackernews', 'github']
+  const sources = ids.map((id, index) => ({
+    id, name: id, category: index < 4 ? 'hot' : 'tech', type: 'hottest', interval: 60000,
+    home: 'https://example.com', accent: '#425160',
+  }))
+  await page.route('**/news/sources', route => route.fulfill({ json: { sources } }))
+  await page.route('**/news/source?**', route => route.fulfill({ json: {
+    status: 'success', id: new URL(route.request().url()).searchParams.get('id'), updatedTime: Date.now(),
+    items: Array.from({ length: 20 }, (_, id) => ({ id: String(id), title: '一条足够长的双行新闻标题，用于检查跨行文字在调整视口大小后仍在卡片内', extra: { info: '最新消息' }, url: 'https://example.com' })),
+  } }))
+  await page.route('**/api/auth/**', route => route.fulfill({ contentType: 'application/json', body: 'null' }))
+  await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'zh'))
+  await page.goto('/')
+  await page.getByRole('tab', { name: '资讯', exact: true }).click()
+  const grid = page.locator('.news-dashboard__grid')
+  const cards = grid.locator('.news-card')
+  await expect(cards).toHaveCount(ids.length, { timeout: 30000 })
+  const pager = page.locator('.news-dashboard__pager')
+  const next = pager.getByRole('button').last()
+  const prev = pager.getByRole('button').first()
+  for (const [width, height] of [[1512, 748], [1440, 720]]) {
+    await page.setViewportSize({ width, height })
+    await expect(pager).toHaveText('1–3 / 7')
+    await expect(cards.nth(2)).toBeInViewport({ ratio: .99 })
+    await expect(cards.nth(3)).not.toBeInViewport()
+    await expect(grid).toBeInViewport({ ratio: .99 })
+    await expect(cards.first().locator('li').first()).toBeInViewport({ ratio: .99 })
+    const route = page.locator('.focus-shell__route-layer')
+    expect(await route.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+  }
+  await next.click()
+  await expect(pager).toHaveText('4–6 / 7')
+  await expect(cards.nth(5)).toBeInViewport({ ratio: .99 })
+  await next.click()
+  await expect(cards.last().locator('li').first()).toBeInViewport({ ratio: .99 })
+  await expect(next).toBeDisabled()
+  await prev.click()
+  await expect(pager).toHaveText('4–6 / 7')
+  await expect(cards.nth(3)).toBeInViewport({ ratio: .99 })
+  await page.locator('.news-dashboard__filters').getByRole('tab', { name: '科技' }).click()
+  await expect(cards).toHaveCount(3)
+  await expect(cards.first()).toBeInViewport({ ratio: .99 })
+  await expect(pager).toHaveCount(0)
+  await page.locator('.news-dashboard__actions [aria-expanded]').click()
+  await expect(page.locator('.news-dashboard__manager')).toBeInViewport({ ratio: .99 })
+  await expect(grid).toBeHidden()
+  await page.locator('.news-dashboard__actions [aria-expanded]').click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(pager).toHaveText('1 / 3')
+  await next.click()
+  await expect(cards.nth(1)).toBeInViewport({ ratio: .99 })
+})

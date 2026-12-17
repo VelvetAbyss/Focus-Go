@@ -1832,6 +1832,8 @@ export const zhMessages: TranslationMessages = {
   'news.addNamed': '加入自定义 {{name}}',
   'news.sourceManager': '来源管理',
   'news.sourcesFailed': '新闻来源加载失败',
+  'news.previousSources': '上一组来源',
+  'news.nextSources': '下一组来源',
   'news.refreshAll': '刷新全部',
   'news.sources': '来源',
   'salary.earned.eyebrow': '今日计薪',

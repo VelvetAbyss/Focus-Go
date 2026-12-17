@@ -1832,6 +1832,8 @@ export const enMessages: TranslationMessages = {
   'news.addNamed': 'Add {{name}} to Custom',
   'news.sourceManager': 'Source manager',
   'news.sourcesFailed': 'Failed to load news sources',
+  'news.previousSources': 'Previous sources',
+  'news.nextSources': 'Next sources',
   'news.refreshAll': 'Refresh all',
   'news.sources': 'Sources',
   'salary.earned.eyebrow': 'Paid today',

@@ -47,9 +47,9 @@ export const DailyReviewCardSurface = ({ model, open, activeRange, onOpen, onClo
           border: '1px solid transparent',
           boxShadow: 'var(--shadow-card)',
         }}
-        onClick={onOpen}
+        className="life-tile" onClick={onOpen}
       >
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '16px 20px 12px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
+        <div className="life-tile__header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '16px 20px 12px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
               <CheckSquare size={13} color="color-mix(in srgb, var(--text-primary) 38%, transparent)" />
@@ -62,8 +62,8 @@ export const DailyReviewCardSurface = ({ model, open, activeRange, onOpen, onClo
           </div>
         </div>
 
-        <div style={{ padding: '14px 20px 14px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', columnGap: 12, rowGap: 14, marginBottom: 14 }}>
+        <div className="life-tile__content" style={{ padding: '14px 20px 14px' }}>
+          <div className="life-tile__metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', columnGap: 12, rowGap: 14, marginBottom: 14 }}>
             {model.todayMetrics.map((item) => {
               const Icon = iconMap[item.key as keyof typeof iconMap]
               return (

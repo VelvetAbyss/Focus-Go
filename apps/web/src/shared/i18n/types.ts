@@ -1829,6 +1829,8 @@ export type TranslationKey =
   | 'news.addNamed'
   | 'news.sourceManager'
   | 'news.sourcesFailed'
+  | 'news.previousSources'
+  | 'news.nextSources'
   | 'news.refreshAll'
   | 'news.sources'
   | 'salary.earned.eyebrow'
