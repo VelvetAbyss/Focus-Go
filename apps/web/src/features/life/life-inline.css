@@ -1,0 +1,188 @@
+.life-trip__city { display: none; }
+
+/* Keep the modal and the saved grid untouched. These surfaces have inline
+   desktop styles, so override only their spacing inside a short tile. */
+.adaptive-widget[data-dense] .adaptive-widget__inline {
+  & :is(.life-tile, .life-trip, .life-trip-empty) {
+    min-height: 0 !important;
+    border-radius: 16px !important;
+    --tile-gutter: 14px;
+  }
+  & .life-tile__header {
+    flex: none;
+    padding: 0 38px 0 var(--tile-gutter) !important;
+    min-height: 42px;
+    align-items: center !important;
+  }
+  & .life-tile__header > div:first-child { display: flex; align-items: center; gap: 7px; width: 100%; }
+  & .life-tile__header > div:first-child > div { margin: 0 !important; }
+  & .life-tile__header svg { color: var(--accent); }
+  & .life-tile__header > div:first-child > div > span,
+  & .life-tile__header > div + div { display: none !important; }
+  & .life-tile__header h3 { margin: 0 !important; font-size: 15px !important; }
+  & .life-tile__header p { margin: 0 0 0 auto !important; font-size: 18px !important; }
+  & .life-tile__content {
+    flex: 1;
+    min-height: 0;
+    padding: 6px var(--tile-gutter) !important;
+    overflow: auto !important;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  /* Only scroll the list. Size complete rows in the space left by the form. */
+  & .life-tile__content:has(.life-card-preview, .life-tile__subscriptions) {
+    container: life-list / size;
+    padding-block: 0 !important;
+    scroll-snap-type: y mandatory;
+  }
+  & :is(.life-card-preview, .life-tile__subscriptions) {
+    height: 100%;
+    display: grid;
+    grid-auto-rows: calc(100% / var(--preview-rows, 1));
+    overflow: visible;
+    mask-image: none !important;
+  }
+  & :is(.life-card-preview, .life-tile__subscriptions) > div { scroll-snap-align: start; }
+  & :is(.life-card-preview, .life-tile__subscriptions) > div > div:first-child {
+    height: calc(100% - 1px);
+    padding-block: 0 !important;
+  }
+  & .life-tile__subscriptions { grid-auto-rows: calc(100% / var(--billing-rows, 2)); }
+  & .life-card-preview p { margin-bottom: 2px !important; }
+  & :is(.life-card-preview, .life-tile__subscriptions) > div:not(:has(> div)) { align-content: center; }
+  & .life-tile__billing { white-space: nowrap; flex-wrap: wrap; gap: 4px; }
+  & .life-tile__billing > div { gap: 6px !important; }
+  & .life-tile__billing > div:first-child > div { display: none !important; }
+  & .life-card-empty {
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 7px 0 !important;
+    gap: 6px;
+  }
+  & .life-card-empty p { margin: 0 !important; max-width: none !important; line-height: 1.4 !important; }
+  & .life-card-empty p:first-child { font-size: 15px !important; }
+  & .life-tile__footer { padding: 8px var(--tile-gutter) !important; flex: none; }
+  & .life-quick-add { padding: 4px var(--tile-gutter) 12px; gap: 6px; flex: none; }
+  & .life-quick-add__bar { padding: 3px 4px 3px 9px; min-height: 34px; gap: 5px; }
+  & .life-quick-add:is(.life-quick-add--library, .life-quick-add--media) + .life-tile__footer {
+    position: absolute;
+    inset: 0 40px auto auto;
+    height: 42px;
+    padding: 0 !important;
+    gap: 12px !important;
+    border: none !important;
+  }
+  & .life-quick-add + .life-tile__footer > div { gap: 4px !important; }
+  & .life-quick-add__label { display: none; }
+  & .life-quick-add__input { min-width: 0; min-height: 0; height: 26px; padding: 0 4px; }
+  & .life-quick-add__action { padding-inline: 8px; }
+  & .life-quick-add--people { padding-top: 8px; }
+  & .life-quick-add__type { padding-inline: 7px; }
+  & .life-quick-add__segment { padding-inline: 7px; min-height: 24px; }
+  & .life-quick-add__stats { font-size: 12px; }
+  & .life-tile__content:has(.life-tile__metrics) { display: flex; flex-direction: column; padding-block: 10px !important; }
+  & .life-tile__metrics { flex: 1; align-items: center; gap: 8px !important; margin-bottom: 8px !important; }
+  & .life-tile__metrics > div { display: grid !important; grid-template-columns: auto 1fr; align-items: center; gap: 4px !important; }
+  & .life-tile__metrics .tabular-nums { grid-column: 1/-1; }
+  & .life-tile__metrics + div { margin-bottom: 8px !important; }
+  & .life-tile__playing { padding-top: 8px; }
+  & .life-tile__episodes { min-height: 90px; }
+  & .life-tile__categories {
+    position: absolute;
+    inset: 0 40px auto 98px;
+    height: 42px;
+    padding: 0 !important;
+    align-items: center;
+    justify-content: safe end;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  & .life-tile__categories button { flex: none; }
+
+  & .life-trip__hero { flex: none; height: clamp(42px, 27cqh, 108px) !important; }
+  & .life-trip__place { right: 120px; }
+  & .life-trip__place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & .life-trip__hero > div:last-child { right: 42px !important; }
+  & .life-trip__title { flex: none; padding: 8px 14px !important; align-items: center !important; }
+  & .life-trip__title > div:first-child { min-width: 0; display: flex; align-items: center; gap: 8px; }
+  & .life-trip__title h3 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  & .life-trip__title span + span { display: none; }
+  & .life-trip__details { padding: 8px var(--tile-gutter) !important; min-height: 0; overflow-y: auto; gap: 6px !important; }
+  & .life-trip__details + div { padding: 9px var(--tile-gutter) !important; }
+  & .life-trip-empty { gap: 10px !important; padding: 14px !important; overflow-y: auto !important; }
+  & .life-trip-empty > div { gap: 4px !important; }
+  & .life-trip-empty button { padding: 5px 8px !important; }
+  & .life-trip-empty button > span:nth-child(2) { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  & .life-trip-empty .life-trip__destination { display: none; }
+  & .life-trip-empty button > span:nth-child(2) > span:last-child { flex: none; }
+  & .life-trip-empty button span span { margin: 0 !important; }
+  & .fx-card__body { gap: 6px; }
+  & .fx-card__value { font-size: 24px; }
+  & .life-card--stocks .life-card__body { min-height: 0; gap: 6px; }
+  & .life-stocks__ticker-list { overflow-y: auto; }
+  & .life-stocks__ticker-row { padding: 5px 0; }
+  & .life-stat { flex-direction: row; align-items: center; gap: 6px; }
+  & .life-stat__value { font-size: 20px; }
+}
+
+@container life-list (height >= 96px) {
+  .life-tile__subscriptions { --billing-rows: 3; }
+  .life-card-preview { --preview-rows: 2; }
+}
+@container life-list (height >= 136px) {
+  .life-tile__subscriptions:has(> :nth-child(4)) { --billing-rows: 4; }
+}
+@container life-list (height >= 156px) {
+  .life-card-preview { --preview-rows: 3; }
+}
+
+@container adaptive-widget (height < 212px) {
+  .adaptive-widget[data-dense] .adaptive-widget__inline {
+    & .life-tile__header { min-height: 34px; }
+    & .life-quick-add:is(.life-quick-add--library, .life-quick-add--media) + .life-tile__footer { height: 34px; }
+    & .life-tile__content { padding-block: 3px !important; }
+    & .life-tile__footer { padding-block: 4px !important; }
+    & .life-card-empty { padding-block: 2px !important; gap: 3px; }
+    & .life-card-empty:has(button) { display: grid !important; align-items: center !important; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; }
+    & .life-card-empty button { grid-column: 2; grid-row: 1/3; }
+    & .life-tile__categories { height: 34px; }
+    & .life-stocks__empty { padding-block: 4px; }
+    & .life-quick-add { padding-block: 2px 6px; gap: 4px; }
+    & .life-quick-add--media { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+    & .life-quick-add__hint { grid-column: 1 / -1; }
+    & .life-tile__metrics { gap: 4px !important; margin-bottom: 4px !important; }
+    & .life-tile__metrics > div { row-gap: 1px !important; }
+    & .life-tile__metrics .tabular-nums { font-size: 17px !important; }
+    & .life-tile__metrics + div { margin-bottom: 4px !important; }
+    & .life-tile__content:has(.life-tile__metrics) { padding-block: 5px !important; }
+    & .life-tile__content:has(.life-tile__playing) { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+    & .life-tile__playing { padding: 0; align-items: center !important; }
+    & .life-tile__playing + button { margin: 0 !important; }
+    & .life-tile__playing ~ div { grid-column: 1/-1; margin: 0 !important; }
+    & .life-tile__episodes { min-height: 22px; padding-top: 3px !important; display: flex !important; flex-direction: row !important; align-items: center; gap: 10px; }
+    & .life-tile__episodes > p { margin: 0 !important; }
+    & .life-tile__episodes > div > div > div:first-child { padding-block: 0 !important; }
+    & .life-tile__playing > div:last-child > span { float: right; margin: 0 0 0 6px !important; }
+    & .life-tile__playing > div:first-child { width: 38px !important; height: 38px !important; }
+    & .life-trip .life-trip__details--imminent { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px !important; }
+    & .life-trip__details--imminent > div { min-width: 0; }
+    & .life-trip__details--imminent > div:nth-child(2) { grid-column: 2; grid-row: 1/3; align-content: start; }
+    & .life-trip__details--imminent > span { grid-column: 1; }
+    & .life-trip__title { padding-block: 2px !important; }
+    & .life-trip__details { padding-block: 4px !important; gap: 4px !important; }
+    & .life-trip__details + div { padding-block: 3px !important; }
+    & .life-trip-empty { padding: 7px 12px !important; gap: 3px !important; }
+    & .life-trip__template-name { display: none; }
+    & .life-trip__city { display: inline; font-size: var(--fs-label); }
+    & .life-trip-empty button > span:first-child { display: none; }
+    & .life-tile:has(.life-quick-add--people) .life-card-empty { display: flex !important; }
+    & .life-tile:has(.life-quick-add--people) .life-card-empty button { display: none !important; }
+    & .life-trip-empty > div:last-child { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    & .life-trip-empty > div:last-child > span { grid-column: 1/-1; }
+    & .life-trip-empty button { gap: 3px !important; padding: 3px !important; }
+    & .life-trip-empty button > span:nth-child(2) { display: block; }
+    & .life-trip-empty button > svg { display: none; }
+    & .life-stocks__ticker-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 12px; align-content: start; }
+  }
+}

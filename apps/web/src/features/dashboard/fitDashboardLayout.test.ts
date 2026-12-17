@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitDashboardLayout } from './fitDashboardLayout'
+import { fitDashboardLayout, fitLifeDashboardLayout, fitsLifeCard } from './fitDashboardLayout'
 import { DEFAULT_DASHBOARD_LAYOUT_ITEMS } from '../../data/defaultDashboardLayout'
 
 const sizes = [[280, 260], [320, 380], [366, 570], [820, 190], [744, 800], [1000, 500], [1180, 620], [1600, 760], [2400, 1200]]
@@ -41,5 +41,39 @@ describe('fixed dashboard geometry', () => {
     expect(source).toEqual(before)
     expect(result).toHaveLength(13)
     expect(result.every(rect => rect.width >= 44 && rect.height >= 44)).toBe(true)
+  })
+})
+
+describe('Life on a laptop', () => {
+  const desk = [
+    { key: 'library', x: 5, y: 0, w: 6, h: 8 },
+    { key: 'trips_card', x: 18, y: 7, w: 6, h: 8 },
+    { key: 'people_card', x: 11, y: 15, w: 7, h: 8 },
+    { key: 'subscriptions_card', x: 18, y: 24, w: 6, h: 7 },
+    { key: 'media_card', x: 5, y: 28, w: 6, h: 7 },
+    { key: 'podcast_card', x: 0, y: 38, w: 5, h: 15 },
+    { key: 'daily_review', x: 11, y: 50, w: 7, h: 7 },
+  ]
+
+  it.each([[1218, 525], [1146, 504], [1146, 488]])('keeps the seven-card layout and fits appended tools at %i × %i', (width, height) => {
+    const items = structuredClone(desk)
+    expect(fitLifeDashboardLayout(items, width, height, 24)).toEqual(fitDashboardLayout(items, width, height, 24))
+    for (const count of [7, 8, 9]) {
+      const before = structuredClone(items)
+      const tiles = fitLifeDashboardLayout(items, width, height, 24)
+      expect(items).toEqual(before)
+      expect(tiles).toHaveLength(count)
+      expect(tiles.every(fitsLifeCard)).toBe(true)
+      for (const [index, a] of tiles.entries()) {
+        expect(a.x + a.width).toBeLessThanOrEqual(width + .01)
+        expect(a.y + a.height).toBeLessThanOrEqual(height + .01)
+        for (const b of tiles.slice(index + 1)) {
+          expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true)
+        }
+      }
+      if (count === 7) items.push({ key: 'fx_card', x: 0, y: 57, w: 8, h: 6 })
+      if (count === 8) items.push({ key: 'stocks', x: 0, y: 63, w: 10, h: 8 })
+    }
+    expect(fitLifeDashboardLayout(items, 390, 615, 24)).toEqual(fitDashboardLayout(items, 390, 615, 24))
   })
 })

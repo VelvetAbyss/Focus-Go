@@ -15,6 +15,7 @@ import { DiscoveryNewBadge } from '../../shared/ui/DiscoveryNewBadge'
 import { markDiscoveryNewTargetSeen } from '../../shared/discovery/discoveryNewTargetActions'
 import { LIFE_CARD_DISCOVERY_TARGET_BY_ID } from '../../shared/discovery/newTargets'
 import './life.css'
+import './life-inline.css'
 
 type LifeDashboardProps = {
   layoutEdit: boolean

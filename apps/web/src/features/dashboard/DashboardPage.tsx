@@ -85,7 +85,7 @@ const DashboardPage = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const [requestedLayoutEdit, setLayoutEdit] = useState(() => !readLayoutLocked())
   const layoutEdit = requestedLayoutEdit && !isMobile && page !== 'news'
-  const fixedPage = page === 'main' || page === 'life'
+  const fixedPage = page === 'main' || page === 'life' || page === 'news'
   useEffect(() => {
     setSearchParams(prev => {
       const next = new URLSearchParams(prev)

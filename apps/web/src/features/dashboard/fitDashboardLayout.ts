@@ -65,3 +65,29 @@ function fitLayout(items: DashboardLayoutItem[], width: number, height: number, 
   }
   return rects
 }
+
+// A tall player can use a narrow column. Short rows need more room for
+// controls beside the content, especially the search and conversion fields.
+export function fitsLifeCard({ key, width, height }: WidgetRect) {
+  return (width >= 268 && height >= 212) || (width >= 348 && height >= 156)
+    || (key === 'podcast_card' && width >= 216 && height >= 350)
+}
+
+export function fitLifeDashboardLayout(items: DashboardLayoutItem[], width: number, height: number, columns: number): WidgetRect[] {
+  const saved = fitDashboardLayout(items, width, height, columns)
+  if (width < 1100 || saved.every(fitsLifeCard)) return saved
+
+  // New cards can pile up under a single column. Redistribute only when
+  // the entire collection can fit, keeping the user's saved layout intact.
+  const cols = items.length > 6 && items.length <= 8 && width >= 1108 ? 4 : 3
+  const rows = Math.ceil(items.length / cols)
+  const gap = rows === 3 && height < 492 ? 8 : 12
+  const rowHeight = (height + gap) / rows
+  const balanced = saved.map(({ key }, index) => {
+    const row = Math.floor(index / cols)
+    const count = Math.min(cols, items.length - row * cols)
+    const columnWidth = (width + gap) / count
+    return { key, x: index % cols * columnWidth, y: row * rowHeight, width: columnWidth - gap, height: rowHeight - gap }
+  })
+  return balanced.every(fitsLifeCard) ? balanced : saved
+}

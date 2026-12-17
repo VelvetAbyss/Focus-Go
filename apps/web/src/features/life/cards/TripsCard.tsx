@@ -148,6 +148,7 @@ const TripsCard = () => {
 
   return (
     <div
+      className="life-trip"
       style={cardShell}
       onMouseEnter={prefetchTripDetail}
       onFocus={prefetchTripDetail}
@@ -155,7 +156,7 @@ const TripsCard = () => {
       onClick={open}
     >
       {/* Hero */}
-      <div style={{ position: 'relative', height: 108, overflow: 'hidden' }}>
+      <div className="life-trip__hero" style={{ position: 'relative', height: 108, overflow: 'hidden' }}>
         {trip.heroImage ? (
           <img
             src={trip.heroImage}
@@ -168,7 +169,7 @@ const TripsCard = () => {
           <div style={{ width: '100%', height: '100%', background: 'linear-gradient(135deg, #6E7F73, #3A4A42)' }} />
         )}
         <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, color-mix(in srgb, var(--text-primary) 10%, transparent) 0%, color-mix(in srgb, var(--text-primary) 55%, transparent) 100%)' }} />
-        <div style={{ position: 'absolute', bottom: 12, left: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="life-trip__place" title={trip.destination} style={{ position: 'absolute', bottom: 12, left: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
           <MapPin size={10} color="rgba(255,255,255,0.80)" />
           <span style={{ fontFamily: 'var(--font-body)', fontSize: 'var(--fs-meta)', fontWeight: 500, color: 'rgba(255,255,255,0.88)', letterSpacing: '0.04em' }}>{trip.destination}</span>
         </div>
@@ -180,7 +181,7 @@ const TripsCard = () => {
       </div>
 
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '16px 20px 14px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
+      <div className="life-trip__title" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '16px 20px 14px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
             <span style={{ fontSize: 'var(--fs-ui)' }}>{trip.coverEmoji}</span>
@@ -214,7 +215,7 @@ const OngoingBody = ({ trip, t }: { trip: TripRecord; t: Translator }) => {
   })()
 
   return (
-    <div style={{ padding: '16px 20px', display: 'grid', gap: 12, flex: 1 }}>
+    <div className="life-trip__details" style={{ padding: '16px 20px', display: 'grid', gap: 12, flex: 1 }}>
       {moment ? (
         <span style={{ ...label10, color: 'var(--text-tertiary)' }}>{t('life.trips.card.dayOf', { count: moment.dayIndex })}{moment.dayLabel ? ` · ${moment.dayLabel}` : ''}</span>
       ) : null}
@@ -278,7 +279,7 @@ const ImminentBody = ({ trip, t }: { trip: TripRecord; t: Translator }) => {
   const pct = packing.total === 0 ? 0 : Math.round((packing.done / packing.total) * 100)
   const todos = topTodos(trip, 3)
   return (
-    <div style={{ padding: '16px 20px', display: 'grid', gap: 12, flex: 1 }}>
+    <div className="life-trip__details life-trip__details--imminent" style={{ padding: '16px 20px', display: 'grid', gap: 12, flex: 1 }}>
       {/* Packing progress */}
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -316,7 +317,7 @@ const DefaultBody = ({ trip, t, duration, dateRange }: { trip: TripRecord; t: Tr
   const progress = total === 0 ? 0 : Math.round((done / total) * 100)
   return (
     <>
-      <div style={{ padding: '16px 20px', display: 'grid', gap: 10, flex: 1 }}>
+      <div className="life-trip__details" style={{ padding: '16px 20px', display: 'grid', gap: 10, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Calendar size={11} color="color-mix(in srgb, var(--text-primary) 35%, transparent)" />
@@ -353,6 +354,7 @@ const IdleCard = ({ t, navigate, prefetch }: { t: Translator; navigate: ReturnTy
   const recs = TRIP_TEMPLATES.slice(0, 3)
   return (
     <div
+      className="life-trip-empty"
       style={{ ...cardShell, justifyContent: 'flex-start', gap: 14, padding: 24 }}
       onMouseEnter={prefetch}
       onFocus={prefetch}
@@ -372,6 +374,7 @@ const IdleCard = ({ t, navigate, prefetch }: { t: Translator; navigate: ReturnTy
         {recs.map((tpl) => (
           <button
             key={tpl.id}
+            title={tpl.title}
             type="button"
             onClick={(e) => {
               e.stopPropagation()
@@ -392,8 +395,11 @@ const IdleCard = ({ t, navigate, prefetch }: { t: Translator; navigate: ReturnTy
           >
             <span style={{ fontSize: 'var(--fs-subhead)' }}>{tpl.coverEmoji}</span>
             <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 'var(--fs-ui)', fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.title}</span>
-              <span style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 'var(--fs-meta)', color: 'var(--text-tertiary)' }}>{tpl.destination} · {t('life.trips.days', { count: tpl.days })}</span>
+              <span style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 'var(--fs-ui)', fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span className="life-trip__template-name">{tpl.title}</span>
+                <span className="life-trip__city">{tpl.destination.split(',')[0]}</span>
+              </span>
+              <span style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 'var(--fs-meta)', color: 'var(--text-tertiary)' }}><span className="life-trip__destination">{tpl.destination} · </span>{t('life.trips.days', { count: tpl.days })}</span>
             </span>
             <ArrowRight size={13} color="color-mix(in srgb, var(--text-primary) 35%, transparent)" />
           </button>

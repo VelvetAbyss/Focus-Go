@@ -1,3 +1,4 @@
+import { useI18n } from '../../../shared/i18n/useI18n'
 import { useWidgetSummary } from '../../dashboard/widgetPresentation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
@@ -11,6 +12,7 @@ import { hasTwelveDataKey, searchRemoteStocks, type RemoteStockCandidate } from 
 import { DURATION } from '../../../shared/motion/tokens'
 
 const StocksCard = () => {
+  const zh = useI18n().language === 'zh'
   const [open, setOpen] = useState(false)
   const [stocks, setStocks] = useState<StockItem[]>([])
   const [query, setQuery] = useState('')
@@ -97,7 +99,7 @@ const StocksCard = () => {
 
   return (
     <>
-      <Card eyebrow="Markets" title="Stocks" className="life-card life-card--stocks" onClick={() => setOpen(true)} style={{ cursor: 'pointer' }}>
+      <Card eyebrow={zh ? '市场' : 'Markets'} title={zh ? '自选股' : 'Stocks'} className="life-card life-card--stocks" onClick={() => setOpen(true)} style={{ cursor: 'pointer' }}>
         <div className="life-card__body">
           {stocks.length > 0 ? (
             <div className="life-stocks__ticker-list">
@@ -120,18 +122,18 @@ const StocksCard = () => {
               <div className="life-stocks__empty-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
               </div>
-              <p className="life-stocks__empty-text">Track symbols you care about</p>
+              <p className="life-stocks__empty-text">{zh ? '添加关注的股票' : 'Track symbols you care about'}</p>
             </div>
           )}
 
           <div className="life-card__stats">
             <div className="life-stat">
               <span className="life-stat__value"><AppNumber value={stocks.length} animated /></span>
-              <span className="life-stat__label">watching</span>
+              <span className="life-stat__label">{zh ? '关注' : 'watching'}</span>
             </div>
             <div className="life-stat life-stat--muted">
               <span className="life-stat__value"><AppNumber value={gainers} animated /></span>
-              <span className="life-stat__label">positive</span>
+              <span className="life-stat__label">{zh ? '上涨' : 'positive'}</span>
             </div>
           </div>
         </div>

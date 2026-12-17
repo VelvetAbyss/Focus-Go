@@ -133,9 +133,9 @@ export const MediaCardSurface = ({
         border: '1px solid transparent',
         boxShadow: 'var(--shadow-card)',
       }}
-      onClick={onOpen}
+      className="life-tile" onClick={onOpen}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 20px 16px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
+      <div className="life-tile__header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 20px 16px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
             <Film size={14} color="color-mix(in srgb, var(--text-primary) 40%, transparent)" />
@@ -148,7 +148,7 @@ export const MediaCardSurface = ({
         </div>
       </div>
 
-      <div className="life-card-empty-host" style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '0 20px' }}>
+      <div className="life-tile__content life-card-empty-host" style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '0 20px' }}>
         {loading ? (
           <LifeCardLoader />
         ) : model.previewRows.length === 0 ? (
@@ -224,7 +224,7 @@ export const MediaCardSurface = ({
       </form>
 
       {!loading && model.previewRows.length > 0 ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '16px 20px', marginTop: 'auto', borderTop: `1px solid ${sectionBorder}` }}>
+        <div className="life-tile__footer" style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '16px 20px', marginTop: 'auto', borderTop: `1px solid ${sectionBorder}` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{ width: 6, height: 6, borderRadius: 999, background: 'var(--tone-warn)' }} />
             <span style={{ ...inter(11, 500, mutedText) }}>{t('life.media.watching')}</span>

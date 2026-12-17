@@ -128,8 +128,8 @@ export const PeopleCardSurface = ({
 
   return (
     <>
-      <div onClick={onOpen} style={cardShellStyle}>
-        <div style={cardHeaderStyle}>
+      <div className="life-tile" onClick={onOpen} style={cardShellStyle}>
+        <div className="life-tile__header" style={cardHeaderStyle}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
               <Users size={13} color="color-mix(in srgb, var(--text-primary) 38%, transparent)" />
@@ -139,21 +139,20 @@ export const PeopleCardSurface = ({
           </div>
           <div style={cardArrowStyle}><ChevronRight size={15} /></div>
         </div>
-        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '12px 16px' }}>
+        {!loading && visibleRows.length > 0 && categories.length > 1 ? (
+          <div className="life-tile__categories" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '12px 20px 0' }}>
+            {categories.map((category) => (
+              <button key={category} type="button" onClick={(event) => { event.stopPropagation(); setCategoryFilter(category) }} style={{ ...smallButtonStyle, background: categoryFilter === category ? 'color-mix(in srgb, var(--text-primary) 10%, transparent)' : 'color-mix(in srgb, var(--text-primary) 6%, transparent)', padding: '4px 10px' }}>
+                {category === 'All' ? t('life.people.filterAll') : category}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="life-tile__content" style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '12px 16px' }}>
           {loading ? (
             <LifeCardLoader />
           ) : visibleRows.length ? (
-            // A row that doesn't fit fades out instead of being sliced mid-line.
             <div className="life-card-preview" style={{ height: '100%', maskImage: 'linear-gradient(to bottom, #000 calc(100% - 28px), transparent)', WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 28px), transparent)' }}>
-              {categories.length > 1 ? (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '0 4px 10px' }}>
-                  {categories.map((category) => (
-                    <button key={category} type="button" onClick={(event) => { event.stopPropagation(); setCategoryFilter(category) }} style={{ ...smallButtonStyle, background: categoryFilter === category ? 'color-mix(in srgb, var(--text-primary) 10%, transparent)' : 'color-mix(in srgb, var(--text-primary) 6%, transparent)', padding: '4px 10px' }}>
-                      {category === 'All' ? t('life.people.filterAll') : category}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
               {visibleRows.slice(0, 3).map((person, index) => (
               <div key={person.id}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 4px' }}>
@@ -174,7 +173,7 @@ export const PeopleCardSurface = ({
               ))}
             </div>
           ) : (
-            <div style={{ display: 'flex', minHeight: 180, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left' }}>
+            <div className="life-card-empty" style={{ display: 'flex', minHeight: 180, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left' }}>
               <p style={{ ...playfair(18, 600), marginBottom: 6 }}>{t('life.people.emptyTitle')}</p>
               <p style={{ ...inter(12, 400, mutedText), lineHeight: 1.6, marginBottom: 18 }}>{t('life.people.emptyDescription')}</p>
               <button type="button" onClick={(event) => { event.stopPropagation(); onOpen() }} style={{ ...smallButtonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}>

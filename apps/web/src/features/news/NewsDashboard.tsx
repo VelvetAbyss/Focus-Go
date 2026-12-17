@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
-import { Check, Clock, ListFilter, RefreshCw, Settings2, Star, WifiOff } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, RefObject } from 'react'
+import { Check, ChevronLeft, ChevronRight, Clock, ListFilter, RefreshCw, Settings2, Star, WifiOff } from 'lucide-react'
 import {
   closestCenter,
   DndContext,
@@ -193,6 +193,21 @@ const NewsCard = ({
   }, [source.id])
 
   const items = state.response?.items ?? []
+  const list = useRef<HTMLOListElement>(null)
+  // Split the available reading area into whole headlines. Long stories can
+  // take two lines plus a timestamp without exposing part of the next row.
+  useLayoutEffect(() => {
+    const el = list.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.contentRect.height
+      if (height <= 0) return
+      const minRow = density === 'compact' ? 53 : 58
+      el.style.setProperty('--visible-stories', String(Math.max(1, Math.floor(height / minRow))))
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [density, items.length])
   const isCached = state.response?.status === 'cache'
   const hasStaleWarning = (state.error || state.response?.warning) && items.length > 0
 
@@ -247,10 +262,10 @@ const NewsCard = ({
 
       {/* News list */}
       {items.length ? (
-        <ol className="news-card__list">
+        <ol ref={list} className="news-card__list">
           {items.map((item, index) => (
             <li key={`${source.id}-${item.id}`} className={index < 3 ? 'is-top' : undefined}>
-              <a href={getStoryHref(item)} target="_blank" rel="noopener noreferrer" title={item.extra?.hover}>
+              <a href={getStoryHref(item)} target="_blank" rel="noopener noreferrer" title={item.extra?.hover || item.title}>
                 <span className="news-card__rank">{index + 1}</span>
                 <span className="news-card__story">
                   <strong>{item.title}</strong>
@@ -296,14 +311,21 @@ const CategoryFilter = ({
     if (!activeBtn) return
     // offsetLeft / offsetWidth are relative to the offsetParent's padding edge —
     // the same reference point as position:absolute, so no border-width adjustment needed.
-    setIndicatorStyle({
-      left: activeBtn.offsetLeft,
-      width: activeBtn.offsetWidth,
-    })
+    const left = activeBtn.offsetLeft
+    const width = activeBtn.offsetWidth
+    setIndicatorStyle({ left, width })
+    if (left < container.scrollLeft) container.scrollLeft = left
+    else if (left + width > container.scrollLeft + container.clientWidth) {
+      container.scrollLeft = left + width - container.clientWidth
+    }
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     updateIndicator()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateIndicator)
+    containerRef.current?.querySelectorAll('button').forEach(button => observer.observe(button))
+    return () => observer.disconnect()
   }, [selected, updateIndicator])
 
   return (
@@ -435,6 +457,59 @@ const SourceManager = ({
 }
 
 // ─── Main dashboard ────────────────────────────────────────────────────────────
+// Keep all sources mounted for drag sorting, lazy loading and independent
+// reading positions. Only this control re-renders during a trackpad swipe.
+function SourcePager({ rail, count }: { rail: RefObject<HTMLDivElement | null>; count: number }) {
+  const { t } = useI18n()
+  const [range, setRange] = useState({ start: 0, end: count })
+  const pageWidth = useRef(0)
+  // The rail is a later sibling, so wait for the entire tree to commit.
+  useEffect(() => {
+    const grid = rail.current
+    const card = grid?.firstElementChild
+    if (!grid || !card || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const gap = parseFloat(getComputedStyle(grid).columnGap) || 0
+      const step = card.getBoundingClientRect().width + gap
+      if (!step || !grid.clientWidth) return
+      const columns = Math.max(1, Math.round((grid.clientWidth + gap) / step))
+      pageWidth.current = columns * step
+      const start = Math.max(0, Math.min(count - columns, Math.round(grid.scrollLeft / step)))
+      const end = Math.min(start + columns, count)
+      setRange(prev => prev.start === start && prev.end === end ? prev : { start, end })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(grid)
+    observer.observe(card)
+    grid.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      observer.disconnect()
+      grid.removeEventListener('scroll', measure)
+    }
+  }, [rail, count])
+
+  if (range.end - range.start >= count) return null
+  const move = (direction: number) => {
+    // The last group may overlap the previous one. Going back must return
+    // to the same group, even after a partial trackpad swipe.
+    const position = range.start / (range.end - range.start)
+    const target = direction > 0 ? Math.floor(position) + 1 : Math.ceil(position) - 1
+    rail.current?.scrollTo({ left: target * pageWidth.current })
+  }
+  return (
+    <div className="news-dashboard__pager" data-auth-preview-allowed="true">
+      <button type="button" aria-label={t('news.previousSources')} disabled={!range.start} onClick={() => move(-1)}>
+        <ChevronLeft size={16} aria-hidden="true" />
+      </button>
+      <span aria-live="polite">{range.start + 1}{range.end > range.start + 1 && '–' + range.end} / {count}</span>
+      <button type="button" aria-label={t('news.nextSources')} disabled={range.end === count} onClick={() => move(1)}>
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
+
 const NewsDashboard = () => {
   const { t } = useI18n()
   const [sources, setSources] = useState<NewsSource[]>([])
@@ -443,6 +518,7 @@ const NewsDashboard = () => {
   const [sourcesLoading, setSourcesLoading] = useState(true)
   const [sourcesError, setSourcesError] = useState<string | null>(null)
   const [sourcesAttempt, setSourcesAttempt] = useState(0)
+  const rail = useRef<HTMLDivElement>(null)
   const [manageOpen, setManageOpen] = useState(false)
   const [refreshingAll, setRefreshingAll] = useState(false)
 
@@ -609,6 +685,8 @@ const NewsDashboard = () => {
   }
 
   const setCategory = (category: NewsCategoryTab) => {
+    if (rail.current) rail.current.scrollLeft = 0
+    setManageOpen(false)
     persistPreferences({ ...preferences, selectedCategory: category })
   }
 
@@ -644,8 +722,12 @@ const NewsDashboard = () => {
       <div className="news-dashboard__controls">
         <CategoryFilter selected={preferences.selectedCategory} onChange={setCategory} />
         <div className="news-dashboard__actions">
+          {!sourcesLoading && !manageOpen && visibleSources.length > 0 && (
+            <SourcePager key={preferences.selectedCategory} rail={rail} count={visibleSources.length} />
+          )}
           <button
             type="button"
+            className="news-dashboard__refresh"
             onClick={handleRefreshAll}
             disabled={sourcesLoading || refreshingAll || visibleSources.length === 0}
           >
@@ -682,7 +764,7 @@ const NewsDashboard = () => {
       ) : visibleSources.length ? (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={visibleSources.map((s) => s.id)} strategy={rectSortingStrategy}>
-            <div className="news-dashboard__grid">
+            <div className="news-dashboard__grid" ref={rail}>
               {visibleSources.map((source, index) => (
                 <NewsCard
                   key={source.id}
