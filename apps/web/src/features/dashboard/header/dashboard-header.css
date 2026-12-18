@@ -839,3 +839,15 @@ html[data-motion='reduce'] .dash-hero__quote-author {
 .quote-library .quote-library__tab[aria-pressed=true] { box-shadow:inset 0 -2px var(--accent); color:var(--ink-1); }
 .quote-library .quote-library__compose-row { margin-top:12px; gap:16px; align-items:flex-end; }
 .quote-library .quote-library__add { flex:none; min-height:34px; padding-inline:12px; }
+
+.dash-header--scenery .dash-hero__meta { position: relative; isolation: isolate; color: var(--ink-1); }
+.dash-header--scenery .dash-hero__meta::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: -4px -10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  filter: blur(4px);
+}

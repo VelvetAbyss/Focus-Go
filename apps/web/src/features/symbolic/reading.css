@@ -85,3 +85,12 @@
  .astro-sign-grid { margin: 16px 0; }
  .astro-sign-grid button { gap: 5px; min-height: 78px; padding-block: 9px; }
 }
+
+@media (min-width: 370px) and (max-width: 600px) {
+  .symbolic-page .astro-sign-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .symbolic-page .astro-sign-grid button { padding: 9px 3px; gap: 5px; }
+}
+@media (min-width: 1000px) {
+  .symbolic-page--bazi .symbolic-form { padding-block: 20px; margin-top: 14px; }
+  .symbolic-page--bazi .symbolic-form-grid { margin-block: 16px; row-gap: 14px; }
+}

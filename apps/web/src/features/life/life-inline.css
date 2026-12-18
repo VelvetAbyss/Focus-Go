@@ -229,3 +229,8 @@
     & .life-tile__episodes > div { flex: 1 1 auto !important; min-height: 36px; max-height: 192px; }
   }
 }
+
+/* The expanded panel needs the list's intrinsic height. */
+.widget-detail--media_card .life-tile__content.life-card-empty-host { container-type: normal; }
+.widget-detail--stocks .life-card__stats { justify-content: space-between; align-items: center; padding-top: 12px; border-top: 1px solid var(--rule); }
+.widget-detail--stocks .life-stat { flex-direction: row-reverse; align-items: baseline; gap: 8px; }
