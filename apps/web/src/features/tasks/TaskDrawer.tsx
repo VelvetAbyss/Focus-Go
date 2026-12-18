@@ -975,7 +975,7 @@ const TaskDrawer = ({
 
                     {/* Status · Priority selector · Reminder inline row */}
                     <div className="mt-5 flex flex-wrap items-center gap-2">
-                      <Badge variant="outline" className={cn('rounded-full border px-2.5 py-0.5 text-meta font-semibold', statusConfig.badge)}>
+                      <Badge variant="outline" className={cn('task-detail-status-badge rounded-full border px-2.5 py-0.5 text-meta font-semibold', statusConfig.badge)}>
                         <span className={cn('mr-1.5 h-1.5 w-1.5 rounded-full', statusConfig.dot)} />
                         {t(statusConfig.labelKey)}
                       </Badge>

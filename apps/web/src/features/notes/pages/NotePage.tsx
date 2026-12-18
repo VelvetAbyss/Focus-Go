@@ -156,7 +156,13 @@ export default function NotePage() {
   const [isCreatingTask, setIsCreatingTask] = useState(false)
   const [appearance, setAppearance] = useState<NoteAppearanceSettings>(DEFAULT_APPEARANCE)
   const history: NoteHistory | undefined = location.state?.noteBrowser
-  const scope = history ?? allNotesScope
+  // Router transitions may commit after the next keystroke. Keep the field
+  // and the rows in sync until navigation supplies the new history entry.
+  const [pendingSearch, setPendingSearch] = useState<{ key: string; value: string } | null>(null)
+  const scope = useMemo(() => {
+    const saved = history ?? allNotesScope
+    return pendingSearch?.key === location.key ? { ...saved, search: pendingSearch.value } : saved
+  }, [history, location.key, pendingSearch])
   const { collection: activeCollection, tagId: activeTagId, search } = scope
   const urlNoteId = new URLSearchParams(location.search).get('note')
   const selectedNoteId = activeCollection === 'trash' ? history?.trashNoteId ?? null : urlNoteId
@@ -925,6 +931,7 @@ export default function NotePage() {
   }
 
   const changeSearch = (value: string) => {
+    setPendingSearch({ key: location.key, value })
     const candidates = searchNotes(collectionNotes, value)
     const previousId = selectedNoteId ?? (!value.trim() ? rememberedScopes.current.get(scopeKey(scope))?.id : null)
     const id = candidates.find((note) => note.id === previousId)?.id ?? null

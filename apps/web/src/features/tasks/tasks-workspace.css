@@ -146,7 +146,6 @@ html[data-motion='reduce'] :is(.tasks-page,.task-detail-workspace) * { animation
 .tasks-page .tasks-fg__hero-shimmer { display:none; }
 .task-detail-workspace .task-detail-pane--left .task-detail-kicker { display:none !important; }
 .task-detail-workspace .task-detail-pane--left .task-detail-kicker + .task-detail-title { display:block; }
-.task-detail-workspace .task-detail-pane--left .task-detail-card--hero .task-detail-status-badge { display:none; }
 .task-detail-workspace .task-detail-divider { background:transparent; position:relative; }
 .task-detail-workspace .task-detail-divider::before { content:''; position:absolute; inset:0 auto 0 50%; width:1px; background:var(--rule); }
 .tasks-kanban-item { position:relative; }
