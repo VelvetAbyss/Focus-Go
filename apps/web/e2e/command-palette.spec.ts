@@ -91,6 +91,8 @@ test('an active timer survives page switches, a new tab, refresh shortcuts and p
   await expect(page.locator('.sidebar-timer-mini__time-text')).toHaveText('15:00')
   await page.locator('.sidebar-timer-mini__toggle, .sidebar-timer-mini .sidebar-tool__play').click()
   await expect(mode).toBeDisabled()
+  // The mode locks immediately. Wait for the durable timer before a full navigation.
+  await expect(page.locator('.sidebar-timer-mini.is-running')).toBeVisible()
   await page.goto('/focus')
   await expect(page.locator('.focus-zip-timer')).toBeVisible()
   await expect(mode).toBeDisabled()
@@ -103,6 +105,7 @@ test('an active timer survives page switches, a new tab, refresh shortcuts and p
   await page.reload()
   const controls = page.locator('.focus-zip-timer__actions')
   await expect(controls.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect(controls.getByRole('button', { name: 'Reset', exact: true })).toBeVisible()
   await expect(mode).toBeDisabled()
   await page.locator('.sidebar-timer-mini .sidebar-tool__play').click()
   await expect(page.locator('.sidebar-timer-mini.is-paused')).toBeVisible()

@@ -5,14 +5,15 @@ import type { FocusTimerSnapshot } from '../../data/models/types'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(), update: vi.fn(), start: vi.fn(), complete: vi.fn(), play: vi.fn(),
-  soundEnabled: vi.fn(), ticks: new Set<() => void>(),
+  soundEnabled: vi.fn(), toast: vi.fn(), ticks: new Set<() => void>(),
 }))
 vi.mock('../../data/repositories/focusRepo', () => ({ focusRepo: {
   get: mocks.get, updateTimer: mocks.update, startSession: mocks.start, completeSession: mocks.complete,
 } }))
 vi.mock('../../shared/sound/interactionSounds', () => ({ playInteractionSound: mocks.play }))
 vi.mock('../../shared/prefs/preferences', () => ({ readFocusCompletionSoundEnabled: mocks.soundEnabled, readLanguage: () => 'en' }))
-vi.mock('../../shared/i18n/translator', () => ({ t: () => 'Finished' }))
+vi.mock('../../shared/i18n/translator', () => ({ t: (key: string) => key }))
+vi.mock('../../shared/ui/toast/toast', () => ({ useToast: () => ({ push: mocks.toast }) }))
 vi.mock('../../platform', () => ({ getPlatform: () => ({ notify: vi.fn(), setFocusTimer: vi.fn() }) }))
 vi.mock('./focusTask', () => ({ readFocusTaskId: () => undefined }))
 vi.mock('../../shared/hooks/usePageActivity', async () => {
@@ -77,6 +78,31 @@ describe('shared focus audio', () => {
     expect(mocks.update).toHaveBeenCalledTimes(1)
     expect(second.result.current.state.status).toBe('running')
   })
+  it('locks even controls mounted during a slow save, then shows the actual remaining time', async () => {
+    const first = await mount()
+    let release!: () => void
+    mocks.update.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve }))
+    let pending!: Promise<void>
+    await act(async () => { pending = first.result.current.start(25) })
+    const second = await mount()
+    expect(first.result.current.state).toMatchObject({ starting: true, running: false })
+    expect(second.result.current.state.starting).toBe(true)
+    await act(async () => {
+      await second.result.current.setDuration(90)
+      await second.result.current.start(90)
+      await second.result.current.reset()
+      await second.result.current.resume()
+    })
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(mocks.start).toHaveBeenCalledTimes(1)
+    expect(mocks.play).not.toHaveBeenCalled()
+    date += 3000
+    await act(async () => { release(); await pending })
+    for (const hook of [first, second]) {
+      expect(hook.result.current.state).toMatchObject({ starting: false, running: true, remainingSeconds: 1497 })
+    }
+    expect(mocks.play).toHaveBeenCalledExactlyOnceWith('start')
+  })
   it('announces completion only once with two mounted timers', async () => {
     const first = await mount()
     const second = await mount()
@@ -90,6 +116,33 @@ describe('shared focus audio', () => {
     for (const hook of [first, second]) {
       expect(hook.result.current.state).toMatchObject({ status: 'completed', remainingSeconds: 0 })
     }
+  })
+  it('starts with the last selected duration after slower writes from either control', async () => {
+    const page = await mount()
+    const sidebar = await mount()
+    let release!: () => void
+    mocks.update.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve }))
+    let pending!: Promise<void>
+    await act(async () => {
+      void page.result.current.setDuration(15)
+      void sidebar.result.current.setDuration(50)
+      pending = page.result.current.start(25)
+    })
+    for (const hook of [page, sidebar]) {
+      expect(hook.result.current.state).toMatchObject({ starting: true, durationMinutes: 50, remainingSeconds: 3000 })
+    }
+    expect(mocks.start).not.toHaveBeenCalled()
+    await act(async () => { release(); await pending })
+    expect(mocks.start).toHaveBeenCalledExactlyOnceWith({ plannedMinutes: 50, taskId: undefined })
+    expect(timer).toMatchObject({ status: 'running', durationMinutes: 50 })
+  })
+  it('restores the prior duration if saving a changed mode fails during start', async () => {
+    const { result } = await mount()
+    mocks.update.mockRejectedValueOnce(new Error('storage unavailable'))
+    await act(async () => { await Promise.all([result.current.setDuration(50), result.current.start(25)]) })
+    expect(result.current.state).toMatchObject({ starting: false, durationMinutes: 25, running: false })
+    expect(mocks.toast).toHaveBeenCalledTimes(1)
+    expect(mocks.start).not.toHaveBeenCalled()
   })
   it('never overwrites a running timer while reading it in this or another tab', async () => {
     timer = { status: 'running', sessionId: 'original', activeSessionId: 'work', durationMinutes: 25, remainingSeconds: 1500, endsAt: date + 45000 }
@@ -129,10 +182,14 @@ describe('shared focus audio', () => {
     await finish()
     expect(mocks.play).not.toHaveBeenCalled()
   })
-  it('does not sound a successful start when local persistence fails', async () => {
+  it.each(['start', 'update'] as const)('reports a failed %s and unlocks without a success sound', async step => {
     const { result } = await mount()
-    mocks.update.mockRejectedValueOnce(new Error('storage unavailable'))
-    await act(async () => { await expect(result.current.start(25)).rejects.toThrow('storage unavailable') })
+    mocks[step].mockRejectedValueOnce(new Error('storage unavailable'))
+    await act(() => result.current.start(25))
+    expect(result.current.state).toMatchObject({ starting: false, running: false })
+    expect(mocks.toast).toHaveBeenCalledExactlyOnceWith({ variant: 'error', message: 'focus.startFailed' })
     expect(mocks.play).not.toHaveBeenCalled()
+    await act(() => result.current.start(25))
+    expect(result.current.state.running).toBe(true)
   })
 })

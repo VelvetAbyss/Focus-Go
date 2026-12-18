@@ -37,6 +37,13 @@ const begin = () => {
   return view
 }
 
+it('shows a static clock when animations are off', () => {
+  const { container } = render(<FocusTimer />)
+  const digits = container.querySelector('.focus-zip-timer__digits')
+  expect(digits?.textContent).toBe('25:00')
+  expect(digits?.childElementCount).toBe(0)
+})
+
 it('starts precisely once after all three rounds, including in Strict Mode', () => {
   begin()
   act(() => vi.advanceTimersByTime(29_999))

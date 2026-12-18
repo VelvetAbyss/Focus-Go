@@ -49,6 +49,17 @@ describe('atomic local sync capture', () => {
     expect([await db.pendingSyncChanges.count(), await db.domainEvents.count()]).toEqual(before)
   })
 
+  it('queues exactly one change per focus session transition, alongside its event', async () => {
+    const { focusSessions } = createDexieDatabaseService()
+    const session = await focusSessions.start({ plannedMinutes: 15 })
+    await focusSessions.complete(session.id, { actualMinutes: 15 })
+    const rows = await db.pendingSyncChanges.where('[entityType+entityId]').equals(['focusSessions', session.id]).toArray()
+    expect(rows.map(row => row.op)).toEqual(['upsert', 'upsert'])
+    expect(rows[0].payload).toMatchObject({ status: 'active', plannedMinutes: 15 })
+    expect(rows[1].payload).toMatchObject({ status: 'completed', actualMinutes: 15 })
+    expect((await db.domainEvents.toArray()).map(event => event.type).sort()).toEqual(['focus.completed', 'focus.started'])
+  })
+
   it('rolls back notes and outbox together on interruption, even when caller did not include outbox in scope', async () => {
     await expect(db.transaction('rw', db.notes, async () => {
       await db.notes.put({ id: 'n', updatedAt: 1 } as never)

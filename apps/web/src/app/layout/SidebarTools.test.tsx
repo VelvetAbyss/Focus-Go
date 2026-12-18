@@ -67,13 +67,15 @@ describe('sidebar tools', () => {
     const view = render(<SidebarFocusTimer collapsed={false} />)
     fireEvent.change(screen.getByRole('combobox', { name: 'focus.modes' }), { target: { value: 'deep-work' } })
     expect(mocks.setDuration).toHaveBeenCalledWith(50)
+    mocks.timer = { ...mocks.timer, durationMinutes: 50, remainingSeconds: 3000 }
+    view.rerender(<SidebarFocusTimer collapsed={false} />)
     fireEvent.click(screen.getByRole('button', { name: 'focus.startFocus' }))
-    expect(mocks.start).toHaveBeenCalledWith(25)
+    expect(mocks.start).toHaveBeenCalledWith(50)
     mocks.timer = { ...mocks.timer, running: true, status: 'running' }
     view.rerender(<SidebarFocusTimer collapsed />)
     fireEvent.click(screen.getByRole('button', { name: 'focus.pause' }))
     expect(mocks.pause).toHaveBeenCalledOnce()
-    expect(screen.getByText('25:00')).toBeVisible()
+    expect(screen.getByText('50:00')).toBeVisible()
     mocks.timer = { ...mocks.timer, running: false, status: 'paused' }
     view.rerender(<SidebarFocusTimer collapsed />)
     fireEvent.click(screen.getByRole('button', { name: 'focus.resume' }))

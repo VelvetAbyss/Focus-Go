@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { Timer } from 'lucide-react'
+import { Hourglass, Timer } from 'lucide-react'
 import { useSharedFocusTimer } from '../../features/focus/useSharedFocusTimer'
 import { useI18n } from '../../shared/i18n/useI18n'
 import type { TranslationKey } from '../../shared/i18n/types'
@@ -33,11 +32,7 @@ const SidebarFocusTimer = ({ collapsed }: Props) => {
   const { t } = useI18n()
   const { requireAuth } = useAuthGate()
   const { state, start, pause, resume, setDuration } = useSharedFocusTimer({ defaultDurationMinutes: 25 })
-  const [activeMode, setActiveMode] = useState<FocusModeId>(() => closestModeId(state.durationMinutes))
-
-  useEffect(() => {
-    setActiveMode(closestModeId(state.durationMinutes))
-  }, [state.durationMinutes])
+  const activeMode = closestModeId(state.durationMinutes)
 
   const minutes = Math.floor(state.remainingSeconds / 60)
   const seconds = state.remainingSeconds % 60
@@ -48,6 +43,7 @@ const SidebarFocusTimer = ({ collapsed }: Props) => {
   const isPaused = state.status === 'paused'
 
   const handlePrimary = () => {
+    if (state.starting) return
     requireAuth(() => {
       if (isRunning) { void pause(); return }
       if (isPaused) { void resume(); return }
@@ -59,12 +55,11 @@ const SidebarFocusTimer = ({ collapsed }: Props) => {
     const mode = FOCUS_MODES.find((m) => m.id === id)
     if (!mode) return
     requireAuth(() => {
-      setActiveMode(mode.id)
       void setDuration(clampDuration(mode.minutes))
     })
   }
 
-  const primaryAriaLabel = isRunning ? t('focus.pause') : isPaused ? t('focus.resume') : t('focus.startFocus')
+  const primaryAriaLabel = state.starting ? t('focus.starting') : isRunning ? t('focus.pause') : isPaused ? t('focus.resume') : t('focus.startFocus')
 
   const circumference = 2 * Math.PI * 12
   const ring = (size: number) => (
@@ -85,9 +80,10 @@ const SidebarFocusTimer = ({ collapsed }: Props) => {
       <div className="sidebar-tool__row">
         {collapsed ? (
           <button type="button" className="sidebar-timer-mini__toggle" onClick={handlePrimary}
+            aria-disabled={state.starting} aria-busy={state.starting}
             aria-label={primaryAriaLabel} aria-pressed={isRunning} title={primaryAriaLabel}>
             {ring(32)}
-            <SidebarControlIcon active={isRunning} size={13} />
+            <SidebarControlIcon active={isRunning} Idle={state.starting ? Hourglass : undefined} size={13} />
           </button>
         ) : (
           <>
@@ -95,7 +91,7 @@ const SidebarFocusTimer = ({ collapsed }: Props) => {
             <span className="sidebar-timer-mini__time-text sidebar-reveal">{timeText}</span>
             <select
               className="sidebar-tool__select sidebar-timer-mini__mode-select sidebar-reveal"
-              disabled={active}
+              disabled={active || state.starting}
               value={activeMode}
               aria-label={t('focus.modes')}
               title={t('focus.modes')}
@@ -106,8 +102,9 @@ const SidebarFocusTimer = ({ collapsed }: Props) => {
               ))}
             </select>
             <button type="button" className="sidebar-tool__play" onClick={handlePrimary}
+              aria-disabled={state.starting} aria-busy={state.starting}
               aria-label={primaryAriaLabel} aria-pressed={isRunning} title={primaryAriaLabel}>
-              <SidebarControlIcon active={isRunning} size={15} />
+              <SidebarControlIcon active={isRunning} Idle={state.starting ? Hourglass : undefined} size={15} />
             </button>
           </>
         )}

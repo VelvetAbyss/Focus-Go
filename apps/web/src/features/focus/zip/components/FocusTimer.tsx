@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Play,
+  Hourglass,
   Pause,
   RotateCcw,
   Clock,
@@ -121,6 +122,7 @@ function RollingDigit({ digit, prevDigit }: { digit: string; prevDigit: string }
 }
 
 function TimerDisplay({ time }: { time: number }) {
+  const { reduceMotion } = useMotionPreference();
   const minutes = Math.floor(time / 60);
   const seconds = time % 60;
   const timeStr = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
@@ -147,7 +149,7 @@ function TimerDisplay({ time }: { time: number }) {
           lineHeight: 1,
         }}
       >
-        {chars.map((char, i) =>
+        {reduceMotion ? timeStr : chars.map((char, i) =>
           char === ":" ? (
             <span key="colon" className="focus-zip-timer__colon mx-1">
               :
@@ -190,9 +192,9 @@ function DurationPicker({
         <motion.button
           whileTap={{ scale: 0.9 }}
           aria-label={`−5 ${minLabel}`}
-          disabled={value <= 5}
-          onClick={() => onChange(Math.max(5, value - 5))}
-          className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
+          disabled={value <= 15}
+          onClick={() => onChange(value - 5)}
+          className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
           style={{ background: "color-mix(in srgb, var(--text-primary) 4%, transparent)" }}
         >
           <ChevronDown size={15} className="text-[var(--text-secondary)]" />
@@ -208,8 +210,8 @@ function DurationPicker({
           whileTap={{ scale: 0.9 }}
           aria-label={`+5 ${minLabel}`}
           disabled={value >= 120}
-          onClick={() => onChange(Math.min(120, value + 5))}
-          className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer"
+          onClick={() => onChange(value + 5)}
+          className="w-11 h-11 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
           style={{ background: "color-mix(in srgb, var(--text-primary) 4%, transparent)" }}
         >
           <ChevronUp size={15} className="text-[var(--text-secondary)]" />
@@ -394,7 +396,6 @@ export function FocusTimer({
   const { t, language } = useI18n()
   const { requireAuth } = useAuthGate()
   const { state: timerState, start, pause, resume, reset, setDuration } = useSharedFocusTimer({ defaultDurationMinutes: 25 })
-  const [selectedMode, setSelectedMode] = useState<FocusMode>(focusModes[0]);
   // One setting with Settings › 体验 › 专注完成提示音.
   const { focusCompletionSoundEnabled: completionSound, setFocusCompletionSoundEnabled: setCompletionSound } = usePreferences();
   const focusTask = useFocusTask();
@@ -410,17 +411,15 @@ export function FocusTimer({
   const duration = timerState.durationMinutes;
   const timeLeft = timerState.remainingSeconds;
   const status = timerState.status;
+  const starting = timerState.starting;
+  const modeLocked = starting || status === "running" || status === "paused";
 
   const totalTime = duration * 60;
   const progress = status === "idle" ? 0 : 1 - timeLeft / totalTime;
 
-  useEffect(() => {
-    setSelectedMode(focusModes.reduce((best, current) => {
-      const currentDistance = Math.abs(current.duration - duration);
-      const bestDistance = Math.abs(best.duration - duration);
-      return currentDistance < bestDistance ? current : best;
-    }, focusModes[0]));
-  }, [duration]);
+  const selectedMode = focusModes.reduce((best, current) =>
+    Math.abs(current.duration - duration) < Math.abs(best.duration - duration) ? current : best
+  , focusModes[0]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -430,7 +429,7 @@ export function FocusTimer({
         e.preventDefault();
         cancelBreathing();
       }
-      if (showBreathing || showDuration || showShortcuts) return;
+      if (starting || showBreathing || showDuration || showShortcuts) return;
       if (e.target instanceof HTMLElement && (e.target.isContentEditable ||
         e.target.closest('input, textarea, select, [role="dialog"], [role="textbox"]') ||
         (e.code === "Space" && e.target.closest('button, a, [role="button"], [role="switch"], [role="slider"]')))) return;
@@ -450,13 +449,14 @@ export function FocusTimer({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, duration, showBreathing, showDuration, showShortcuts, requireAuth]);
+  }, [status, duration, starting, showBreathing, showDuration, showShortcuts, requireAuth]);
 
   useVisibleInterval(() => {
     setQuoteIndex((prev) => (prev + 1) % quotes.length);
   }, 12000);
 
   const handleStart = async () => {
+    if (starting) return;
     if (status === "idle" || status === "completed") {
       requireAuth(() => { void start(duration) });
       return;
@@ -479,14 +479,12 @@ export function FocusTimer({
     await setDuration(mins);
   };
 
-  const handleModeSelect = async (mode: FocusMode) => {
-    setSelectedMode(mode);
-    await setDuration(mode.duration);
-  };
-
   useEffect(() => {
-    if (status === "running" || status === "paused") setShowBreathing(false);
-  }, [status]);
+    if (modeLocked) {
+      setShowBreathing(false);
+      setShowDuration(false);
+    }
+  }, [modeLocked]);
 
   const handleBreathingComplete = () => {
     setShowBreathing(false);
@@ -593,8 +591,9 @@ export function FocusTimer({
             <motion.button
               key={mode.id}
               whileTap={{ scale: 0.96 }}
-              onClick={() => void handleModeSelect(mode)}
-              disabled={status === "running" || status === "paused"}
+              onClick={() => void handleDurationChange(mode.duration)}
+              disabled={modeLocked}
+              aria-pressed={selectedMode.id === mode.id}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl cursor-pointer transition-all"
               style={{
                 // One selection style app-wide (DESIGN.md › Selection): a raised thumb, ink label.
@@ -602,7 +601,7 @@ export function FocusTimer({
                 boxShadow: selectedMode.id === mode.id ? "var(--segmented-thumb-shadow)" : "none",
                 border: "1px solid transparent",
                 color: selectedMode.id === mode.id ? "var(--segmented-fg-active)" : "var(--segmented-fg)",
-                opacity: status === "running" || status === "paused" ? 0.5 : 1,
+                opacity: modeLocked && selectedMode.id !== mode.id ? 0.5 : 1,
               }}
             >
               {mode.icon}
@@ -618,7 +617,9 @@ export function FocusTimer({
           animate={{ opacity: 1, y: 0 }}
           className="flex items-center gap-2 mb-6"
         >
-          {status === "completed" ? (
+          {starting ? (
+            <Hourglass size={13} className="text-[color:var(--accent)]" />
+          ) : status === "completed" ? (
             <CheckCircle2 size={13} className="text-tone-done" />
           ) : status === "running" ? (
             <Zap size={13} className="text-[color:var(--accent)]" />
@@ -626,17 +627,18 @@ export function FocusTimer({
             <Target size={13} className="text-[var(--text-secondary)]" />
           )}
           <span
+            role="status"
             className="text-label tracking-[var(--tracking-caps)] uppercase"
             style={{
               color:
-                status === "completed"
+                starting ? "var(--accent)" : status === "completed"
                   ? "var(--tone-done)"
                   : status === "running"
                   ? "var(--accent)"
                   : "var(--text-secondary)",
             }}
           >
-            {statusLabels[status]}
+            {starting ? t("focus.starting") : statusLabels[status]}
           </span>
         </motion.div>
 
@@ -681,9 +683,11 @@ export function FocusTimer({
             <>
               {/* Breathe first button */}
               <motion.button
+                key="breathe"
                 whileHover={{ scale: 1.03 }}
                 whileTap={{ scale: 0.97 }}
                 ref={breatheButton}
+                disabled={starting}
                 onClick={() => setShowBreathing(true)}
                 className="px-5 py-2.5 rounded-full flex items-center gap-2 cursor-pointer"
                 style={{
@@ -700,19 +704,23 @@ export function FocusTimer({
 
               {/* Start button */}
               <motion.button
+                key="primary"
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => void handleStart()}
+                aria-disabled={starting}
+                aria-busy={starting}
                 className="px-7 py-2.5 rounded-full flex items-center gap-2.5 cursor-pointer"
                 style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
               >
-                <Play size={15} />
-                <span className="text-ui tracking-[0.02em]">{t("focus.startFocus")}</span>
+                {starting ? <Hourglass size={15} /> : <Play size={15} />}
+                <span className="text-ui tracking-[0.02em]">{t(starting ? "focus.starting" : "focus.startFocus")}</span>
               </motion.button>
             </>
           ) : (
             <>
               <motion.button
+                key="primary"
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => void (status === "running" ? handlePause() : handleResume())}
@@ -732,9 +740,12 @@ export function FocusTimer({
                 )}
               </motion.button>
               <motion.button
+                key="reset"
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 onClick={() => void handleReset()}
+                aria-label={t("focus.reset")}
+                title={t("focus.reset")}
                 className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
                 style={{ background: "color-mix(in srgb, var(--text-primary) 4%, transparent)" }}
               >
@@ -750,11 +761,11 @@ export function FocusTimer({
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 aria-label={t("focus.customDuration")}
-                disabled={status === "running" || status === "paused"}
+                disabled={modeLocked}
                 className="w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
                 style={{
                   background: "color-mix(in srgb, var(--text-primary) 4%, transparent)",
-                  opacity: status === "running" || status === "paused" ? 0.4 : 1,
+                  opacity: modeLocked ? 0.4 : 1,
                 }}
               >
                 <Clock size={15} className="text-[var(--text-secondary)]" />
