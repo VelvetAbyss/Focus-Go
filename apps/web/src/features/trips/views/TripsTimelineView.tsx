@@ -5,9 +5,9 @@ import type { LifeTranslate } from '../../life/lifeI18n'
 import {
   daysUntilStart,
   parseTripDateKey,
-  statusColor,
+  tripStageColor,
+  tripStage,
   tripDuration,
-  tripPhase,
 } from '../tripData'
 import { ink, muted, pf, subtleBorder, tx } from '../ui'
 import { appIntlLocale } from '../../../shared/i18n/format'
@@ -20,7 +20,7 @@ type Props = {
 
 type Group = { key: string; label: string; trips: TripRecord[] }
 
-const monthShort = (date: Date) => date.toLocaleString(appIntlLocale(), { month: 'short' })
+const monthDay = (date: Date) => date.toLocaleDateString(appIntlLocale(), { month: 'short', day: 'numeric' })
 
 const groupByYear = (trips: TripRecord[]): Group[] => {
   const sorted = [...trips].sort((a, b) => {
@@ -63,19 +63,9 @@ export const TripsTimelineView = ({ trips, t, onOpen }: Props) => {
 
 const TimelineRow = ({ trip, t, onOpen }: { trip: TripRecord; t: LifeTranslate; onOpen: () => void }) => {
   const start = parseTripDateKey(trip.startDate)
-  const phase = tripPhase(trip)
   const days = daysUntilStart(trip)
-  const status = statusColor(trip.status)
+  const status = tripStageColor(trip)
   const duration = tripDuration(trip)
-
-  const countdown =
-    phase === 'ongoing'
-      ? t('life.trips.countdown.ongoing')
-      : phase === 'past'
-        ? t('life.trips.countdown.ended')
-        : days <= 0
-          ? t('life.trips.countdown.today')
-          : t('life.trips.countdown.dminus', { count: days })
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -92,7 +82,7 @@ const TimelineRow = ({ trip, t, onOpen }: { trip: TripRecord; t: LifeTranslate; 
       onKeyDown={onKey}
       style={{
         display: 'grid',
-        gridTemplateColumns: '56px 1fr',
+        gridTemplateColumns: 'max-content minmax(0, 1fr)',
         gap: 16,
         alignItems: 'stretch',
         cursor: 'pointer',
@@ -101,12 +91,7 @@ const TimelineRow = ({ trip, t, onOpen }: { trip: TripRecord; t: LifeTranslate; 
       {/* Date rail */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, paddingTop: 6 }}>
         {start ? (
-          <>
-            <span style={{ ...tx(10, 600, muted), textTransform: 'uppercase', letterSpacing: 'var(--tracking-caps)' }}>
-              {monthShort(start)}
-            </span>
-            <span style={{ ...pf(20, 600) }}>{start.getDate()}</span>
-          </>
+          <span style={{ ...tx(12, 600, muted), whiteSpace: 'nowrap' }}>{monthDay(start)}</span>
         ) : (
           <span style={{ ...tx(10, 500, muted), textAlign: 'center' }}>{t('life.trips.timeline.undated')}</span>
         )}
@@ -114,7 +99,7 @@ const TimelineRow = ({ trip, t, onOpen }: { trip: TripRecord; t: LifeTranslate; 
       </div>
 
       {/* Card */}
-      <div
+      <div className="trip-timeline-card"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -144,18 +129,16 @@ const TimelineRow = ({ trip, t, onOpen }: { trip: TripRecord; t: LifeTranslate; 
               }}
             >
               <span style={{ width: 5, height: 5, borderRadius: 999, background: status.text }} />
-              {trip.status}
+              {t(`life.trips.filter.${tripStage(trip)}`)}
             </span>
           </div>
           <p style={{ ...tx(12, 400, muted), margin: '4px 0 0', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span>{trip.destination || t('life.trips.destinationPending')}</span>
-            <span aria-hidden="true">·</span>
-            <span>{trip.startDate}{t('life.trips.dateTo')}{trip.endDate}</span>
             {duration > 0 ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Users size={11} /> {trip.travelers} · {duration}d
+                  <Users size={11} /> {trip.travelers} · {t('life.trips.daysCount', { count: duration })}
                 </span>
               </>
             ) : null}
@@ -163,14 +146,14 @@ const TimelineRow = ({ trip, t, onOpen }: { trip: TripRecord; t: LifeTranslate; 
         </div>
         <span
           style={{
-            ...tx(11, 600, phase === 'ongoing' ? '#5B8C5A' : ink),
+            ...tx(11, 600, ink),
             whiteSpace: 'nowrap',
             display: 'inline-flex',
             alignItems: 'center',
             gap: 6,
           }}
         >
-          {countdown}
+          {Number.isFinite(days) && days > 0 ? t('life.trips.countdown.dminus', { count: days }) : null}
           <ArrowRight size={13} color={muted} />
         </span>
       </div>

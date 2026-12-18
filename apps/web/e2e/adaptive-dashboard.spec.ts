@@ -252,7 +252,11 @@ test('short desktop weather and pay cards keep their own controls and content', 
     })
   }
   await page.setViewportSize({ width: 1920, height: 928 })
-  await expect(pay.locator('.salary-grid--day')).toBeInViewport({ ratio: 1 })
+  await expect(pay.locator('.salary-earned__meter')).toBeInViewport({ ratio: 1 })
+  await expect(pay.locator('.salary-grid--day')).toHaveCount(0)
+  await pay.locator('.adaptive-widget__expand').click()
+  await expect(page.locator('.widget-detail .salary-grid--day')).toBeInViewport({ ratio: 1 })
+  await page.locator('.widget-detail [data-widget-close]').click()
   const tomorrow = forecast.getByRole('tab', { name: /^明天/ })
   await tomorrow.click()
   await expect(tomorrow).toHaveAttribute('aria-selected', 'true')
@@ -320,7 +324,7 @@ test('six widgets stay usable on a short laptop without scrolling the desk', asy
     await expect(page.locator('.adaptive-widget[data-mode="full"]')).toHaveCount(6)
     for (const selector of [
       '.weather-card__refresh', '.weather-card__days', '.wc-globe', '.wc-rows__list',
-      '.salary-grid--day', '.salary-earned__foot', '.salary-earned__countdown',
+      '.salary-earned__meter', '.salary-earned__foot', '.salary-earned__countdown',
       '.widget-todos__tabs', '.widget-todos__item', '.widget-todos-card .tasks-fg__add-btn',
       '.spend-fg__tabs', '.spend__amount-row--main', '.spend__form',
       '.wc-rows .wc-row:last-child .wc-strip', '.salary-earned__countdown > span:last-child',
@@ -373,6 +377,7 @@ test('six widgets stay usable on a short laptop without scrolling the desk', asy
 test('Life keeps all tools inline on a laptop and preserves a quick-add draft', async ({ page }) => {
   await seed(page, true)
   await page.getByRole('tab', { name: '生活', exact: true }).click()
+  await page.setViewportSize({ width: 1512, height: 748 })
   const draft = page.locator('.life-quick-add--library input')
   await draft.fill('未提交的书名')
   const saved = await savedLayouts(page)
@@ -380,7 +385,7 @@ test('Life keeps all tools inline on a laptop and preserves a quick-add draft', 
     await page.setViewportSize({ width, height })
     await expect(page.locator('.adaptive-widget[data-mode="full"]')).toHaveCount(9)
     for (const selector of [
-      '.life-quick-add--library input', '.life-quick-add--media input', '.life-quick-add__segments',
+      '.life-quick-add--library input', '.life-quick-add--media input', '.life-person-relation select',
       '.life-tile__metrics > div:last-child', '.life-trip-empty button:last-child',
       '[data-widget=podcast_card] .life-card-empty button', '[data-widget=subscriptions_card] .life-card-empty button',
       '.fx-card__meta', '.life-card--stocks .life-card__stats',

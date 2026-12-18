@@ -354,3 +354,14 @@ html[data-theme='dark'] .dashboard-widget-card--worldclock {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+
+.wc-key { display:none; }
+.widget-detail--world_clock .wc-key { display:block; color:var(--ink-2); font-size:13px; margin:8px 0 20px; }
+.widget-detail--world_clock .wc-hero { height:clamp(150px,26dvh,260px); }
+.wc-row .wc-row__time { font-variant-numeric:tabular-nums; text-align:right; }
+.adaptive-widget .wc-strip__work { border-bottom:none; height:2px; bottom:0; background:var(--accent); opacity:.55; }
+.wc-count { font-size:13px; margin:0 0 8px; color:var(--ink-2); }
+.wc-composer .wc-composer__search { width:100%; }
+.wc-composer .wc-composer__icon { display:none; }
+.wc-composer .wc-composer__input { padding-left:10px; }

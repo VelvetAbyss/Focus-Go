@@ -10,11 +10,15 @@ import {
 import { playInteractionSound, type InteractionSound } from '../../shared/sound/interactionSounds'
 
 const themes: SoundTheme[] = ['wood', 'grain', 'soft']
-const cues = ['tap', 'on', 'off', 'create', 'place', 'complete', 'undo', 'remove', 'start', 'pause', 'resume', 'reset', 'finish'] as const satisfies readonly InteractionSound[]
+const groups = [
+  { zh: '通用', en: 'General', cues: ['tap', 'on', 'off'] },
+  { zh: '任务', en: 'Tasks', cues: ['create', 'place', 'complete', 'undo', 'remove'] },
+  { zh: '专注', en: 'Focus', cues: ['start', 'pause', 'resume', 'reset', 'finish'] },
+] as const satisfies readonly { zh: string; en: string; cues: readonly InteractionSound[] }[]
 const serverSnapshot = () => SOUND_DEFAULTS
 
 export default function InteractionSoundSettings() {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const prefs = useSyncExternalStore(subscribeSoundPreferences, getSoundPreferences, serverSnapshot)
   const audible = prefs.enabled && prefs.volume > 0
   return (
@@ -58,12 +62,15 @@ export default function InteractionSoundSettings() {
       </div>
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground">{t(audible ? 'settings.sound.preview' : 'settings.sound.muted')}</p>
-        <div className="flex flex-wrap gap-2">
-          {cues.map((cue) => (
-            <Button key={cue} type="button" size="sm" variant="outline" disabled={!audible}
-              onClick={() => playInteractionSound(cue)} className="text-xs">{t(`settings.sound.cue.${cue}`)}</Button>
-          ))}
-        </div>
+        {groups.map(group => (
+          <div key={group.en} className="flex flex-wrap items-center gap-2">
+            <span className="w-16 text-sm text-muted-foreground">{language === 'zh' ? group.zh : group.en}</span>
+            {group.cues.map(cue => (
+              <Button key={cue} type="button" size="sm" variant="outline" disabled={!audible}
+                onClick={() => playInteractionSound(cue)} className="text-xs">{t(`settings.sound.cue.${cue}`)}</Button>
+            ))}
+          </div>
+        ))}
       </div>
       <p className="text-xs leading-relaxed text-muted-foreground">{t('settings.sound.deviceHint')}</p>
     </section>

@@ -188,7 +188,7 @@ const HabitTrackerPage = () => {
             <h1 className="hb-header__title">{i18n.title}</h1>
             <p className="hb-header__subtitle">{i18n.subtitle}</p>
           </div>
-          <motion.button
+          {activeHabits.length > 0 && (          <motion.button
             type="button"
             onClick={() => {
               setEditingHabit(null)
@@ -200,11 +200,12 @@ const HabitTrackerPage = () => {
           >
             <Plus size={18} />
             {i18n.addHabit}
-          </motion.button>
+          </motion.button>)}
+
         </motion.div>
 
         {/* Stats Panel */}
-        {!loading && (
+        {!loading && activeHabits.length > 0 && (
           <StatsPanel
             completed={dailyProgress.completed}
             total={dailyProgress.total}
@@ -223,16 +224,29 @@ const HabitTrackerPage = () => {
         ) : (
           <>
             {activeHabits.length === 0 ? (
-              <DiscoveryEmptyState
+              <div className="habit-first"><DiscoveryEmptyState
                 variant="first-time"
                 illustration="meditating"
                 title={i18n.emptyTitle}
                 body={i18n.emptyDescription}
                 relatedFeature={{ label: t('emptyState.habits.related') }}
-              />
+              />          <motion.button
+            type="button"
+            onClick={() => {
+              setEditingHabit(null)
+              setDialogOpen(true)
+            }}
+            className="hb-header__add"
+            whileHover={{ scale: 1.04 }}
+            whileTap={{ scale: 0.96 }}
+          >
+            <Plus size={18} />
+            {i18n.addHabit}
+          </motion.button></div>
             ) : (
               <HabitList
                 habits={activeHabits}
+                onEdit={habit => { setEditingHabit(habit); setDialogOpen(true) }}
                 completedDatesByHabit={completedDatesByHabit}
                 streakByHabit={streakByHabit}
                 onToggleToday={async (habit) => {

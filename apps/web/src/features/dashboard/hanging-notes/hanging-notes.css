@@ -159,3 +159,10 @@ html[data-theme='dark'] .dashboard-notes .note-detail { filter:brightness(.92); 
 html[data-motion='reduce'] .dashboard-notes *, html[data-motion='reduce'] .dashboard-notes *:before, html[data-motion='reduce'] .dashboard-notes *:after { animation:none!important;transition:none!important;will-change:auto; }
 .dashboard-notes .toast { bottom:auto; }
 .dash-hero--notes .dash-hero__day { justify-self:start; }
+
+
+.dashboard-notes .paper-stack { filter:drop-shadow(0 2px 3px #5946274d); }
+.dashboard-notes .pin::before { width:11px; height:11px; border:1px solid #59462780; }
+.dashboard-notes .note-meta { margin-top:2px; padding-top:4px; border-top:1px solid #59462726; }
+.dashboard-notes .paper-colors .color { width:24px; height:24px; display:grid; place-items:center; }
+.dashboard-notes .paper-colors .color.selected::after { content:'✓'; color:#4e4434; font-size:14px; font-weight:700; }

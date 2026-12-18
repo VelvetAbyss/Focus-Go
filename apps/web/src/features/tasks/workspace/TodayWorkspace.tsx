@@ -61,7 +61,8 @@ export default function TodayWorkspace({ tasks, allTasks, projects, actions, now
           <span>{t('tasks.flow.overload', { n: plan.plannedCount })}</span>
           <button type="button" className="flow-overload__dismiss" onClick={dismissOverload} aria-label={t('tasks.flow.overloadDismiss')} title={t('tasks.flow.overloadDismiss')}><X size={12} aria-hidden /></button>
         </p> : null}
-        {plan.plannedCount === 0 ? <p className="flow-empty">{t('tasks.flow.planEmpty')}</p> : groups.filter(group => group.items.length > 0).map(group => <section key={group.key}>
+        {plan.plannedCount === 0 ? <div className="flow-empty"><p>{t('tasks.flow.planEmpty')}</p>
+          {plan.candidates.length > 0 && <button type="button" className="flow-cta" onClick={() => document.querySelector<HTMLInputElement>('.flow-candidate-search')?.focus()}>{language === 'zh' ? '从待安排中选择' : 'Choose from candidates'}</button>}</div> : groups.filter(group => group.items.length > 0).map(group => <section key={group.key}>
           <h3 className="flow-group-heading">{t(`tasks.flow.${group.key}`)} <span>{group.items.length}</span></h3>{group.key === 'blocked' ? <p className="flow-caption">{t('tasks.flow.blockHint')}</p> : null}{group.items.map(task => row(task))}
         </section>)}
       </section>
@@ -71,7 +72,7 @@ export default function TodayWorkspace({ tasks, allTasks, projects, actions, now
     <aside className="flow-planning-shelf">
       {plan.followUps.length > 0 ? <details className="flow-followups" open={plan.followUps.length <= 2}><summary>{t('tasks.flow.followUps')} · {plan.followUps.length}</summary><div>{plan.followUps.map(task => row(task))}</div></details> : null}
       <header><h2>{t('tasks.flow.candidates')}</h2><span>{plan.candidates.length}</span></header><p className="flow-caption">{t('tasks.flow.candidatesHint')}</p>
-      <input className="flow-search" aria-label={t('tasks.flow.candidates')} value={candidateQuery} onChange={event => setCandidateQuery(event.target.value)} placeholder={t('tasks.flow.search')} />
+      <input className="flow-search flow-candidate-search" aria-label={t('tasks.flow.candidates')} value={candidateQuery} onChange={event => setCandidateQuery(event.target.value)} placeholder={language === 'zh' ? '搜索待安排任务' : 'Search candidates'} />
       {selectedVisible.length > 0 ? <div className="flow-selection"><span>{t('tasks.flow.selected', { n: selectedVisible.length })}</span><button type="button" disabled={planning || selectedVisible.some(id => actions.busy(id))} onClick={async () => { setPlanning(true); try { if (await onBulkPlan(selectedVisible)) setSelected([]) } finally { setPlanning(false) } }}>{t('tasks.flow.bulkPlan')}</button></div> : null}
       <div className="flow-shelf-list">{candidates.length ? candidates.slice(0,candidateLimit).map(task => row(task, true)) : <p className="flow-empty">{t('tasks.flow.empty')}</p>}{candidates.length>candidateLimit?<button type="button" className="flow-text-button" onClick={()=>setCandidateLimit(limit=>limit+30)}>{t('tasks.flow.loadMore')}</button>:null}</div>
     </aside>

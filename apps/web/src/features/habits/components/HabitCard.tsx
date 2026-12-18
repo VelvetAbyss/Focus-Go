@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Calendar, Check, Trash2 } from 'lucide-react'
+import { Calendar, Check, Archive } from 'lucide-react'
 import type { Habit } from '../../../data/models/types'
 import { HabitCalendar } from './HabitCalendar'
 import { todayDateKey } from '../model/dateKey'
@@ -13,6 +13,7 @@ type HabitCardProps = {
   streak: number
   onToggleToday: () => Promise<void>
   onToggleDate: (dateKey: string) => Promise<void>
+  onEdit?: () => void
   onArchive: () => Promise<void>
 }
 
@@ -40,6 +41,7 @@ export const HabitCard = ({
   onToggleToday,
   onToggleDate,
   onArchive,
+  onEdit,
 }: HabitCardProps) => {
   const i18n = useHabitsI18n()
   const [showCalendar, setShowCalendar] = useState(false)
@@ -79,19 +81,22 @@ export const HabitCard = ({
               <p className="habit-card-design__description">{habit.description || '\u00a0'}</p>
             </div>
           </div>
+          <details className="habit-card-menu">
+            <summary aria-label={i18n.formTitleEdit}>•••</summary>
+            <div>{onEdit && <button type="button" onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); onEdit() }}>{i18n.formTitleEdit}</button>}
           <button
             type="button"
             onClick={() => void onArchive()}
             className="habit-card-design__delete"
             aria-label={i18n.remove}
           >
-            <Trash2 size={15} />
-          </button>
+            <Archive size={15} /> {i18n.remove}
+          </button></div></details>
         </div>
 
         {/* Last 7 days (DESIGN.md › Habit history): a done day is an ink dot, a
             missed day is bare paper with a hairline ring, today is the pen. */}
-        <div className="habit-card-design__week">
+        <div className="habit-card-design__week" hidden={showCalendar}>
           {last7Days.map((dateKey) => {
             const done = completedDates.includes(dateKey)
             const isToday = dateKey === today
@@ -112,7 +117,7 @@ export const HabitCard = ({
         </div>
 
         {/* Stats */}
-        <div className="habit-card-design__stats">
+        <div className="habit-card-design__stats" hidden={!showCalendar}>
           {[
             { value: streak, label: i18n.streak, accent: streak > 0 },
             { value: `${completionRate}%`, label: i18n.completionRate, accent: false },
@@ -164,7 +169,12 @@ export const HabitCard = ({
         {/* Calendar toggle */}
         <button
           type="button"
-          onClick={() => setShowCalendar((prev) => !prev)}
+          onClick={event => {
+            const card = event.currentTarget.closest('.habit-card-design')
+            if (!showCalendar) window.setTimeout(() => card?.scrollIntoView?.({ block: 'nearest' }), 350)
+            setShowCalendar(prev => !prev)
+          }}
+          aria-expanded={showCalendar}
           className="habit-card-design__calendar-toggle"
         >
           <motion.span

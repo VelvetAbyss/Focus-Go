@@ -225,6 +225,6 @@ it('keeps a removed module visible in the manager so its placeholder can be hidd
   await screen.findByText('BaZi widget')
   fireEvent.click(screen.getByRole('button',{name:'Edit layout'}))
   fireEvent.click(screen.getByRole('button',{name:'Manage widgets'}))
-  expect(within(screen.getByRole('region', { name: 'Manage widgets visibility' })).getByText('BaZi')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Manage widgets visibility' })).getByText('BaZi today')).toBeInTheDocument()
   cleanup()
 })

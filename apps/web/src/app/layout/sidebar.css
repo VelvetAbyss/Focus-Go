@@ -265,3 +265,12 @@ html[data-motion='reduce'] .ambient-prefs-popover * { animation: none !important
   .focus-sidebar.is-collapsed .sidebar-podcast-player { grid-column: auto; }
   .focus-sidebar.is-collapsed .sidebar-podcast-player .sidebar-tool__row { flex-direction: row; }
 }
+
+
+.focus-sidebar .focus-sidebar__nav:not(.focus-sidebar__nav--system) { padding-bottom:24px; scroll-padding-bottom:24px; mask-image:linear-gradient(#000 calc(100% - 23px),transparent); }
+.focus-sidebar .focus-sidebar__nav .focus-sidebar__item { position:relative; }
+.focus-sidebar:not(.is-collapsed) .focus-sidebar__item > .discovery-new-badge { position:static; margin:0 0 0 3px; transform:none; align-self:center; }
+.focus-sidebar.is-collapsed .focus-sidebar__item > .discovery-new-badge { position:absolute; top:5px; right:5px; }
+.focus-sidebar .sidebar-tool__icon { display:grid; place-items:center; width:18px; }
+.focus-sidebar .sync-safety-status { color:var(--sidebar-fg,#f3eadd); }
+.ambient-prefs-popover .ambient-prefs-popover__reset { width:auto; padding-inline:6px; gap:4px; font-size:12px; }

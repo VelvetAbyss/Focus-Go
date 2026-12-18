@@ -42,6 +42,8 @@ vi.mock('../lifeI18n', () => ({
         'life.subscriptions.currency': '¥ CNY',
         'life.subscriptions.remove': 'Remove',
         'life.subscriptions.annualOverview': 'Annual overview · 2026',
+        'life.subscriptions.monthUnit': '/mo',
+        'life.subscriptions.yearUnit': '/yr',
         'life.subscriptions.monthlyTotal': '$12 + ¥10',
       }
       const template = messages[key] ?? key

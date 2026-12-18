@@ -293,3 +293,38 @@ html .dashboard.dashboard--fixed { --compact-header-height: 138px; position: rel
   .dashboard--fixed .dashboard-notes .note-detail button { min-width: 36px; min-height: 44px; }
   .dashboard--fixed .dashboard-notes .note-detail textarea { font-size: 16px; }
 }
+
+
+.dashboard-layout-preview { gap: 6px; text-align: center; color: var(--ink-1); overflow: hidden; }
+.dashboard-layout-preview svg { color: var(--accent); }
+.dashboard-layout-preview .layout-grip { position: absolute; left: 10px; top: 10px; color: var(--ink-2); }
+.dashboard__item.is-layout-edit:is(:hover,:focus-within,.is-dragging) .dashboard-layout-preview { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-wash); }
+.dashboard__item .dashboard__resize-handle { width: 36px; height: 36px; }
+.dashboard__item .dashboard__resize-handle::before { right: 9px; bottom: 9px; width: 15px; height: 15px; opacity: 1; }
+.focus-shell .dashboard-widgets { grid-template-columns: repeat(auto-fit,minmax(min(100%,224px),1fr)); gap: 4px 16px; max-height: 35dvh; overflow: auto; }
+.dashboard-widgets__row { padding: 6px 10px; border-radius: 8px; }
+.dashboard-widgets__row:is(:hover,:focus-within) { background: var(--accent-wash); }
+.dashboard-widgets__title { cursor: pointer; flex: 1; }
+.widget-view-field { display: block; margin: 18px 0 7px; font-size: 14px; font-weight: 600; }
+.widget-view-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--rule); gap: 14px; }
+.widget-view-footer small { color: var(--ink-2); }
+.widget-detail .card:not(.recap-card) .card__heading { display: none; }
+.widget-detail .card__header:not(:has(button,input,select,a)) { display: none; }
+@media (min-width:761px) {
+  .widget-detail:is(.widget-detail--salary-earned,.widget-detail--bazi,.widget-detail--astrology,.widget-detail--tarot,.widget-detail--trips_card) {
+    height: auto; max-height: calc(100dvh - 48px);
+    & :is(.widget-detail__content,.adaptive-widget__host,.adaptive-widget__host > .card) { height: auto; min-height: 0; }
+    & .widget-detail__body { flex: 1 1 auto; }
+  }
+}
+
+
+
+@media(min-width:761px) {
+ .dialog__panel.widget-detail:is(.widget-detail--salary-price,.widget-detail--salary-breaks,.widget-detail--world_clock,.widget-detail--widget-todos,.widget-detail--task-progress-summary,.widget-detail--tasks) { height:min(640px,calc(100dvh - 48px)); }
+ .dialog__panel.widget-detail:is(.widget-detail--salary-price,.widget-detail--salary-breaks,.widget-detail--widget-todos) { width:min(760px,92vw); height:min(500px,calc(100dvh - 48px)); }
+ .dialog__panel.widget-detail.widget-detail--stocks { height:min(485px,calc(100dvh - 48px)); width:min(800px,94vw); }
+ .dialog__panel.widget-detail .widget-detail__body .adaptive-widget__host { min-height:0; }
+ .widget-detail .card__header:not(.recap-card__masthead) { justify-content:flex-end; }
+ .widget-detail .recap-card .recap-card__masthead { grid-template-columns:minmax(0,1fr) auto; }
+}

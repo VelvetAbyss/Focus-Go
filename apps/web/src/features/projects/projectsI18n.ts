@@ -23,6 +23,11 @@ type ProjectsMessages = {
     cardOwner: string
     cardUnassigned: string
     cardTimeline: string
+    unscheduled: string
+    filters: string
+    progressCaption: string
+    scheduleTask: string
+    moreActions: string
     cardTBD: string
     cardProgress: string
     cardNextAction: string
@@ -252,6 +257,11 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       cardOwner: 'Owner',
       cardUnassigned: 'Unassigned',
       cardTimeline: 'Timeline',
+      unscheduled: 'Unscheduled',
+      filters: 'Filters',
+      progressCaption: 'Progress',
+      scheduleTask: 'Schedule a task',
+      moreActions: 'More',
       cardTBD: 'TBD',
       cardProgress: 'Progress',
       cardNextAction: 'Next Action',
@@ -344,7 +354,7 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       month: 'Month',
       year: 'Year',
       noTasksScheduled: 'No tasks scheduled yet.',
-      team: 'Team',
+      team: 'Project members',
       addPerson: 'Add Person',
       tasks: 'tasks',
       noContactInfo: 'No contact info',
@@ -479,6 +489,11 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       cardOwner: '负责人',
       cardUnassigned: '未分配',
       cardTimeline: '时间线',
+      unscheduled: '未排期',
+      filters: '筛选',
+      progressCaption: '进度',
+      scheduleTask: '给任务排期',
+      moreActions: '更多',
       cardTBD: '待定',
       cardProgress: '进度',
       cardNextAction: '下一步',
@@ -571,7 +586,7 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       month: '月',
       year: '年',
       noTasksScheduled: '暂无已排期的任务。',
-      team: '团队',
+      team: '项目成员',
       addPerson: '添加成员',
       tasks: '个任务',
       noContactInfo: '无联系方式',

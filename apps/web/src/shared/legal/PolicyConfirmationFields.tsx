@@ -10,9 +10,15 @@ export const PolicyConfirmationFields = ({ language, checked, onChange, required
   const id = useId(), zh = language === 'zh'
   return <div className="policy-confirmation">
     <label htmlFor={id}><input id={id} type="checkbox" checked={checked} onChange={event => onChange(event.target.checked)} required={required} disabled={disabled} />
-      <span>{zh ? '我已阅读并同意服务条款，已知悉隐私政策。' : 'I have read and agree to the Terms of Service and acknowledge the Privacy Policy.'}</span>
+      <span className="policy-links">
+        {zh ? '我已阅读并同意' : 'I have read and agree to the '}
+        <a href={policyUrl('terms-of-service', language)} target="_blank" rel="noreferrer">{zh ? '服务条款' : 'Terms of Service'}</a>
+        {zh ? '，已知悉' : ' and acknowledge the '}
+        <a href={policyUrl('privacy-policy', language)} target="_blank" rel="noreferrer">{zh ? '隐私政策' : 'Privacy Policy'}</a>
+        {zh ? '。' : '.'}
+      </span>
     </label>
-    <p><PolicyLinks language={language} /> <span className="policy-edition">{zh ? '版本' : 'Version'} {POLICY_VERSION}</span></p>
+    <p><span className="policy-edition">{zh ? '版本' : 'Version'} {POLICY_VERSION}</span></p>
     <p>{zh ? '此确认不授权可选定位、通知或未来新增的数据用途。' : 'This does not authorize optional location, notifications or future data uses.'}</p>
   </div>
 }

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { TripRecord } from '../../data/models/types'
+import { tripStage } from './tripData'
 import { budgetBreakdown, splitBudget, tripDays } from './budgetInsights'
 
 const makeTrip = (over: Partial<TripRecord> = {}): TripRecord =>
@@ -103,5 +104,32 @@ describe('tripDays', () => {
   it('counts itinerary days', () => {
     const trip = makeTrip({ itinerary: [{ day: 1, date: '', label: '', items: [] }, { day: 2, date: '', label: '', items: [] }] })
     expect(tripDays(trip)).toBe(2)
+  })
+})
+
+describe('trip presentation', () => {
+  it('keeps the spending cap, item estimates and actual spending independent', () => {
+    const trip = makeTrip({ budget: [{ id: 'a', label: 'Hotels', emoji: '', planned: 2980, actual: 0 }] })
+    expect(trip.budgetPlanned).toBe(0)
+    expect(budgetBreakdown(trip)).toMatchObject({ planned: 2980, actual: 0 })
+  })
+
+  it('uses the date phase consistently even with an earlier manual preparation status', () => {
+    vi.useFakeTimers()
+    try {
+      const trip = makeTrip()
+      vi.setSystemTime(new Date(2025, 11, 30))
+      expect(tripStage(trip)).toBe('planning')
+      expect(tripStage({ ...trip, status: 'Ready' })).toBe('booked')
+      vi.setSystemTime(new Date(2026, 0, 1))
+      expect(tripStage(trip)).toBe('ongoing')
+      vi.setSystemTime(new Date(2026, 0, 5, 23, 59))
+      expect(tripStage(trip)).toBe('ongoing')
+      vi.setSystemTime(new Date(2026, 0, 6))
+      expect(tripStage(trip)).toBe('done')
+      expect(trip.status).toBe('Planning')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

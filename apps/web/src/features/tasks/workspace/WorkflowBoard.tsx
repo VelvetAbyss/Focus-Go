@@ -38,7 +38,7 @@ export default function WorkflowBoard({ tasks, allTasks, projects, actions }: { 
     }}>
       <div className="flow-kanban">
         {QUEUES.map(status => { const queue = tasks.filter(task => task.status === status).sort((a,b) => Number(b.pinned)-Number(a.pinned) || a.createdAt-b.createdAt)
-          return <section className="flow-queue" data-status={status} key={status} aria-label={t(`tasks.flow.${queueKey[status]}`)}>
+          return <section className="flow-queue" data-empty={!queue.length} data-status={status} key={status} aria-label={t(`tasks.flow.${queueKey[status]}`)}>
             <header><h2>{t(`tasks.flow.${queueKey[status]}`)}</h2><span>{queue.length}</span></header>
             <p className="flow-caption">{t(`tasks.flow.${hintKey[status]}`)}</p>
             {status === 'doing' && queue.length > 3 ? <p className="flow-wip-note">{t('tasks.flow.wip',{ n:queue.length })}</p> : null}

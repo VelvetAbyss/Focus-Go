@@ -737,7 +737,7 @@
 }
 .trips-journal__highlight-row {
   display: grid;
-  grid-template-columns: 44px 1fr;
+  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr);
   gap: 12px;
   align-items: baseline;
   padding: 4px 0;
@@ -885,4 +885,50 @@
   .trips-journal__filters { flex-wrap: wrap; gap: 6px; }
   .trips-journal__card-hero-row { flex-wrap: wrap; }
   .trips-journal__summary-cell { min-width: 0; }
+}
+
+/* The summary lives in the five stage filters, including when space is tight. */
+.trips-journal__card-hero[data-cover='false'] {
+  background: linear-gradient(120deg, var(--paper-raised), color-mix(in srgb, #85a597 27%, var(--paper-raised)));
+  height: 146px;
+}
+.trips-journal__card-hero[data-cover='false']::after { display: none; }
+.trips-journal__card-hero[data-cover='false'] .trips-journal__card-hero-foot { color: var(--ink-1); }
+.trips-journal__card-hero[data-cover='false'] .trips-journal__card-place { color: var(--ink-2); }
+.trips-journal__card-pin {
+  position: absolute; right: 22px; bottom: 14px; color: var(--ink-2);
+  opacity: .15; width: 76px; height: 76px;
+}
+.trips-journal__card-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.trip-map-notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  padding: 20px; border-radius: 14px; background: var(--paper-sunken); color: var(--ink-2);
+}
+.trip-map-notice button { cursor: pointer; color: var(--accent); text-decoration: underline; }
+.trips-atlas-summary {
+  display: flex; align-items: baseline; gap: 8px 16px; flex-wrap: wrap; padding-inline-end: 12px;
+  border-inline-end: 1px solid var(--rule-strong); font-variant-numeric: tabular-nums;
+}
+.trips-atlas-summary:empty { display: none; }
+@container workspace (max-width: 1100px) {
+  .trips-journal__header:has(.trips-atlas-summary) { grid-template-columns: minmax(0, 1fr); }
+  .trips-journal__header-actions:has(.trips-atlas-summary) { flex-wrap: wrap; }
+}
+@container workspace (max-width: 850px) {
+  .trips-atlas-summary { width: 100%; order: 1; border: none; }
+}
+@container workspace (max-width: 680px) {
+  .trips-journal__filters {
+    display: grid; grid-template-columns: .7fr 1.2fr 1fr 1.15fr .95fr;
+    align-items: stretch; gap: 4px;
+  }
+  .trips-journal__filter {
+    min-width: 0; min-height: 46px; flex-direction: column; justify-content: center;
+    padding: 5px 1px; gap: 2px; letter-spacing: normal; border-radius: 10px;
+    font-size: clamp(11px, 3.2cqi, var(--fs-label)); line-height: 1.35; overflow-wrap: anywhere;
+  }
+  .trips-journal__filter-count { font-size: var(--fs-label); font-weight: 600; opacity: .9; }
+  .trip-timeline-card { flex-wrap: wrap; gap: 8px !important; padding: 12px !important; }
+  .trip-timeline-card > div { flex-basis: 74% !important; }
+  .trip-timeline-card > span:last-child { margin-left: auto; }
 }

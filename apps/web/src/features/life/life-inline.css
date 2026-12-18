@@ -85,8 +85,12 @@
   & .life-tile__metrics > div { display: grid !important; grid-template-columns: auto 1fr; align-items: center; gap: 4px !important; }
   & .life-tile__metrics .tabular-nums { grid-column: 1/-1; }
   & .life-tile__metrics + div { margin-bottom: 8px !important; }
-  & .life-tile__playing { padding-top: 8px; }
-  & .life-tile__episodes { min-height: 90px; }
+  & .life-tile__playing { padding-top: 8px; grid-column: 1/-1; }
+  & .life-tile__content:has(.life-tile__playing):not(:has(.life-tile__episodes)) { justify-content: center; }
+  & .life-tile__episodes { margin-top: 6px !important; min-height: 36px; padding-top: 6px !important; flex-direction: row !important; align-items: baseline; gap: 10px; }
+  & .life-tile__episodes > p { margin: 0 !important; }
+  & .life-tile__episodes > div { align-self: stretch; min-width: 0; }
+  & .life-tile__episodes > div > div > div:first-child { padding-block: 4px !important; }
   & .life-tile__categories {
     position: absolute;
     inset: 0 40px auto 98px;
@@ -100,14 +104,6 @@
   }
   & .life-tile__categories button { flex: none; }
 
-  & .life-trip__hero { flex: none; height: clamp(42px, 27cqh, 108px) !important; }
-  & .life-trip__place { right: 120px; }
-  & .life-trip__place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  & .life-trip__hero > div:last-child { right: 42px !important; }
-  & .life-trip__title { flex: none; padding: 8px 14px !important; align-items: center !important; }
-  & .life-trip__title > div:first-child { min-width: 0; display: flex; align-items: center; gap: 8px; }
-  & .life-trip__title h3 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  & .life-trip__title span + span { display: none; }
   & .life-trip__details { padding: 8px var(--tile-gutter) !important; min-height: 0; overflow-y: auto; gap: 6px !important; }
   & .life-trip__details + div { padding: 9px var(--tile-gutter) !important; }
   & .life-trip-empty { gap: 10px !important; padding: 14px !important; overflow-y: auto !important; }
@@ -169,7 +165,6 @@
     & .life-trip__details--imminent > div { min-width: 0; }
     & .life-trip__details--imminent > div:nth-child(2) { grid-column: 2; grid-row: 1/3; align-content: start; }
     & .life-trip__details--imminent > span { grid-column: 1; }
-    & .life-trip__title { padding-block: 2px !important; }
     & .life-trip__details { padding-block: 4px !important; gap: 4px !important; }
     & .life-trip__details + div { padding-block: 3px !important; }
     & .life-trip-empty { padding: 7px 12px !important; gap: 3px !important; }
@@ -186,3 +181,56 @@
     & .life-stocks__ticker-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 12px; align-content: start; }
   }
 }
+
+.life-tile .life-tile__header, .life-trip__heading {
+  display: flex;
+  align-items: center !important;
+  gap: 8px;
+  padding: 0 42px 0 16px !important;
+  min-height: 48px;
+  flex: none;
+  border-bottom: 1px solid var(--rule);
+}
+.life-tile__header > div:first-child { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.life-tile .life-tile__header > div:first-child > div > span { display: none; }
+.life-tile .life-tile__header h3, .life-trip__heading h3 { font: 600 15px/1.4 var(--font-body) !important; margin: 0 !important; }
+.life-trip__heading h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.life-trip__heading img { width: 30px; height: 30px; object-fit: cover; border-radius: 8px; }
+.life-trip__location { display: flex; gap: 5px 12px; align-items: baseline; flex-wrap: wrap; padding: 10px 16px 0; color: var(--ink-2); font-size: var(--fs-label); }
+.life-trip__location strong { color: var(--ink-1); font-size: var(--fs-ui); }
+.life-trip__details, .life-trip__details--imminent > div { align-content: start; }
+.widget-detail--trips_card .life-trip__details { flex: none !important; }
+.life-tile .life-tile__content:has(.life-tile__metrics) { overflow-y: auto; }
+.life-week-bars { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); align-items: end; padding: 16px 0; margin: 10px 0 0; border-top: 1px solid var(--rule); font-size: var(--fs-label); color: var(--ink-2); }
+.life-week-bars figcaption { grid-column: 1/-1; margin-bottom: 12px; }
+.life-week-bars span { display: grid; justify-items: center; gap: 5px; }
+.life-week-bars i { width: min(50%, 36px); background: var(--accent); border-radius: 3px 3px 0 0; }
+@container adaptive-widget (height < 212px) {
+  .life-trip__heading { min-height: 34px; }
+  .life-trip__location { padding: 4px 14px 2px; }
+}
+
+.life-tile__episodes > div span:last-child { flex: none; }
+.life-tile__playing > div:first-child { font-size: 16px !important; }
+.life-tile__playing > button { min-height: 34px; }
+
+@media (min-width: 761px) {
+  .dialog__panel.widget-detail:is(.widget-detail--library, .widget-detail--media_card, .widget-detail--people_card, .widget-detail--subscriptions_card, .widget-detail--podcast_card, .widget-detail--daily_review, .widget-detail--fx_card) {
+    width: min(700px, calc(100% - 48px));
+    height: auto;
+    max-height: calc(100dvh - 48px);
+    & :is(.widget-detail__content, .adaptive-widget__host, .adaptive-widget__host > .card) { height: auto; min-height: 0; }
+    & .widget-detail__body { flex: 1 1 auto; }
+    & .life-tile { height: auto !important; min-height: 0 !important; }
+    & .life-tile__content { flex: 1 1 auto !important; max-height: clamp(196px, 100dvh - 340px, 610px); overflow-y: auto !important; }
+    & .life-tile__playing { align-items: center !important; }
+    & .life-tile__playing > div:nth-child(2) { flex: 0 1 auto !important; }
+    & .life-tile__episodes { flex: 1 1 auto !important; }
+    & .life-tile__episodes > div { flex: 1 1 auto !important; min-height: 36px; max-height: 192px; }
+  }
+}
+
+/* The expanded panel needs the list's intrinsic height. */
+.widget-detail--media_card .life-tile__content.life-card-empty-host { container-type: normal; }
+.widget-detail--stocks .life-card__stats { justify-content: space-between; align-items: center; padding-top: 12px; border-top: 1px solid var(--rule); }
+.widget-detail--stocks .life-stat { flex-direction: row-reverse; align-items: baseline; gap: 8px; }

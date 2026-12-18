@@ -1,5 +1,5 @@
-import { useWidgetSummary } from '../../dashboard/widgetPresentation'
-import { useEffect, useMemo, useState } from 'react'
+import { useWidgetSummary, WidgetExpandedContext } from '../../dashboard/widgetPresentation'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import type { MediaItem } from '../../../data/models/types'
 import { mediaRepo } from '../../../data/repositories/mediaRepo'
 import { MediaCardSurface } from '../components/MediaCardSurface'
@@ -43,7 +43,8 @@ const MediaCard = () => {
   const [quickMediaType, setQuickMediaType] = useState<MediaItem['mediaType']>('movie')
 
   const selected = useMemo(() => media.find((item) => item.id === selectedId) ?? null, [media, selectedId])
-  const designModel = useMemo(() => buildMediaPresentationModel(media, t), [media, t])
+  const expanded = useContext(WidgetExpandedContext)
+  const designModel = useMemo(() => buildMediaPresentationModel(media, t, expanded ? media.length : 3), [media, t, expanded])
 
   useWidgetSummary({ value: String(designModel.stats.watchingNow), detail: designModel.previewRows[0]?.title ?? t('life.card.media'), items: designModel.previewRows.map(item => `${item.title} · ${item.progress}%`), progress: designModel.previewRows[0]?.progress })
 

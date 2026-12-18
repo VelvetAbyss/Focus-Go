@@ -156,7 +156,13 @@ export default function NotePage() {
   const [isCreatingTask, setIsCreatingTask] = useState(false)
   const [appearance, setAppearance] = useState<NoteAppearanceSettings>(DEFAULT_APPEARANCE)
   const history: NoteHistory | undefined = location.state?.noteBrowser
-  const scope = history ?? allNotesScope
+  // Router transitions may commit after the next keystroke. Keep the field
+  // and the rows in sync until navigation supplies the new history entry.
+  const [pendingSearch, setPendingSearch] = useState<{ key: string; value: string } | null>(null)
+  const scope = useMemo(() => {
+    const saved = history ?? allNotesScope
+    return pendingSearch?.key === location.key ? { ...saved, search: pendingSearch.value } : saved
+  }, [history, location.key, pendingSearch])
   const { collection: activeCollection, tagId: activeTagId, search } = scope
   const urlNoteId = new URLSearchParams(location.search).get('note')
   const selectedNoteId = activeCollection === 'trash' ? history?.trashNoteId ?? null : urlNoteId
@@ -165,6 +171,7 @@ export default function NotePage() {
   // A freshly created note takes focus so typing starts right away.
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null)
   const [sortBy, setSortBy] = useState<NoteSortOption>('edited')
+  const [collectionsHidden, setCollectionsHidden] = useState(false)
   const [openPanel, setOpenPanel] = useState<NotePanel>(null)
   const [importItems, setImportItems] = useState<NoteImportQueueItem[]>([])
   const [isImporting, setIsImporting] = useState(false)
@@ -924,6 +931,7 @@ export default function NotePage() {
   }
 
   const changeSearch = (value: string) => {
+    setPendingSearch({ key: location.key, value })
     const candidates = searchNotes(collectionNotes, value)
     const previousId = selectedNoteId ?? (!value.trim() ? rememberedScopes.current.get(scopeKey(scope))?.id : null)
     const id = candidates.find((note) => note.id === previousId)?.id ?? null
@@ -1163,7 +1171,7 @@ export default function NotePage() {
           </button>
         ))}
       </nav>}
-      <div className="note-page-shell__content note-page" data-mobile-pane={isFullscreen ? 'editor' : mobilePane} data-fullscreen={isFullscreen ? 'true' : 'false'}>
+      <div className="note-page-shell__content note-page" data-hide-collections={collectionsHidden} data-mobile-pane={isFullscreen ? 'editor' : mobilePane} data-fullscreen={isFullscreen ? 'true' : 'false'}>
         {isInitialLoading ? (
           <div className="note-page__loading" data-testid="note-page-loader">
             <BrandLoader
@@ -1193,6 +1201,8 @@ export default function NotePage() {
               onDropTag={handleDropTag}
             />
             <NoteBrowser
+              collectionsHidden={collectionsHidden}
+              onToggleCollections={() => setCollectionsHidden((hidden) => !hidden)}
               className="note-page-column note-page-column--browser"
               scrollContainerRef={browserScrollRef}
               notes={filteredNotes}

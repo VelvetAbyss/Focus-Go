@@ -186,6 +186,7 @@ const SortableItemRow = ({
   const sortable = useSortable({ id: dndItemId(dayNum, item.id) })
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = sortable
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [expanded, setExpanded] = useState(() => !item.title.trim())
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -197,7 +198,7 @@ const SortableItemRow = ({
     <div ref={setNodeRef} style={style}>
       <PaperCard style={{ padding: 14, borderColor: conflicting ? 'color-mix(in srgb, var(--tone-urgent) 45%, transparent)' : subtleBorder, boxShadow: conflicting ? '0 0 0 1px color-mix(in srgb, var(--tone-urgent) 18%, transparent)' : undefined }}>
         <div style={{ display: 'grid', gap: 10 }}>
-          <div className="trip-activity-fields">
+          <div className="trip-activity-summary">
             <button
               {...attributes}
               {...listeners}
@@ -207,6 +208,16 @@ const SortableItemRow = ({
             >
               <GripVertical size={16} />
             </button>
+            <button className="trip-activity-toggle" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              <span>{[item.startTime || item.time, item.endTime].filter(Boolean).join(' – ') || '—'}</span>
+              <strong>{item.title || t('life.trips.activity.title')}</strong>
+              <span>{item.location}</span>
+              {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+          </div>
+          {expanded ? (
+          <>
+          <div className="trip-activity-fields">
             <input value={item.title} onChange={(e) => onPatch({ title: e.target.value })} style={inputStyle} aria-label={t('life.trips.activity.title')} placeholder={t('life.trips.activity.title')} />
             <input value={item.startTime ?? ''} onChange={(e) => onPatch({ startTime: e.target.value })} style={inputStyle} placeholder="09:00" aria-label={t('life.trips.activity.start')} />
             <input value={item.endTime ?? ''} onChange={(e) => onPatch({ endTime: e.target.value })} style={inputStyle} placeholder="10:30" aria-label={t('life.trips.activity.end')} />
@@ -276,6 +287,8 @@ const SortableItemRow = ({
             attachmentIds={item.attachmentIds ?? []}
             onChange={(next) => onPatch({ attachmentIds: next })}
           />
+          </>
+          ) : null}
         </div>
       </PaperCard>
     </div>
@@ -431,7 +444,10 @@ const DayCard = ({
             <div className="trip-day-fields">
               <input value={day.date} onChange={(e) => onPatchDay({ date: e.target.value })} style={inputStyle} placeholder="2026-04-18" />
               <input value={day.label} onChange={(e) => onPatchDay({ label: e.target.value })} style={inputStyle} placeholder="Day label" />
-              <DangerButton onClick={onRemoveDay}><Trash2 size={14} /> {t('life.trips.detail.removeDay')}</DangerButton>
+              <details className="trip-day-menu">
+                <summary aria-label={t('life.trips.detail.dayOptions')}>•••</summary>
+                <DangerButton onClick={onRemoveDay}><Trash2 size={14} /> {t('life.trips.detail.removeDay')}</DangerButton>
+              </details>
             </div>
             {view === 'timeline' ? (
               <TimelineBlocks day={day} conflictIds={conflictIds} onPatch={onPatchItem} />

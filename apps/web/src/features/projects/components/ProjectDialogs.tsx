@@ -352,7 +352,8 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
             <p className="pd-v2__hint" role="alert">{i18n.dialog.titleRequiredHint}</p>
           ) : null}
 
-          <input
+          <label className="project-field-label" htmlFor="project-goal">{i18n.dialog.fieldGoal}</label>
+          <input id="project-goal"
             className="pd-v2__goal-input"
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
@@ -362,7 +363,8 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
             autoComplete="off"
           />
 
-          <textarea
+          <label className="project-field-label" htmlFor="project-outcome">{language === 'zh' ? '成功标准与说明' : 'Success criteria and notes'}</label>
+          <textarea id="project-outcome"
             ref={descRef}
             className="pd-v2__desc-input"
             value={description}
@@ -374,6 +376,16 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
         </div>
 
         <div className="pd-v2__pills" role="toolbar" aria-label={i18n.dialog.sectionBasic}>
+              <div className="project-range">
+                <span className="pd-drawer__label">{i18n.dialog.pillStart}</span>
+                <input
+                  type="date" aria-label={i18n.dialog.pillStart}
+                  className="pd-drawer__input"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  max={dueDate || undefined}
+                />
+              </div>
           {/* Due date pill */}
           <Popover>
             <PopoverTrigger asChild>
@@ -434,6 +446,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
             </PopoverContent>
           </Popover>
 
+          {drawerOpen && <>
           {/* Status pill */}
           <Popover>
             <PopoverTrigger asChild>
@@ -506,6 +519,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
             </PopoverContent>
           </Popover>
 
+          </>}
           {/* Owner pill */}
           <Popover>
             <PopoverTrigger asChild>
@@ -575,6 +589,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
             </PopoverContent>
           </Popover>
 
+          {drawerOpen && <>
           {/* Color pill */}
           <Popover>
             <PopoverTrigger asChild>
@@ -608,6 +623,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
               </div>
             </PopoverContent>
           </Popover>
+          </>}
         </div>
 
         <div className="pd-drawer" data-open={drawerOpen}>
@@ -622,16 +638,6 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
           </button>
           <div className="pd-drawer__content">
             <div className="pd-drawer__inner">
-              <div className="pd-drawer__row">
-                <span className="pd-drawer__label">{i18n.dialog.pillStart}</span>
-                <input
-                  type="date"
-                  className="pd-drawer__input"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  max={dueDate || undefined}
-                />
-              </div>
               <div className="pd-drawer__row">
                 <span className="pd-drawer__label">{i18n.dialog.fieldNextAction}</span>
                 <input

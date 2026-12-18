@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { TRIP_TEMPLATES, instantiateTemplate } from './templates'
 import type { TripTemplate } from '../../data/models/types'
-import { PaperCard, InkButton, JournalLabel, SerifHeading, cardBg, ink, muted, pf, subtleBorder, tx } from './ui'
+import { PaperCard, TripDateField, InkButton, JournalLabel, SerifHeading, cardBg, ink, muted, pf, subtleBorder, tx } from './ui'
 import { useLifeI18n } from '../life/lifeI18n'
 
 export type NewTripChoice =
@@ -34,8 +34,17 @@ const Backdrop: React.FC<{ onClick: () => void; children: React.ReactNode }> = (
   </div>
 )
 
+const chineseRoutes: Record<string, string> = {
+  'tpl-tokyo-5d': '从新宿、原宿逛到浅草和银座，留一个下午去 teamLab。',
+  'tpl-paris-4d': '逛卢浮宫和玛黑区，在埃菲尔铁塔看日落，再去凡尔赛宫玩一天。',
+  'tpl-nyc-3d': '从曼哈顿中城走到下城，再到布鲁克林吃晚餐。',
+}
+const chineseTags: Record<string, string> = {
+  city: '城市', romance: '浪漫', art: '艺术', food: '美食', 'first-time': '初次到访', culture: '文化', fast: '紧凑',
+}
+
 const TemplateCard = ({ template, onPick }: { template: TripTemplate; onPick: () => void }) => {
-  const { t } = useLifeI18n()
+  const { t, language } = useLifeI18n()
   return (
   <button
     type="button"
@@ -67,10 +76,10 @@ const TemplateCard = ({ template, onPick }: { template: TripTemplate; onPick: ()
         <div style={tx(11, 500, muted)}>{template.destination} · {t('life.trips.days', { count: template.days })}</div>
       </div>
     </div>
-    {template.summary ? <p style={{ ...tx(12, 400, ink), lineHeight: 1.5 }}>{template.summary}</p> : null}
+    {template.summary ? <p style={{ ...tx(12, 400, ink), lineHeight: 1.5 }}>{language === 'zh' ? chineseRoutes[template.id] ?? template.summary : template.summary}</p> : null}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
       {template.tags.map((tag) => (
-        <span key={tag} style={{ ...tx(10, 600, muted), padding: '2px 8px', borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)' }}>{tag}</span>
+        <span key={tag} style={{ ...tx(10, 600, muted), padding: '2px 8px', borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)' }}>{language === 'zh' ? chineseTags[tag] ?? tag : tag}</span>
       ))}
     </div>
   </button>
@@ -118,11 +127,14 @@ export const NewTripPicker = ({ open, onClose, onPick }: Props) => {
           overflowY: 'auto',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div>
             <SerifHeading size={26}>{t('life.trips.picker.title')}</SerifHeading>
             <p style={{ ...tx(13, 400, muted), marginTop: 6 }}>{t('life.trips.picker.subtitle')}</p>
           </div>
+          <InkButton style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={() => onPick({ kind: 'blank' })}>
+            <Plus size={13} /> {t('life.trips.picker.blank')}
+          </InkButton>
           <button
             type="button"
             onClick={onClose}
@@ -141,19 +153,9 @@ export const NewTripPicker = ({ open, onClose, onPick }: Props) => {
 
         <PaperCard style={{ padding: 14, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <JournalLabel>{t('life.trips.picker.startDate')}</JournalLabel>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            style={{
-              ...tx(13, 500, ink),
-              border: `1px solid ${subtleBorder}`,
-              borderRadius: 10,
-              padding: '6px 10px',
-              background: 'var(--bg-elevated)',
-              outline: 'none',
-            }}
-          />
+          <label>
+            <TripDateField label={t('life.trips.picker.startDate')} value={startDate} onChange={setStartDate} />
+          </label>
           <span style={{ ...tx(11, 500, muted) }}>{t('life.trips.picker.startDateHint')}</span>
         </PaperCard>
 
@@ -177,14 +179,6 @@ export const NewTripPicker = ({ open, onClose, onPick }: Props) => {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 6, borderTop: `1px dashed ${subtleBorder}` }}>
-          <span style={{ ...tx(12, 500, muted) }}>{t('life.trips.picker.or')}</span>
-          {/* The "Generate with AI" button was a placeholder that silently
-              created a blank trip; removed until the feature exists. */}
-          <InkButton onClick={() => onPick({ kind: 'blank' })}>
-            <Plus size={13} /> {t('life.trips.picker.blank')}
-          </InkButton>
-        </div>
       </div>
     </Backdrop>
   )

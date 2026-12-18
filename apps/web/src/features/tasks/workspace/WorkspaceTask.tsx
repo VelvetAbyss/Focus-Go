@@ -40,6 +40,12 @@ export default function WorkspaceTask({ task, allTasks, project, actions, candid
           <button type="button" disabled={actions.busy(task.id)} onClick={() => perform(()=>actions.plan(task, !task.isToday))}>{t(task.isToday ? 'tasks.flow.removePlan' : 'tasks.flow.addPlan')}</button>
           {(['todo','doing','waiting','verify','done','dropped'] as const).filter(status => status !== task.status).map(status =>
             <button type="button" key={status} disabled={actions.busy(task.id) || (status === 'doing' && blocked)} onClick={() => perform(()=>actions.move(task, status))}>{t(TASK_STATUS_CONFIG[status].labelKey)}</button>)}
+        {(task.status === 'todo' || task.status === 'doing') && !blocked ? <button type="button" disabled={actions.busy(task.id)} onClick={() => perform(() => actions.focus(task))}><Timer size={13} aria-hidden />{t('tasks.flow.focus')}</button> : null}
+        {task.status === 'doing' ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.move(task, 'verify')}>{t('tasks.flow.sendVerify')}</button> : null}
+        {task.status === 'verify' ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.move(task, 'todo')}>{t('tasks.flow.return')}</button> : null}
+        {task.isToday && task.status !== 'done' && task.status !== 'dropped' ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.plan(task, false)}>{t('tasks.flow.removePlan')}</button> : null}
+        {task.status === 'waiting' && actions.chase ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.chase!(task)}>{t('tasks.chase.action')}</button> : null}
+        {task.status === 'waiting' ? <button type="button" onClick={() => actions.move(task, 'waiting')}>{t('tasks.flow.waitingEdit')}</button> : null}
         </PopoverContent>
       </Popover>
     </div>
@@ -55,12 +61,6 @@ export default function WorkspaceTask({ task, allTasks, project, actions, candid
     <div className="flow-task-actions">
       {candidate ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.plan(task, true)}>+ {t('tasks.flow.addPlan')}</button> : <>
         {task.status !== 'done' && task.status !== 'dropped' ? <button type="button" className="flow-task-primary" disabled={actions.busy(task.id) || (next === 'doing' && blocked)} onClick={() => actions.move(task, next)}>{next === 'done' ? <Check size={13} aria-hidden /> : null}{nextLabel}</button> : null}
-        {(task.status === 'todo' || task.status === 'doing') && !blocked ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.focus(task)}><Timer size={13} aria-hidden />{t('tasks.flow.focus')}</button> : null}
-        {task.status === 'doing' ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.move(task, 'verify')}>{t('tasks.flow.sendVerify')}</button> : null}
-        {task.status === 'verify' ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.move(task, 'todo')}>{t('tasks.flow.return')}</button> : null}
-        {task.isToday && task.status !== 'done' && task.status !== 'dropped' ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.plan(task, false)}>{t('tasks.flow.removePlan')}</button> : null}
-        {task.status === 'waiting' && actions.chase ? <button type="button" disabled={actions.busy(task.id)} onClick={() => actions.chase!(task)}>{t('tasks.chase.action')}</button> : null}
-        {task.status === 'waiting' ? <button type="button" onClick={() => actions.move(task, 'waiting')}>{t('tasks.flow.waitingEdit')}</button> : null}
       </>}
     </div>
   </article>

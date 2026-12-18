@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ROUTES } from './routes'
 import { useI18n } from '../../shared/i18n/useI18n'
@@ -23,14 +24,14 @@ const NotFoundPage = () => {
         <h1 className="type-page-title mt-1">
           {t('notFound.title')}
         </h1>
-        <p className="mt-3 max-w-sm text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+        <p className="mt-3 max-w-sm text-balance text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
           {t('notFound.body')}
         </p>
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link
             to={ROUTES.DASHBOARD}
-            className="inline-flex h-9 items-center rounded-full px-5 text-sm font-medium transition-colors"
+            className="inline-flex h-11 items-center rounded-full px-5 text-sm font-medium transition-colors"
             style={{ background: 'var(--accent)', color: 'var(--bg-elevated)' }}
           >
             {t('notFound.home')}
@@ -38,10 +39,10 @@ const NotFoundPage = () => {
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="inline-flex h-9 items-center rounded-full px-4 text-sm font-medium transition-colors"
+            className="inline-flex h-11 items-center gap-2 rounded-full border border-[var(--border)] px-4 hover:bg-[var(--bg-muted)] text-sm font-medium transition-colors"
             style={{ color: 'var(--text-secondary)' }}
           >
-            {t('notFound.back')}
+            <ArrowLeft size={16} aria-hidden="true" />{t('notFound.back')}
           </button>
         </div>
       </section>

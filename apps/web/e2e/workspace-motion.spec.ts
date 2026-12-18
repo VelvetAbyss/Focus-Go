@@ -362,6 +362,10 @@ test.describe('trip activity dialogs', () => {
     await page.locator('.trips-journal__new').click()
     await page.getByRole('button', { name: /Tokyo Essentials/ }).click()
     await page.locator('.trip-detail-layout aside nav button').nth(1).click()
+    const activity = page.locator('.trip-activity-toggle').first()
+    await expect(activity).toHaveAttribute('aria-expanded', 'false')
+    await activity.click()
+    await expect(activity).toHaveAttribute('aria-expanded', 'true')
   })
 
   test('place search fits small screens and Enter cannot pick a stale or composing result', async ({ page }) => {
@@ -431,4 +435,37 @@ test.describe('trip activity dialogs', () => {
     await close.click()
     await expect(thumb).toBeFocused()
   })
+})
+
+
+for (const width of [390, 1512]) {
+  test('tasks remain readable and actionable with reduced motion at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/tasks')
+    await page.locator('.tasks-page').waitFor()
+    await page.evaluate(async () => {
+      const load = (url: string) => import(/* @vite-ignore */ url)
+      const { tasksRepo } = await load('/src/data/repositories/tasksRepo.ts')
+      await tasksRepo.add({ title: 'Check the invitation', status: 'todo', priority: 'medium' })
+    })
+    await page.reload()
+    const card = page.locator('.task-card-shell').filter({ hasText: 'Check the invitation' })
+    await expect(card).toHaveCSS('opacity', '1')
+    await expect(card).toBeInViewport({ ratio: 0.95 })
+    await card.click()
+    await expect(page.locator('.task-drawer-panel')).toBeVisible()
+  })
+}
+
+test('an active timer does not appear as a finished session', async ({ page }) => {
+  await page.goto('/focus')
+  const history = page.locator('.focus-zip-history')
+  await expect(history).toBeVisible()
+  await page.getByRole('button', { name: 'Start Focus', exact: true }).first().click()
+  await expect(page.locator('.focus-zip-timer__actions').getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await page.reload()
+  await expect(history).toBeVisible()
+  await expect(page.locator('.focus-zip-timer__actions').getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect(history).not.toContainText('Abandoned')
 })

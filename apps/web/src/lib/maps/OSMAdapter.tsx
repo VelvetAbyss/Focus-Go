@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import type { MapAdapter, MapViewProps, ReverseGeocodeResult, SearchResult } from './MapAdapter'
@@ -56,7 +56,8 @@ const buildColoredIcon = (color: string): L.DivIcon =>
     popupAnchor: [0, -12],
   })
 
-export const OSMMapView = ({ markers, routes, center, zoom = 12, onMarkerClick, onMapClick, height = 420, className }: MapViewProps) => {
+export const OSMMapView = ({ markers, routes, center, zoom = 12, onTilesUnavailable, onMarkerClick, onMapClick, height = 420, className }: MapViewProps) => {
+  const loadedTiles = useRef(0)
   const positions = useMemo<Array<[number, number]>>(
     () => markers.map((m) => [m.position.lat, m.position.lng]),
     [markers],
@@ -68,6 +69,11 @@ export const OSMMapView = ({ markers, routes, center, zoom = 12, onMarkerClick, 
     <div className={className} style={{ height, width: '100%', borderRadius: 12, overflow: 'hidden', border: '1px solid color-mix(in srgb, var(--text-primary) 9%, transparent)' }}>
       <MapContainer center={fallbackCenter} zoom={zoom} style={{ height: '100%', width: '100%' }} scrollWheelZoom>
         <TileLayer
+          eventHandlers={{
+            loading: () => { loadedTiles.current = 0 },
+            tileload: () => { loadedTiles.current += 1 },
+            load: () => { if (!loadedTiles.current) onTilesUnavailable?.() },
+          }}
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />

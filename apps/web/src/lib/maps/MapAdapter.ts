@@ -38,6 +38,7 @@ export type MapViewProps = {
   routes?: MapRoute[]
   center?: LatLng
   zoom?: number
+  onTilesUnavailable?: () => void
   onMarkerClick?: (markerId: string) => void
   onMapClick?: (position: LatLng) => void
   height?: number | string

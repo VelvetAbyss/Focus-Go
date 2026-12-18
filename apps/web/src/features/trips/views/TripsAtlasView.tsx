@@ -1,15 +1,17 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, MapPin, Loader2 } from 'lucide-react'
 import type { TripRecord } from '../../../data/models/types'
 import type { LatLng, MapMarker } from '../../../lib/maps'
 import { OSMMapView, getAdapterById } from '../../../lib/maps'
 import type { LifeTranslate } from '../../life/lifeI18n'
-import { statusColor, tripDuration } from '../tripData'
+import { tripStageColor, tripDuration } from '../tripData'
 import { tripGeoQuery, tripSyncCoord } from '../tripGeo'
 import { ink, muted, pf, subtleBorder, tx } from '../ui'
 
 type Props = {
   trips: TripRecord[]
+  summaryHost: HTMLDivElement | null
   t: LifeTranslate
   onOpen: (id: string) => void
 }
@@ -41,7 +43,8 @@ const writeCache = (query: string, value: LatLng | null) => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** World atlas: pins every trip on a map, colored by status, click to open. */
-export const TripsAtlasView = ({ trips, t, onOpen }: Props) => {
+export const TripsAtlasView = ({ trips, t, onOpen, summaryHost }: Props) => {
+  const [tilesMissing, setTilesMissing] = useState(false)
   const [resolved, setResolved] = useState<Resolved>({})
   const [pending, setPending] = useState(0)
   const runRef = useRef(0)
@@ -103,7 +106,7 @@ export const TripsAtlasView = ({ trips, t, onOpen }: Props) => {
           id: trip.id,
           position: pos,
           label: `${trip.coverEmoji ?? '✈️'} ${trip.title}`,
-          color: statusColor(trip.status).text,
+          color: tripStageColor(trip).text,
           payload: trip,
         }
       }),
@@ -117,8 +120,8 @@ export const TripsAtlasView = ({ trips, t, onOpen }: Props) => {
   }, [trips])
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline' }}>
+    <div className="trips-atlas" style={{ display: 'grid', gap: 16 }}>
+      {summaryHost && createPortal(<>
         <Stat value={located.length} label={t('life.trips.atlas.placed')} />
         {countryCount > 0 ? <Stat value={countryCount} label={t('life.trips.atlas.countries')} /> : null}
         {pending > 0 ? (
@@ -126,20 +129,28 @@ export const TripsAtlasView = ({ trips, t, onOpen }: Props) => {
             <Loader2 size={13} style={{ animation: 'spin 0.9s linear infinite' }} /> {t('life.trips.atlas.locating', { count: pending })}
           </span>
         ) : null}
-      </div>
+      </>, summaryHost)}
 
-      <OSMMapView markers={markers} height={520} onMarkerClick={(id) => onOpen(id)} />
+      {tilesMissing ? (
+        <div className="trip-map-notice" role="status">
+          <MapPin size={20} />
+          <span>{t('life.trips.atlas.tilesMissing')}</span>
+          <button type="button" onClick={() => setTilesMissing(false)}>{t('life.trips.detail.retry')}</button>
+        </div>
+      ) : located.length ? (
+        <OSMMapView markers={markers} height="clamp(250px, 48vh, 520px)" onTilesUnavailable={() => setTilesMissing(true)} onMarkerClick={onOpen} />
+      ) : null}
 
-      {located.length > 0 ? (
+      {trips.length > 0 ? (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {located.map((trip) => {
-            const sc = statusColor(trip.status)
+          {trips.map((trip) => {
+            const sc = tripStageColor(trip)
             return (
               <button
                 key={trip.id}
                 onClick={() => onOpen(trip.id)}
                 style={{
-                  display: 'inline-flex',
+                  display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', overflowWrap: 'anywhere',
                   alignItems: 'center',
                   gap: 8,
                   border: `1px solid ${subtleBorder}`,
@@ -175,7 +186,7 @@ export const TripsAtlasView = ({ trips, t, onOpen }: Props) => {
 const Stat = ({ value, label }: { value: number; label: string }) => (
   <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6 }}>
     <span style={pf(22, 600, ink)}>{value}</span>
-    <span style={{ ...tx(11, 500, muted), letterSpacing: '0.04em' }}>{label}</span>
+    <span style={{ ...tx(13, 500, muted), letterSpacing: '0.04em' }}>{label}</span>
   </span>
 )
 

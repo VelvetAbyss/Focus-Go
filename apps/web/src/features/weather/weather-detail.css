@@ -132,3 +132,10 @@
 @media (pointer: coarse) {
   .weather-detail__arrows button, .weather-detail__refresh { width: 44px; height: 44px; }
 }
+
+
+.forecast-key { color:var(--ink-2); font-size:12px; margin:4px 0; }
+.weather-detail__days .weather-detail__low { color:var(--tone-info); }
+.weather-detail__days li > :last-child { color:var(--accent); }
+.weather-detail__section { break-inside:avoid; }
+.weather-detail__days li { padding-block:3px; }

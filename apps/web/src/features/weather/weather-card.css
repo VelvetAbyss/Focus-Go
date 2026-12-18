@@ -311,3 +311,8 @@ html[data-motion='reduce'] .weather-card__refresh.is-loading svg {
     animation: none;
   }
 }
+
+
+.weather-card__hero .weather-card__meta { width:fit-content; max-width:100%; background:color-mix(in srgb,var(--paper-sheet) 78%,transparent); color:var(--ink-1); padding:2px 5px; border-radius:5px; }
+.weather-card__day .weather-card__day-range { gap:6px; font-variant-numeric:tabular-nums; }
+.weather-card__day .weather-card__day-label { font-size:13px; font-weight:600; }

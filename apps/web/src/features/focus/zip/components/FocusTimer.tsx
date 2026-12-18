@@ -181,6 +181,7 @@ function DurationPicker({
   return (
     <PopoverContent
       aria-label={customDurationLabel}
+      style={{ border: "1px solid var(--rule-strong)", boxShadow: "var(--elev-3)", background: "var(--paper-raised)" }}
       sideOffset={10}
       collisionPadding={12}
       className="max-w-[calc(100vw-24px)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
@@ -233,7 +234,7 @@ function DurationPicker({
               color: p === value ? "var(--accent)" : "var(--text-secondary)",
             }}
           >
-            {p}{minLabel}
+            {p === value && "✓ "}{p}{minLabel}
           </motion.button>
         ))}
       </div>
@@ -250,6 +251,11 @@ function BreathingGuide({ onComplete, onCancel }: { onComplete: () => void; onCa
   const [phase, setPhase] = useState<"inhale" | "hold" | "exhale">("inhale");
   const [count, setCount] = useState(0);
   const totalCycles = 3;
+  const [seconds, setSeconds] = useState(4);
+  useEffect(() => {
+    const tick = window.setInterval(() => setSeconds(left => Math.max(1, left - 1)), 1000);
+    return () => window.clearInterval(tick);
+  }, [phase]);
 
   useEffect(() => {
     const sequence = [
@@ -268,6 +274,7 @@ function BreathingGuide({ onComplete, onCancel }: { onComplete: () => void; onCa
       }
       const step = sequence[stepIndex];
       setPhase(step.phase);
+      setSeconds(step.duration / 1000);
 
       timer = window.setTimeout(() => {
         stepIndex++;
@@ -303,7 +310,7 @@ function BreathingGuide({ onComplete, onCancel }: { onComplete: () => void; onCa
           width: 120,
           height: 120,
           background: "radial-gradient(circle, color-mix(in srgb, var(--accent) 15%, transparent) 0%, color-mix(in srgb, var(--accent) 3%, transparent) 70%)",
-          border: "1px solid color-mix(in srgb, var(--accent) 12%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--accent) 55%, transparent)",
         }}
         animate={{
           scale: reduceMotion ? 1 : phase === "inhale" ? [1, 1.4] : phase === "hold" ? 1.4 : [1.4, 1],
@@ -317,16 +324,16 @@ function BreathingGuide({ onComplete, onCancel }: { onComplete: () => void; onCa
         key={phase}
         initial={reduceMotion ? false : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        className="text-body text-tone-done"
+        className="text-xl font-semibold text-foreground"
         style={{ fontFamily: 'var(--font-body)' }}
       >
-        {phaseLabels[phase]}
+        {phaseLabels[phase]} · {seconds}
       </motion.p>
       <p className="text-meta text-[var(--text-secondary)] mt-3">
         {count + 1} / {totalCycles} · {t("focus.afterBreathing")}
       </p>
       <button type="button" autoFocus onClick={onCancel}
-        className="mt-6 min-h-11 rounded-full border border-border bg-background px-4 text-ui text-foreground hover:bg-muted">
+        className="mt-6 min-h-11 rounded-full px-4 text-ui text-muted-foreground hover:bg-muted">
         {t("focus.cancelBreathing")}
       </button>
     </motion.div>
@@ -336,11 +343,9 @@ function BreathingGuide({ onComplete, onCancel }: { onComplete: () => void; onCa
 function DailyGoalRing({
   completedMinutes,
   goalMinutes,
-  minLabel,
 }: {
   completedMinutes: number;
   goalMinutes: number;
-  minLabel: string;
 }) {
   const progress = Math.min(1, completedMinutes / goalMinutes);
   const radius = 28;
@@ -376,9 +381,9 @@ function DailyGoalRing({
       </svg>
       <div className="flex flex-col items-center z-10">
         <span className="text-ui text-[var(--text-primary)]" style={{ fontFamily: 'var(--font-numeral)', fontVariantNumeric: 'var(--num-features)' }}>
-          {completedMinutes}
+          {Math.round(progress * 100)}%
         </span>
-        <span className="text-meta text-[var(--text-secondary)] -mt-0.5">/ {goalMinutes}{minLabel}</span>
+
       </div>
     </div>
   );
@@ -518,10 +523,10 @@ export function FocusTimer({
       {/* Daily goal ring - top left */}
       <div className="focus-zip-timer__goal absolute top-5 left-6 z-10">
         <div className="flex items-center gap-3">
-          <DailyGoalRing completedMinutes={todayMinutes} goalMinutes={dailyGoal} minLabel={t("focus.minUnit")} />
+          <DailyGoalRing completedMinutes={todayMinutes} goalMinutes={dailyGoal} />
           <div>
             <p className="text-meta text-[var(--text-secondary)] uppercase tracking-[var(--tracking-caps)]">
-              {t("focus.dailyGoal")}
+              {t("focus.dailyGoal")} · {todayMinutes} / {dailyGoal} {t("focus.minUnit")}
             </p>
             <p className="text-label text-[var(--text-secondary)] mt-0.5">
               {t("focus.sessionsToday", { count: todaySessions })}
@@ -536,7 +541,7 @@ export function FocusTimer({
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
           onClick={() => setShowShortcuts(!showShortcuts)}
-          aria-label={t("focus.shortcuts")}
+          aria-label={t("focus.shortcuts")} title={t("focus.shortcuts")} aria-expanded={showShortcuts}
           className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer"
           style={{ background: "color-mix(in srgb, var(--text-primary) 2.5%, transparent)" }}
         >
@@ -550,7 +555,7 @@ export function FocusTimer({
                 initial={{ opacity: 0, y: 4, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 4, scale: 0.97 }}
-                className="absolute top-full right-0 mt-2 z-50 rounded-xl p-4 min-w-[180px]"
+                className="absolute top-full right-0 mt-2 z-50 rounded-xl p-4 w-[min(258px,75vw)]"
                 style={{
                   background: "var(--paper-raised)",
                   boxShadow: "0 6px 24px color-mix(in srgb, var(--text-primary) 6%, transparent), 0 1px 3px color-mix(in srgb, var(--text-primary) 4%, transparent)",
@@ -586,8 +591,8 @@ export function FocusTimer({
       {/* Timer Area */}
       <div inert={showBreathing} className="focus-zip-timer__body relative z-10 flex flex-col items-center">
         {/* Focus Mode Selector */}
-        <div className="focus-zip-timer__modes flex items-center gap-1.5 mb-6">
-          {focusModes.map((mode) => (
+        <div className="focus-zip-timer__modes flex items-center gap-1.5 mb-4">
+          {focusModes.filter(mode => !modeLocked || mode.id === selectedMode.id).map((mode) => (
             <motion.button
               key={mode.id}
               whileTap={{ scale: 0.96 }}
@@ -801,22 +806,6 @@ export function FocusTimer({
         {/* Session meta */}
         <div className="flex items-center gap-5 mt-6">
           <div className="flex items-center gap-1.5">
-            <div
-              className="w-1.5 h-1.5 rounded-full"
-              style={{
-                background:
-                  status === "running"
-                    ? "var(--accent)"
-                    : status === "paused"
-                    ? "var(--tone-warn)"
-                    : "color-mix(in srgb, var(--text-primary) 8%, transparent)",
-              }}
-            />
-            <span className="text-meta text-[var(--text-secondary)]">
-              {t(selectedMode.nameKey)} · {duration}{t("focus.minUnit")}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
             {completionSound ? (
               <Bell size={10} className="text-[var(--text-secondary)]" />
             ) : (
@@ -829,7 +818,7 @@ export function FocusTimer({
         </div>
 
         {/* Motivational quote */}
-        <div className="mt-8 max-w-[340px] text-center">
+        <div className="mt-4 max-w-[340px] text-center">
           <AnimatePresence mode="wait">
             <motion.div
               key={quoteIndex}

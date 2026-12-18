@@ -94,15 +94,6 @@ export default function NoteSidebar({
         className,
       )}
     >
-      <div className="px-5 pb-3 pt-5">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-foreground">
-            <span className="text-meta font-bold tracking-tight text-background">F</span>
-          </div>
-          <span className="text-body font-semibold tracking-[-0.015em] text-foreground">Focus&amp;go</span>
-        </div>
-      </div>
-
       <div className="mt-2 px-3">
         <CollectionButton icon={FileText} label={t('modules.note.collection.notes')} count={noteCounts.all} active={activeCollection === 'notes' && !activeTagId} onClick={() => onSelectCollection('notes')} />
         <CollectionButton icon={Sun} label={t('modules.note.collection.today')} count={noteCounts.today} active={activeCollection === 'today'} onClick={() => onSelectCollection('today')} />

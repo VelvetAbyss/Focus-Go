@@ -276,7 +276,8 @@ export function WhiteNoise() {
                 }
                 requireAuth(() => setShowSleepOptions(!showSleepOptions));
               }}
-              className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer relative"
+              aria-label={language === "zh" ? "睡眠定时" : "Sleep timer"}
+              className="px-2 gap-1 h-8 rounded-full flex items-center justify-center cursor-pointer relative"
               style={{
                 background: sleepTimer
                   ? "var(--accent-wash)"
@@ -287,8 +288,9 @@ export function WhiteNoise() {
                 size={13}
                 className={sleepTimer ? "text-[color:var(--accent)]" : "text-[var(--text-secondary)]"}
               />
+              <span className="text-meta">{language === "zh" ? "定时" : "Timer"}</span>
               {sleepRemaining !== null && (
-                <span className="absolute -bottom-0.5 -right-0.5 text-meta text-[color:var(--accent)] tabular-nums">
+                <span className="text-meta text-[color:var(--accent)] tabular-nums">
                   {Math.ceil(sleepRemaining / 60)}
                 </span>
               )}
@@ -314,7 +316,7 @@ export function WhiteNoise() {
                   >
                     <div className="px-3 pt-2.5 pb-1">
                       <p className="text-meta text-[var(--text-secondary)] uppercase tracking-[var(--tracking-caps)]">
-                         {language === "zh" ? "睡眠定时" : "Sleep timer"}
+                         {language === "zh" ? "睡眠定时 · 未开启" : "Sleep timer · Off"}
                       </p>
                     </div>
                     {[15, 30, 45, 60, 90].map((m) => (
@@ -422,7 +424,7 @@ export function WhiteNoise() {
       {/* Tracks */}
       <div
         className="flex-1 overflow-y-auto space-y-0.5 pr-1 -mr-1"
-        style={{ scrollbarWidth: "none" }}
+        style={{ scrollbarWidth: "thin", scrollbarGutter: "stable", paddingBottom: 24, maskImage: "linear-gradient(black calc(100% - 18px),transparent)" }}
       >
         {tracks.map((track, idx) => (
           <motion.div

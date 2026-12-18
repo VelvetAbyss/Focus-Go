@@ -29,7 +29,7 @@ export default function HeaderSceneControls({ scene, update, reduced }: {
       : key === 'sceneX' || key === 'sceneY' ? (value === 0 ? (zh ? '原位' : 'Original') : `${direction} ${Math.abs(value)}%`)
       : key === 'railOffset' ? (value === 0 ? (zh ? '居中' : 'Centered') : `${value > 0 ? '+' : ''}${value}%`)
       : `${value}%`
-    return <div className="dash-scene-slider" key={key}>
+    return <div className="dash-scene-slider" key={key} data-centered={ranges[key].min < 0}>
       <span><label htmlFor={`${id}-${key}`}>{label}</label>{key === 'width' || key === 'sceneHeight' ? <span className="dash-scene-dimension">
         <input key={value} type="number" defaultValue={value} {...ranges[key]} aria-label={`${zh ? '输入' : 'Enter '}${label}`} onBlur={event => {
           const next = event.currentTarget.valueAsNumber
@@ -85,7 +85,7 @@ export default function HeaderSceneControls({ scene, update, reduced }: {
                 <span>{zh ? '自由摆放' : 'Free placement'}</span><small>{zh ? '自己调整尺寸与位置' : 'Your size & position'}</small>
               </button>
             </div>
-            <details className="dash-scene-section" open>
+            <details className="dash-scene-section" open={custom || undefined}>
               <summary>{zh ? (custom ? '尺寸与位置' : '画面细节') : (custom ? 'Size & placement' : 'Scene details')}</summary>
               {custom && <>
               <div className="dash-scene-anchor" role="group" aria-label={zh ? '动画对齐方式' : 'Scenery alignment'}>

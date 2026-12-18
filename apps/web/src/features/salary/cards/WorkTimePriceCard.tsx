@@ -111,7 +111,7 @@ const WorkTimePriceCard = () => {
   const removeWish = (id: string) =>
     updateSalaryState((current) => ({ ...current, wishlist: current.wishlist.filter((item) => item.id !== id) }))
 
-  useWidgetSummary({ value: cost ? formatWorkDuration(cost.seconds, t) : String(wishlist.length), detail: name || t('salary.price.wishlist'), items: wishlist.slice(0, 3).map(wish => `${wish.name} · ${formatMoney(wish.price, symbol, language)}`) })
+  useWidgetSummary({ value: cost ? formatWorkDuration(cost.seconds, t) : wishlist.length ? String(wishlist.length) : '', detail: name || t(wishlist.length ? 'salary.price.wishlist' : 'salary.price.hint'), items: wishlist.slice(0, 3).map(wish => `${wish.name} · ${formatMoney(wish.price, symbol, language)}`) })
 
   return (
     <Card
@@ -122,6 +122,7 @@ const WorkTimePriceCard = () => {
       {settings ? (
         <div className="salary-price">
           <form className="salary-price__form" onSubmit={addWish}>
+            <label><span>{t('salary.price.name')}</span>
             <input
               className="salary-input salary-price__name"
               value={name}
@@ -131,6 +132,7 @@ const WorkTimePriceCard = () => {
               maxLength={40}
               autoComplete="off"
             />
+            </label><label><span>{t('salary.price.price')}</span>
             <span className="salary-input salary-input--money salary-price__amount">
               <span className="salary-input__affix" aria-hidden="true">{symbol}</span>
               <input
@@ -142,6 +144,7 @@ const WorkTimePriceCard = () => {
                 autoComplete="off"
               />
             </span>
+            </label>
             <button
               type="submit"
               className="salary-icon-btn salary-icon-btn--solid"
@@ -149,7 +152,7 @@ const WorkTimePriceCard = () => {
               aria-label={t('salary.price.add')}
               title={t('salary.price.add')}
             >
-              <Plus size={14} strokeWidth={1.5} aria-hidden="true" />
+              <Plus size={14} strokeWidth={1.5} aria-hidden="true" /><span>{t('salary.price.add')}</span>
             </button>
           </form>
 
@@ -172,7 +175,7 @@ const WorkTimePriceCard = () => {
           <div className="salary-price__wishes">
             <p className="salary-label">{t('salary.price.wishlist')}</p>
             {wishlist.length === 0 ? (
-              <p className="salary-price__hint">{t('salary.price.wishEmpty')}</p>
+              <p className="salary-price__hint">{formatMoney(100, symbol, language)} ≈ {formatWorkDuration(priceInWorkTime(settings, 100, now)?.seconds ?? 0, t)}</p>
             ) : (
               <ul className="salary-wishes">
                 {wishlist.map((wish) => {

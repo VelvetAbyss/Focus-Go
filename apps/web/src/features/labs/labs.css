@@ -419,3 +419,16 @@
 .labs-row__actions button {
   scroll-margin-bottom: 80px;
 }
+
+
+.labs-page .labs-card { display: grid; grid-template-columns: 40px minmax(0,1fr); gap: 12px; padding: 18px; grid-template-rows: 1fr auto; }
+.labs-page .labs-card__icon-zone { height: 40px; min-height: 0; background: none; padding: 0; }
+.labs-page .labs-card__icon-wrap { width: 38px; height: 38px; }
+.labs-page .labs-card__body, .labs-page .labs-card__foot { padding: 0; }
+.labs-page .labs-card__foot { grid-column: 2; }
+.labs-page .labs-page__stats { flex-wrap: wrap; }
+.labs-previews { padding: 14px; border-top: 1px solid var(--rule); color: var(--ink-2); }
+.labs-previews summary, .labs-row-menu summary { cursor: pointer; }
+.labs-previews p { margin-top: 12px; }
+.labs-row-menu summary { list-style: none; min-width: 36px; min-height: 36px; display: grid; place-items: center; color: var(--ink-2); }
+.labs-row-menu[open] { display: flex; align-items:center; }

@@ -21,7 +21,12 @@ export const NoteCommandMenu = ({ commands, activeIndex, editor, position, menuI
   menuId: string
   onChoose: (id: NoteCommandId) => void
 }) => {
-  const { t } = useI18n()
+  const { language, t } = useI18n()
+  const groupLabel = (id: NoteCommandId) => {
+    if (id === 'task' || id === 'waiting' || id === 'reminder') return language === 'zh' ? '插入' : 'Insert'
+    if (id === 'quote' || id === 'paragraph' || id.startsWith('heading')) return language === 'zh' ? '转换' : 'Turn into'
+    return language === 'zh' ? '格式' : 'Format'
+  }
   const menuRef = useRef<HTMLDivElement>(null)
   const { refs, floatingStyles } = useFloating({
     placement: 'bottom-start', strategy: 'fixed', whileElementsMounted: autoUpdate,
@@ -29,7 +34,10 @@ export const NoteCommandMenu = ({ commands, activeIndex, editor, position, menuI
       const menu = menuRef.current
       if (menu) {
         const scale = Number(getComputedStyle(document.documentElement).getPropertyValue('--overlay-scale')) || 1
-        menu.style.maxHeight = `${Math.max(0, Math.min(360, availableHeight / scale))}px`
+        // 38px commands, a 30px sticky hint and 12px for padding and border.
+        const available = Math.max(0, availableHeight / scale)
+        const rows = Math.min(8, Math.floor((available - 42) / 38))
+        menu.style.maxHeight = `${rows > 0 ? rows * 38 + 42 : available}px`
       }
     } })],
   })
@@ -66,7 +74,7 @@ export const NoteCommandMenu = ({ commands, activeIndex, editor, position, menuI
     if (!menu || !option) return
     const bottom = option.offsetTop + option.offsetHeight
     if (option.offsetTop < menu.scrollTop) menu.scrollTop = option.offsetTop
-    else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight
+    else if (bottom > menu.scrollTop + menu.clientHeight - 30) menu.scrollTop = bottom - menu.clientHeight + 30
   }, [activeIndex])
   return createPortal(
     <div ref={refs.setFloating} style={{ ...floatingStyles, zIndex: 60, width: 'max-content' }}>
@@ -74,14 +82,18 @@ export const NoteCommandMenu = ({ commands, activeIndex, editor, position, menuI
       {commands.length ? commands.map(({ id }, index) => {
         const Icon = icons[id]
         return <button
-          type="button" key={id} role="option" aria-selected={index === activeIndex}
+          type="button" key={id} role="option" aria-label={t(labels[id])}
+          data-group-start={index > 0 && groupLabel(commands[index - 1].id) !== groupLabel(id) || undefined} aria-selected={index === activeIndex}
           id={`${menuId}-${id}`}
           className="note-command-menu__option" data-active={index === activeIndex || undefined}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => onChoose(id)}
-        ><Icon size={16} /><span>{t(labels[id])}</span></button>
+        ><Icon size={16} /><span>{t(labels[id])}</span><small aria-hidden="true">{groupLabel(id)}</small></button>
       }) : <div className="note-command-menu__empty">{t('notes.command.empty')}</div>}
-      <div className="note-command-menu__hint">{t('notes.command.hint')}</div>
+      <div className="note-command-menu__hint">
+        <span>{t('notes.command.hint')}</span>
+        {commands.length > 0 && <span>{activeIndex + 1}/{commands.length}</span>}
+      </div>
     </div>
     </div>, document.body
   )

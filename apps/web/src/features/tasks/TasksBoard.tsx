@@ -109,7 +109,8 @@ const TasksBoard = ({
   topView = 'board',
   scope = { kind: 'all' },
 }: TasksBoardProps) => {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const { isGated, requireAuth } = useAuthGate()
   const [, setSearchParams] = useSearchParams()
   const useTaskLink = !asCard && scope.kind === 'all'
@@ -964,7 +965,7 @@ const TasksBoard = ({
                             </PopoverContent>
                           </Popover>
                         </header>
-                      ) : (effectiveGroupBy !== 'status' || topView === 'today' || scope.kind === 'project' || section.id.startsWith('waiting:')) ? (
+                      ) : (effectiveGroupBy !== 'status' || topView === 'today' || section.id.startsWith('waiting:')) ? (
                         <header className="tasks-fg__group-header">
                           <span className="tasks-fg__project-dot" style={{ background: section.color }} aria-hidden />
                           <h3>{section.title}</h3>
@@ -997,7 +998,7 @@ const TasksBoard = ({
     // would show as a white block.
     <div className={cn('tasks-fg flex h-full min-h-0 flex-col bg-transparent', !asCard && 'tasks-fg--plain')}>
       {topView === 'board' || topView === 'today' || topView === 'list' ? (
-        <div className="tasks-workspace-toolbar">
+        <div className="tasks-workspace-toolbar" data-folded={!asCard && !filtersOpen && !bulkMode}>
           <div className="flex flex-col gap-3">
             {!asCard && scope.kind === 'all' ? (
               <div className="tasks-fg__project-filter" aria-label={t('tasks.board.projectFiltersAria')}>
@@ -1155,11 +1156,16 @@ const TasksBoard = ({
                 </>
               ) : null}
 
+              {!asCard && <button type="button" className="task-filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}>
+                {language === 'zh' ? '筛选' : 'Filters'}
+                {projectFilterIds.size + tagFilter.length > 0 && ' · ' + (projectFilterIds.size + tagFilter.length)}
+                <ChevronDown size={14} aria-hidden />
+              </button>}
               {!asCard ? <span className="tasks-fg__count-meta">{t('tasks.taskCount', { count: filteredTasks.length })}</span> : null}
             </div>
 
             <div className="flex min-w-0 items-center gap-2">
-              {asCard ? <span className="tasks-fg__count-meta">{t('tasks.taskCount', { count: filteredTasks.length })}</span> : null}
+
               {asCard && scope.kind === 'all' ? (
                 <div className="tasks-fg__dashboard-project-filter relative inline-flex h-8 min-w-0 max-w-44 items-center gap-2 rounded-md px-2 text-xs text-[var(--ink-2)] transition-colors hover:bg-[var(--surface-hover)] focus-within:ring-2 focus-within:ring-ring/50">
                   <span
@@ -1287,9 +1293,10 @@ const TasksBoard = ({
       ) : null}
 
       {!showTasksEmptyState && topView !== 'analytics' && (
-        <div className="px-1 pt-3">
+        <details className="task-inline-help">
+          <summary>{language === 'zh' ? '任务操作提示' : 'Task tips'}</summary>
           <DiscoveryHint region="tasks" />
-        </div>
+        </details>
       )}
 
       <div className="relative min-h-0 flex-1 overflow-visible pt-4">
@@ -1320,7 +1327,7 @@ const TasksBoard = ({
   )
 
   const openTasks = useMemo(() => tasks.filter(isTaskOpen), [tasks])
-  useWidgetSummary({ value: String(openTasks.length), detail: t('tasks.board.openCountLabel'), items: openTasks.slice(0, 3).map(task => task.title) })
+  useWidgetSummary({ value: String(openTasks.length), detail: t('tasks.board.openCountLabel'), items: openTasks.map(task => task.title) })
 
   return (
     <>

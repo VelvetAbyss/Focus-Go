@@ -30,7 +30,9 @@ export async function buildHomePages(output, source, release) {
         if (!(key in zh)) throw new Error(`Missing home translation: ${key}`)
         return `<${tag}${attrs}>${zh[key]}</${tag}>`
       })
-      html = html.replace('aria-label="Focus&go demo: open the dashboard, type a task, press Enter, start the focus timer"', 'aria-label="Focus&go 演示：打开仪表盘、输入任务、按回车，再开始专注计时"').replace('aria-label="Close"', 'aria-label="关闭"').replace('aria-label="Command palette preview"', 'aria-label="命令面板预览"')
+      html = html.replace('/assets/focus-en.webp', '/assets/focus-zh.webp')
+        .replace('alt="Focus timer with a selected task and Start Focus button"', 'alt="专注计时器中的已选任务与开始专注按钮"')
+        .replace('aria-label="Close"', 'aria-label="关闭"').replace('aria-label="Command palette preview"', 'aria-label="命令面板预览"')
       html = html.replace('<html lang="en">', '<html lang="zh-CN">').replace('<body>', '<body class="zh">')
       html = html.replace('href="/zh/" lang="zh-CN" hreflang="zh-CN"', 'href="/" lang="en" hreflang="en"')
       html = html.replace(/(<a\b[^>]*\bid="langToggle"[^>]*>)[\s\S]*?<\/a>/, '$1EN</a>')

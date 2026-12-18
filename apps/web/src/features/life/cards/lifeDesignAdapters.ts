@@ -33,8 +33,6 @@ const formatMoney = (value: number) => (Number.isInteger(value) ? String(value) 
 const currencySymbol = (currency: 'USD' | 'CNY') => (currency === 'CNY' ? '¥' : '$')
 const yearlyToMonthly = (item: Pick<LifeSubscription, 'amount' | 'cycle'>) => (item.cycle === 'yearly' ? item.amount / 12 : item.amount)
 const formatDate = (value: number) => new Date(value).toLocaleDateString(appIntlLocale(), { month: 'short', day: 'numeric', year: 'numeric' })
-const average = (values: number[]) => (values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : 0)
-const yearFromDate = (value?: string) => (value ? value.slice(0, 4) : 'TBA')
 const fallbackTaskTitle = (value?: string) => {
   const title = typeof value === 'string' ? value.trim() : ''
   return title || 'Untitled task'
@@ -47,28 +45,22 @@ const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth
 const daysBetween = (from: Date, to: Date) => Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86400000)
 const billingDate = (year: number, month: number, day: number) => new Date(year, month, Math.min(day, new Date(year, month + 1, 0).getDate()))
 
-export const getBillingNotice = (item: LifeSubscription, today = new Date()) => {
+export const getNextBilling = (item: LifeSubscription, today = new Date()) => {
   if (!item.billingDay) return null
   const current = startOfDay(today)
   const currentYear = current.getFullYear()
   const currentMonth = current.getMonth()
   const month = item.cycle === 'yearly' ? (item.billingMonth ?? currentMonth + 1) - 1 : currentMonth
   let next = billingDate(currentYear, month, item.billingDay)
-  let previous = billingDate(currentYear, month, item.billingDay)
+  if (next < current) next = item.cycle === 'monthly'
+    ? billingDate(currentYear, currentMonth + 1, item.billingDay)
+    : billingDate(currentYear + 1, month, item.billingDay)
+  return { days: daysBetween(current, next), date: next }
+}
 
-  if (item.cycle === 'monthly') {
-    if (next < current) next = billingDate(currentYear, currentMonth + 1, item.billingDay)
-    if (previous > current) previous = billingDate(currentYear, currentMonth - 1, item.billingDay)
-  } else {
-    if (next < current) next = billingDate(currentYear + 1, month, item.billingDay)
-    if (previous > current) previous = billingDate(currentYear - 1, month, item.billingDay)
-  }
-
-  const daysSincePrevious = daysBetween(previous, current)
-  if (daysSincePrevious >= 1 && daysSincePrevious <= 7) return null
-
-  const days = daysBetween(current, next)
-  return days >= 0 && days <= 7 ? { days, date: next } : null
+export const getBillingNotice = (item: LifeSubscription, today = new Date()) => {
+  const result = getNextBilling(item, today)
+  return result && result.days <= 7 ? result : null
 }
 
 export type LibraryPresentationModel = {
@@ -104,6 +96,7 @@ export type MediaPresentationModel = {
 
 export type DailyReviewPresentationModel = {
   header: { eyebrow: string; title: string; subTitle: string }
+  trend: number[]
   todayMetrics: Array<{ key: string; label: string; value: string | number; accent?: string }>
   detailRanges: Record<
     'week' | 'month',
@@ -166,15 +159,15 @@ export type PeoplePresentationModel = {
   statsLabel: string
 }
 
-export const buildLibraryPresentationModel = (books: readonly BookItem[], t: LifeTranslate = defaultT): LibraryPresentationModel => ({
+export const buildLibraryPresentationModel = (books: readonly BookItem[], t: LifeTranslate = defaultT, limit = 3): LibraryPresentationModel => ({
   header: { eyebrow: t('life.card.library'), title: t('life.card.library'), subTitle: t('life.card.library') },
-  previewRows: books.slice(0, 3).map((book) => ({
+  previewRows: books.slice(0, limit).map((book) => ({
     id: book.id,
     title: book.title,
     authorLine: book.authors.join(', ') || t('life.library.unknownAuthor'),
     coverUrl: book.coverUrl,
     progress: book.progress,
-    statusLabel: bookStatusConfig[book.status].label,
+    statusLabel: t(book.status === 'want-to-read' ? 'life.library.wantToRead' : book.status === 'finished' ? 'life.library.finished' : 'life.library.reading'),
     statusColor: bookStatusConfig[book.status].color,
     statusBg: bookStatusConfig[book.status].bg,
   })),
@@ -184,16 +177,16 @@ export const buildLibraryPresentationModel = (books: readonly BookItem[], t: Lif
   },
 })
 
-export const buildMediaPresentationModel = (items: readonly MediaItem[], t: LifeTranslate = defaultT): MediaPresentationModel => ({
+export const buildMediaPresentationModel = (items: readonly MediaItem[], t: LifeTranslate = defaultT, limit = 3): MediaPresentationModel => ({
   header: { eyebrow: t('life.card.media'), title: t('life.card.media'), subTitle: t('life.card.media') },
-  previewRows: items.slice(0, 3).map((item) => ({
+  previewRows: items.slice(0, limit).map((item) => ({
     id: item.id,
     title: item.title,
     posterUrl: item.posterUrl,
     type: item.mediaType,
-    metaLine: `${item.director ?? item.cast[0] ?? t('life.media.unknown')} · ${yearFromDate(item.releaseDate)}`,
+    metaLine: [t(item.mediaType === 'tv' ? 'life.media.typeTv' : 'life.media.typeMovie'), `${item.progress}%`, item.releaseDate?.slice(0, 4), item.director || item.cast[0]].filter(Boolean).join(' · '),
     progress: item.progress,
-    statusLabel: mediaStatusConfig[item.status].label,
+    statusLabel: t(item.status === 'want-to-watch' ? 'life.media.queued' : item.status === 'completed' ? 'life.media.finished' : 'life.media.watching'),
     statusColor: mediaStatusConfig[item.status].color,
     statusBg: mediaStatusConfig[item.status].bg,
   })),
@@ -207,9 +200,9 @@ const summaryToMetrics = (analytics: DailyReviewAnalytics, t: LifeTranslate) => 
   { key: 'tasks', label: t('life.daily.tasks'), value: analytics.summary.completedTasks },
   { key: 'subtasks', label: t('life.daily.subtasks'), value: analytics.summary.completedSubtasks },
   { key: 'focus', label: t('life.daily.focusMin'), value: analytics.summary.focusMinutes },
-  { key: 'diary', label: t('life.daily.diary'), value: analytics.summary.diaryWritten ? t('life.daily.yes') : t('life.daily.no') },
+  { key: 'diary', label: t('life.daily.diary'), value: analytics.summary.diaryCount ?? 0 },
   { key: 'notes', label: t('life.daily.noteChars'), value: analytics.summary.noteChars },
-  { key: 'stay', label: t('life.daily.focusStay'), value: `${analytics.summary.focusPresenceMinutes}m` },
+  { key: 'stay', label: t('life.daily.focusStay'), value: analytics.summary.completedSessions ?? 0 },
 ] as const
 
 const toDailyTasks = (analytics: DailyReviewAnalytics) =>
@@ -228,15 +221,20 @@ export const buildDailyReviewPresentationModel = (
 ): DailyReviewPresentationModel => ({
   header: { eyebrow: t('life.daily.today'), title: t('life.card.dailyReview'), subTitle: t('life.daily.review') },
   todayMetrics: [...summaryToMetrics(today, t)],
+  trend: Array.from({ length: 7 }, (_, index) => {
+    const day = new Date()
+    day.setDate(day.getDate() + index - 6)
+    return week.completedTasks.filter(task => new Date(task.completedAt).toDateString() === day.toDateString()).length
+  }),
   detailRanges: {
     week: {
       summary: [
         { key: 'tasks', label: t('life.daily.tasks'), value: week.summary.completedTasks },
         { key: 'subtasks', label: t('life.daily.subtasks'), value: week.summary.completedSubtasks },
         { key: 'focus', label: t('life.daily.focusMinutes'), value: week.summary.focusMinutes },
-        { key: 'diary', label: t('life.daily.diaryDays'), value: week.summary.diaryWritten ? 1 : 0, sub: t('life.daily.last7Days') },
+        { key: 'diary', label: t('life.daily.diaryDays'), value: week.summary.diaryCount ?? 0, sub: t('life.daily.last7Days') },
         { key: 'notes', label: t('life.daily.notes'), value: week.summary.noteChars },
-        { key: 'stay', label: t('life.daily.focusStay'), value: `${average([week.summary.focusPresenceMinutes])}%`, sub: t('life.daily.avg') },
+        { key: 'stay', label: t('life.daily.focusStay'), value: week.summary.completedSessions ?? 0 },
       ],
       tasks: toDailyTasks(week),
     },
@@ -245,16 +243,18 @@ export const buildDailyReviewPresentationModel = (
         { key: 'tasks', label: t('life.daily.tasks'), value: month.summary.completedTasks },
         { key: 'subtasks', label: t('life.daily.subtasks'), value: month.summary.completedSubtasks },
         { key: 'focus', label: t('life.daily.focusMinutes'), value: month.summary.focusMinutes },
-        { key: 'diary', label: t('life.daily.diaryDays'), value: month.summary.diaryWritten ? 1 : 0, sub: t('life.daily.last30Days') },
+        { key: 'diary', label: t('life.daily.diaryDays'), value: month.summary.diaryCount ?? 0, sub: t('life.daily.last30Days') },
         { key: 'notes', label: t('life.daily.notes'), value: month.summary.noteChars },
-        { key: 'stay', label: t('life.daily.focusStay'), value: `${average([month.summary.focusPresenceMinutes])}%`, sub: t('life.daily.avg') },
+        { key: 'stay', label: t('life.daily.focusStay'), value: month.summary.completedSessions ?? 0 },
       ],
       tasks: toDailyTasks(month),
     },
   },
 })
 
-export const buildSubscriptionPresentationModel = (items: readonly LifeSubscription[], t: LifeTranslate = defaultT): SubscriptionPresentationModel => {
+export const buildSubscriptionPresentationModel = (items: readonly LifeSubscription[], t: LifeTranslate = defaultT, limit = 3): SubscriptionPresentationModel => {
+  const mo = t('life.subscriptions.monthUnit')
+  const yr = t('life.subscriptions.yearUnit')
   const monthlyTotals = items.reduce<Record<'USD' | 'CNY', number>>(
     (sum, item) => {
       sum[item.currency] += yearlyToMonthly(item)
@@ -276,7 +276,7 @@ export const buildSubscriptionPresentationModel = (items: readonly LifeSubscript
       .map((currency) => `${currencySymbol(currency)}${formatMoney(totals[currency])}`)
       .join(' + ') + suffix
 
-  const previewRows = items.slice(0, 3).map((item) => {
+  const previewRows = items.slice(0, limit).map((item) => {
     const category = categoryMap.find((entry) => entry.match.test(item.name))
     const notice = getBillingNotice(item)
     return {
@@ -285,17 +285,17 @@ export const buildSubscriptionPresentationModel = (items: readonly LifeSubscript
       color: item.color ?? pickColor(item.name),
       emoji: item.emoji ?? category?.emoji ?? '•',
       categoryLabel: item.category ?? category?.label ?? t('life.subscriptions.other'),
-      priceLabel: `${currencySymbol(item.currency)}${formatMoney(item.amount)}/${item.cycle === 'yearly' ? 'yr' : 'mo'}`,
-      monthlyLabel: `${currencySymbol(item.currency)}${formatMoney(yearlyToMonthly(item))}/mo`,
+      priceLabel: `${currencySymbol(item.currency)}${formatMoney(item.amount)}${item.cycle === 'yearly' ? yr : mo}`,
+      monthlyLabel: `${currencySymbol(item.currency)}${formatMoney(yearlyToMonthly(item))}${mo}`,
       isPaid: item.paymentStatus === 'paid',
-      dueSoonLabel: notice ? (notice.days === 0 ? 'today' : `${notice.days}d`) : null,
+      dueSoonLabel: notice ? (notice.days === 0 ? t('life.subscriptions.today') : t('life.subscriptions.inDays', { count: notice.days })) : null,
     }
   })
 
   return {
     header: { eyebrow: t('life.subscriptions.monthly'), title: t('life.card.subscriptions'), subTitle: t('life.card.subscriptions') },
-    monthlyTotalLabel: items.length ? formatTotals(monthlyTotals, ' /mo') : '$0 /mo',
-    annualTotalLabel: items.length ? formatTotals(annualTotals, ' /yr') : '$0 /yr',
+    monthlyTotalLabel: items.length ? formatTotals(monthlyTotals, ` ${mo}`) : `0 ${mo}`,
+    annualTotalLabel: items.length ? formatTotals(annualTotals, ` ${yr}`) : `0 ${yr}`,
     previewRows,
     stats: {
       activeServices: items.length,
@@ -332,7 +332,7 @@ export const buildPodcastPresentationModel = (items: readonly LifePodcast[], t: 
   const active = sorted.find((item) => item.selectedEpisodeId || item.isPlaying) ?? sorted[0] ?? null
   const activeEpisode = active?.episodes.find((episode) => episode.id === active.selectedEpisodeId) ?? active?.episodes[0] ?? null
   const recentEpisodes = sorted.flatMap((podcast) =>
-    podcast.episodes.slice(0, 5).map((episode) => ({
+    podcast.episodes.filter(episode => podcast !== active || episode !== activeEpisode).slice(0, 5).map((episode) => ({
       id: `${podcast.id}:${episode.id}`,
       title: episode.title,
       duration: episode.duration,

@@ -115,7 +115,7 @@ const useReduceMotionFlag = () => {
 }
 
 const WidgetTodosCard = () => {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const reduceMotion = useReduceMotionFlag()
   const scopes = useMemo(
     () => [
@@ -140,6 +140,9 @@ const WidgetTodosCard = () => {
     refresh: refreshHabits,
   } = useHabitTracker()
   const [activeScope, setActiveScope] = useState<WidgetTodoScope>('day')
+  const addPrompt = activeScope === 'day' ? t('todo.addHabit')
+    : activeScope === 'week' ? (language === 'zh' ? '添加每周待办' : 'Add a weekly task')
+    : activeScope === 'month' ? (language === 'zh' ? '添加每月待办' : 'Add a monthly task') : t('todo.addTask')
   const [pendingHabitId, setPendingHabitId] = useState<string | null>(null)
   const [lastAdded, setLastAdded] = useState<{ id: string; scope: WidgetTodoScope } | null>(null)
   const [sortAnchorTime, setSortAnchorTime] = useState(0)
@@ -785,7 +788,7 @@ const WidgetTodosCard = () => {
     detail: scopes[activeIndex]?.label,
     items: scopeItems.filter(item => !item.done).slice(0, 3).map(item => item.title),
     progress: completionRatio * 100,
-  } : { detail: activeScope === 'day' ? t('todo.addHabit') : t('todo.addTask') })
+  } : { detail: addPrompt })
 
   return (
     <Card
@@ -878,7 +881,7 @@ const WidgetTodosCard = () => {
           </label>
         ) : null}
 
-        <TaskAddComposer onSubmit={handleAdd} plain placeholder={activeScope === 'day' ? t('todo.addHabit') : t('todo.addTask')} />
+        <TaskAddComposer onSubmit={handleAdd} plain placeholder={addPrompt} />
       </div>
     </Card>
   )

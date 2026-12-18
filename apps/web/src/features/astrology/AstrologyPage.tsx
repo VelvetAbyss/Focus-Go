@@ -13,6 +13,8 @@ import { resolveAstrologySource, useAstrologySelection } from './useAstrologySel
 import './reading.css'
 
 const GLYPHS=['♈︎','♉︎','♊︎','♋︎','♌︎','♍︎','♎︎','♏︎','♐︎','♑︎','♒︎','♓︎']
+// Conventional date ranges are a guide. Exact boundaries vary by year.
+const SIGN_DATES=['3/21–4/19','4/20–5/20','5/21–6/21','6/22–7/22','7/23–8/22','8/23–9/22','9/23–10/23','10/24–11/22','11/23–12/21','12/22–1/19','1/20–2/18','2/19–3/20']
 const role:Record<string,[string,string]>={Sun:['意志与自我表达','Identity and expression'],Moon:['情绪与安定感','Emotions and security'],Mercury:['思考与交流','Thinking and communication'],Venus:['喜好与关系','Values and relationships'],Mars:['行动与边界','Action and boundaries'],Jupiter:['探索与拓展','Learning and expansion'],Saturn:['责任与长期建设','Responsibility and structure'],Uranus:['变化与独立','Change and independence'],Neptune:['想象与理想','Imagination and ideals'],Pluto:['深层调整','Deep adjustment']}
 const styles:[string,string][]=[['直接开始，也听见不同的节奏。','Begin directly, while noticing other people’s pace.'],['重视稳定，也给新可能留一个位置。','Value stability, and leave room for a new possibility.'],['保持好奇，把信息整理成清楚的表达。','Stay curious and turn information into clear expression.'],['看见感受，也说清自己的需要。','Notice your feelings and state your needs.'],['愿意展现自己，也为他人留出舞台。','Express yourself and leave space for others.'],['把细节做好，也允许过程并不完美。','Care for details and allow an imperfect process.'],['寻找平衡前，先辨认自己的立场。','Recognize your own position before seeking balance.'],['认真靠近，也尊重彼此的边界。','Engage deeply while respecting boundaries.'],['给探索空间，也让想法落到一步行动。','Explore freely and bring one idea into action.'],['看见长远目标，也认可眼前的进展。','Keep long-term goals in view and recognize present progress.'],['保持独立思考，也观察想法如何帮助他人。','Think independently and consider how ideas help others.'],['容纳想象，也用具体步骤照顾现实。','Make room for imagination and ground it in a concrete step.']]
 const aspectName=(type:Aspect['type'],zh:boolean)=>({conjunction:zh?'合相':'Conjunction',sextile:zh?'六合':'Sextile',square:zh?'刑相':'Square',trine:zh?'拱相':'Trine',opposition:zh?'对冲':'Opposition'})[type]
@@ -25,7 +27,7 @@ export default function AstrologyPage(){
   const source=resolveAstrologySource(selection,Boolean(data.profile))
   return <SymbolicShell module="astrology" title={text('星座 · 星图','Astrology · Personal Atlas')} subtitle={text('从今天的天空出发，读见自己的方向。','Begin with today’s sky and explore your own direction.')}>
     {!ready||error?<DataStatus ready={ready} error={error}/>:<>
-      <nav className="astro-source-tabs" aria-label={text('星座内容来源','Astrology source')}><button type="button" aria-pressed={source==='personal'} onClick={()=>selection.setSelection({source:'personal'})}>{text('个人星盘','Personal chart')}</button><button type="button" aria-pressed={source==='sign'} onClick={()=>selection.setSelection({source:'sign'})}>{text('十二星座速览','Twelve Sun signs')}</button></nav>
+      <nav className="astro-source-tabs" aria-label={text('星座内容来源','Astrology source')}><button type="button" aria-pressed={source==='personal'} onClick={()=>selection.setSelection({source:'personal'})}>{text('个人星盘','Personal chart')}<small aria-hidden="true">{text('需要出生信息','Birth details required')}</small></button><button type="button" aria-pressed={source==='sign'} onClick={()=>selection.setSelection({source:'sign'})}>{text('十二星座速览','Twelve Sun signs')}<small aria-hidden="true">{text('仅需星座','Sign only')}</small></button></nav>
       {source==='personal'?<BirthWorkspace bare module="astrology" title={text('个人星盘','Personal chart')} subtitle="">{(profile,versions)=><AstrologyReading key={profile.id+':'+profile.version} profile={profile} versions={versions} timeZone={data.timeZone}/>}</BirthWorkspace>:<SignOverview key={owner} sign={selection.sign} onSelect={sign=>selection.setSelection({source:'sign',sign})} timeZone={data.timeZone} onPersonal={()=>selection.setSelection({source:'personal'})}/>}
     </>}
   </SymbolicShell>
@@ -36,13 +38,13 @@ function SignOverview({sign,onSelect,timeZone,onPersonal}:{sign:number|null;onSe
   const today=localDateKey(now,timeZone),date=selectedDate||today
   const report=useMemo(()=>{try{return sign===null?null:astrologyForecast(sign,date,cycle,language,timeZone)}catch{return null}},[sign,date,cycle,language,timeZone])
   return <>
-    {sign!==null&&<div className="astro-sign-portrait"><span aria-hidden="true">{GLYPHS[sign]}</span><div><span className="symbolic-eyebrow">{text('太阳星座 · 大众速览','SUN-SIGN OVERVIEW')}</span><h2>{SIGNS[sign][lang]}</h2><p>{styles[sign][lang]}</p><button type="button" className="symbolic-text-button" onClick={()=>setChoosing(!choosing)}>{choosing?text('收起选择','Close selection'):text('切换星座','Choose another sign')}</button></div></div>}
+    {sign!==null&&<div className="astro-sign-portrait"><span aria-hidden="true">{GLYPHS[sign]}</span><div><h2>{SIGNS[sign][lang]}</h2><span>{SIGN_DATES[sign]}</span><button type="button" className="symbolic-text-button" onClick={()=>setChoosing(!choosing)}>{choosing?text('收起选择','Close selection'):text('切换星座','Choose another sign')}</button></div></div>}
     {(sign===null||choosing)&&<section aria-label={text('选择太阳星座','Choose a Sun sign')}>
-      {sign===null&&<div className="astro-sign-intro"><h2>{text('先选你的太阳星座','Choose your Sun sign')}</h2><p>{text('直接查看日、周、月、年趋势。更个人化的解读，可以进入个人星盘建立出生档案。','Explore daily, weekly, monthly and yearly themes. For an individual reading, open Personal chart and add your birth details.')}</p></div>}
-      <div className="astro-sign-grid">{SIGNS.map((s,i)=><button type="button" key={s[1]} aria-pressed={sign===i} onClick={()=>{onSelect(i);setChoosing(false)}}><span aria-hidden="true">{GLYPHS[i]}</span><span>{s[lang]}</span></button>)}</div>
+      {sign===null&&<div className="astro-sign-intro"><h2>{text('先选你的太阳星座','Choose your Sun sign')}</h2><p>{text('日期为常见范围，交界日可用出生信息核对。','Dates are approximate. Use birth details for a sign boundary.')}</p></div>}
+      <div className="astro-sign-grid">{SIGNS.map((s,i)=><button type="button" key={s[1]} aria-pressed={sign===i} onClick={()=>{onSelect(i);setChoosing(false)}}><span aria-hidden="true">{GLYPHS[i]}</span><span>{s[lang]}</span><small aria-hidden="true">{SIGN_DATES[i]}</small></button>)}</div>
       {sign===null&&<button type="button" className="symbolic-text-button" onClick={onPersonal}>{text('用出生资料生成个人星盘 →','Create a chart from birth details →')}</button>}
     </section>}
-    {sign!==null&&<><ForecastControls date={date} onDate={setSelectedDate} cycle={cycle} onCycle={setCycle} cycles={['day','week','month','year']} onToday={()=>setSelectedDate('')}/>{report?<ReportView report={report} daily={cycle==='day'}/>:<ReportError/>}</>}
+    {sign!==null&&<><ForecastControls date={date} onDate={setSelectedDate} cycle={cycle} onCycle={setCycle} cycles={['day','week','month','year']} onToday={()=>setSelectedDate('')}/>{report?<ReportView report={{...report,title:report.title.replace(/^[^·]+ · /,'')}} daily={cycle==='day'}/>:<ReportError/>}</>}
   </>
 }
 function ReportError(){const {text}=useSymbolicCopy();return <p role="alert" className="symbolic-report-error">{text('本次资料或日期暂时无法计算，请检查后重试。','This profile or date could not be calculated. Check the details and try again.')}</p>}

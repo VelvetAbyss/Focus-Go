@@ -195,7 +195,7 @@
   & .spend__total > .muted { font-size: 13px; }
   & .spend__form {
     flex: none;
-    grid-template-columns: minmax(0,1fr) 43px minmax(82px, 28%) auto;
+    grid-template-columns: 43px minmax(0,1fr) minmax(82px, 28%) auto;
     gap: 3px;
     margin: 0;
     padding: 3px;
@@ -270,8 +270,7 @@
     & .dashboard-widget-card--worldclock .card__heading .card__title { white-space: nowrap; font-size: 13px; }
     & .wc-hero { top: calc(var(--tile-head) / 2 - 7px); width: 14px; height: 14px; }
     & .wc-globe__icon { width: 14px; height: 14px; }
-    & .salary-earned__foot .salary-earned__meter { display: none; }
-    & .salary-earned__foot { flex-direction: row-reverse; }
+    & .salary-earned__foot { gap: 2px; font-size: 11px; }
   }
 }
 
@@ -333,7 +332,7 @@
   & .recap-card__body {
     display: grid;
     grid-template-columns: minmax(0,1fr) auto;
-    grid-template-rows: auto 1px minmax(0,1fr) auto;
+    grid-template-rows: auto minmax(0,1fr) auto;
     gap: 5px 12px;
     padding: 7px 14px;
   }
@@ -342,4 +341,32 @@
   & :is(.recap-card__rule, .recap-card__scroll, .recap-card__footer) { grid-column: 1 / -1; margin: 0; }
   & .recap-card__stats--caption .recap-card__stat-label { flex-basis: auto; }
   & .recap-grid { margin-top: 4px; }
+}
+
+
+.adaptive-widget[data-widget="spend"] .spend__form:has(input:placeholder-shown):not(:focus-within) { grid-template-columns:43px minmax(0,1fr) auto; }
+.adaptive-widget[data-widget="spend"] .spend__form .spend__add-btn { justify-self:end; width:auto; }
+.adaptive-widget[data-widget="salary-earned"] .salary-earned__figures { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:3px 8px; }
+.adaptive-widget[data-widget="salary-earned"] .salary-earned__figures .salary-earned__amount { grid-column:1 / -1; }
+.adaptive-widget[data-widget="salary-earned"] .salary-earned__figures .salary-meta { font-size:12px; }
+.adaptive-widget[data-widget="salary-earned"] .salary-earned__top { grid-template-columns:minmax(0,1fr); }
+.adaptive-widget[data-widget="salary-earned"] .salary-earned__foot { gap:4px; margin-top:0; }
+.adaptive-widget[data-widget="salary-price"] .salary-price__wishes:has(.salary-price__hint) { display:block; margin-top:12px; }
+.adaptive-widget[data-widget="salary-price"] .salary-price__wishes:has(.salary-price__hint) .salary-label { display:none; }
+.adaptive-widget[data-widget="salary-price"] .salary-price__result[data-empty=true] { flex:none; min-height:0; margin-top:10px; }
+.adaptive-widget[data-widget="salary-breaks"] .break-grid { max-width:47%; }
+.adaptive-widget[data-widget="salary-breaks"] .break-grid p { line-height:1.45; }
+.adaptive-widget[data-widget="widget-todos"] .header-pill .header-pill__btn[aria-selected=true] { box-shadow:none; background:var(--paper-raised); }
+.adaptive-widget[data-widget="tasks"] .tasks-fg:has(.task-card-shell):not(:has(.task-card-shell:nth-child(n+3))) > .relative.flex-1 { flex:0 1 auto; min-height:0; }
+.adaptive-widget[data-widget="tasks"] .task-card-shell .task-card__body { min-height:0; gap:6px; padding-block:10px; }
+.adaptive-widget[data-widget="tasks"] .task-card-shell .task-card__title { min-height:0; }
+.adaptive-widget[data-widget="tasks"] .task-inline-help { margin-top:4px; }
+.adaptive-widget .recap-card .recap-card__scroll--grid { min-height:0; margin-top:8px; }
+.adaptive-widget .recap-card .recap-card__stats--caption { flex:none; }
+.adaptive-widget .recap-card .recap-grid { margin-top:0; }
+.adaptive-widget .recap-legend { align-self:center; }
+.adaptive-widget .recap-card__footer { display:none; }
+@container (max-height:255px) {
+ .adaptive-widget .recap-card .recap-card__scroll--grid { margin-top:0; gap:2px; }
+ .adaptive-widget .recap-legend { font-size:11px; }
 }

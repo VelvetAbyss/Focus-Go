@@ -14,6 +14,8 @@ export type DailyReviewSummary = {
   completedTasks: number
   completedSubtasks: number
   focusMinutes: number
+  completedSessions?: number
+  diaryCount?: number
   diaryWritten: boolean
   noteChars: number
   focusPresenceMinutes: number
@@ -83,14 +85,13 @@ export const buildDailyReviewAnalytics = ({
     .filter((task): task is DailyReviewTaskRecord => Boolean(task))
     .sort((a, b) => b.completedAt - a.completedAt)
 
-  const focusMinutes = sessions
+  const completedSessions = sessions
     .filter((session) => session.status === 'completed' && session.completedAt && inRange(session.completedAt, rangeStart, rangeEnd))
-    .reduce((sum, session) => sum + (session.actualMinutes ?? session.plannedMinutes), 0)
+  const focusMinutes = completedSessions.reduce((sum, session) => sum + (session.actualMinutes ?? session.plannedMinutes), 0)
 
-  const diaryWritten =
-    granularity === 'today'
-      ? diaries.some((entry) => !entry.deletedAt && entry.dateKey === toDateKey(new Date(now)))
-      : diaries.some((entry) => !entry.deletedAt && inRange(entry.entryAt, rangeStart, rangeEnd))
+  const diaryCount = diaries.filter(entry => !entry.deletedAt && (
+    granularity === 'today' ? entry.dateKey === toDateKey(new Date(now)) : inRange(entry.entryAt, rangeStart, rangeEnd)
+  )).length
 
   const noteChars = notes
     .filter((note) => !note.deletedAt && inRange(note.updatedAt, rangeStart, rangeEnd))
@@ -101,7 +102,9 @@ export const buildDailyReviewAnalytics = ({
       completedTasks: completedTaskRecords.length,
       completedSubtasks: completedTaskRecords.reduce((sum, task) => sum + task.subtasks.filter((item) => item.done).length, 0),
       focusMinutes,
-      diaryWritten,
+      completedSessions: completedSessions.length,
+      diaryCount,
+      diaryWritten: diaryCount > 0,
       noteChars,
       focusPresenceMinutes: focusMinutes,
     },

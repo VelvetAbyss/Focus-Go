@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { TripRecord } from '../../../data/models/types'
 import type { LifeTranslate } from '../../life/lifeI18n'
-import { parseTripDateKey, statusColor } from '../tripData'
+import { parseTripDateKey, statusColor, tripStageColor } from '../tripData'
 import { ink, muted, pf, subtleBorder, tx } from '../ui'
 import { appIntlLocale } from '../../../shared/i18n/format'
 
@@ -52,7 +52,7 @@ export const TripsCalendarView = ({ trips, t, onOpen }: Props) => {
     gridStart.setDate(first.getDate() - first.getDay()) // back to Sunday
     const cells: Date[] = []
     for (let i = 0; i < 42; i += 1) {
-      cells.push(startOfDay(new Date(gridStart.getTime() + i * DAY_MS)))
+      cells.push(new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i))
     }
     const rows: Date[][] = []
     for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7))
@@ -107,7 +107,7 @@ export const TripsCalendarView = ({ trips, t, onOpen }: Props) => {
       </div>
 
       {/* Weekday header */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6 }}>
         {weekdayLabels.map((label) => (
           <span
             key={label}
@@ -121,7 +121,7 @@ export const TripsCalendarView = ({ trips, t, onOpen }: Props) => {
       {/* Weeks */}
       <div style={{ display: 'grid', gap: 6 }}>
         {weeks.map((week, wi) => (
-          <div key={wi} style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
+          <div key={wi} style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6 }}>
             {week.map((day) => {
               const inMonth = day.getMonth() === cursor.getMonth()
               const isToday = sameDay(day, today)
@@ -130,7 +130,7 @@ export const TripsCalendarView = ({ trips, t, onOpen }: Props) => {
                 <div
                   key={day.getTime()}
                   style={{
-                    minHeight: 92,
+                    minHeight: 76, minWidth: 0,
                     borderRadius: 12,
                     border: `1px solid ${isToday ? statusColor('Ongoing').border : subtleBorder}`,
                     background: inMonth ? 'var(--bg-elevated)' : 'color-mix(in srgb, var(--text-primary) 1.5%, transparent)',
@@ -149,9 +149,9 @@ export const TripsCalendarView = ({ trips, t, onOpen }: Props) => {
                   >
                     {day.getDate()}
                   </span>
-                  <div style={{ display: 'grid', gap: 3 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
                     {dayer.map((span) => {
-                      const status = statusColor(span.trip.status)
+                      const status = tripStageColor(span.trip)
                       const isStart = sameDay(day, span.start)
                       return (
                         <button
@@ -159,12 +159,13 @@ export const TripsCalendarView = ({ trips, t, onOpen }: Props) => {
                           type="button"
                           onClick={() => onOpen(span.trip.id)}
                           title={span.trip.title}
+                          aria-label={span.trip.title}
                           style={{
                             ...tx(10, 600, status.text),
                             textAlign: 'left',
                             border: 'none',
                             cursor: 'pointer',
-                            background: `${status.text}14`,
+                            background: status.bg,
                             borderLeft: `2px solid ${status.text}`,
                             borderRadius: 4,
                             padding: '2px 5px',
@@ -173,7 +174,7 @@ export const TripsCalendarView = ({ trips, t, onOpen }: Props) => {
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          {isStart ? `${span.trip.coverEmoji || '🧭'} ${span.trip.title}` : '·'}
+                          {isStart ? `${span.trip.coverEmoji || '🧭'} ${span.trip.title}` : day.getDay() === 0 ? `↪︎ ${span.trip.destination || span.trip.title}` : '·'}
                         </button>
                       )
                     })}

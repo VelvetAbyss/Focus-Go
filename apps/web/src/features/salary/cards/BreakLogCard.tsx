@@ -1,3 +1,4 @@
+import { formatClock } from '../salaryFormat'
 import { useWidgetSummary } from '../../dashboard/widgetPresentation'
 import { useMemo, useState } from 'react'
 import { X } from 'lucide-react'
@@ -147,7 +148,12 @@ const BreakLogCard = () => {
               {running ? t('salary.breaks.stop') : t('salary.breaks.start')}
             </button>
           </div>
-          {gridParams ? <GridCanvas params={gridParams} className="salary-grid--day" /> : null}
+          {gridParams && settings ? <div className="break-grid">
+            <GridCanvas params={gridParams} className="salary-grid--day" />
+            <p className="salary-meta">{formatClock(settings.workStart)}–{formatClock(settings.workEnd)} · {language === 'zh' ? '实心为已计薪，描边为当前时段' : 'Filled · paid, outlined · now'}
+              {settings.lunch && <> · {language === 'zh' ? '斜纹午休' : 'Hatched lunch'} {formatClock(settings.lunch.start)}–{formatClock(settings.lunch.end)}</>}
+            </p>
+          </div> : null}
         </div>
 
         {todaysBreaks.length > 0 ? (

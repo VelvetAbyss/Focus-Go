@@ -214,6 +214,35 @@ export const tripPhase = (trip: TripRecord): TripPhase => {
   return 'past'
 }
 
+// Dates take precedence over the manually edited preparation status.
+export type TripStage = 'planning' | 'booked' | 'ongoing' | 'done'
+
+export const tripStage = (trip: TripRecord): TripStage => {
+  const phase = tripPhase(trip)
+  if (phase === 'ongoing') return 'ongoing'
+  if (phase === 'past') return 'done'
+  return trip.status === 'Booked' || trip.status === 'Ready' ? 'booked' : 'planning'
+}
+
+const stageStatuses: Record<TripStage, TripStatus> = {
+  planning: 'Planning', booked: 'Booked', ongoing: 'Ongoing', done: 'Done',
+}
+export const tripStageColor = (trip: TripRecord) => {
+  const stage = tripStage(trip)
+  const tone = statusColor(stageStatuses[stage])
+  // The status ink has to work on the light paper and dark surfaces alike.
+  const text = stage === 'done' ? 'var(--ink-2)' : `color-mix(in srgb, ${tone.text} 38%, var(--ink-1))`
+  return { ...tone, text }
+}
+
+export const tripMoney = (trip: TripRecord, language: string) => {
+  const code = trip.budgetCurrency?.toUpperCase()
+  return new Intl.NumberFormat(language === 'zh' ? 'zh-CN' : 'en-US', {
+    style: 'currency', currency: /^[A-Z]{3}$/.test(code) ? code : 'USD',
+    currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0, maximumFractionDigits: 2,
+  })
+}
+
 export const bookingReadiness = (trip: TripRecord) => {
   const transport = trip.transport.reduce(
     (acc, item) => {

@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useNavigationSound } from '../../shared/sound/useNavigationSound'
 import { playInterfaceSound } from '../../shared/sound/interactionSounds'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react'
@@ -150,6 +150,18 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
   const { t } = useI18n()
   const [savedOrder, setSavedOrder] = useState<string[]>(() => readSidebarOrder())
   const isAdmin = useIsAdmin()
+  const { pathname } = useLocation()
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const current = document.querySelector<HTMLElement>('.focus-sidebar__nav:not(.focus-sidebar__nav--system) .is-active')
+      const nav = current?.closest('nav')
+      if (!nav || !current) return
+      const row = current.getBoundingClientRect(), bounds = nav.getBoundingClientRect()
+      if (row.bottom > bounds.bottom - 22) nav.scrollTop += row.bottom - bounds.bottom + 22
+      else if (row.top < bounds.top) nav.scrollTop -= bounds.top - row.top
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [pathname, collapsed])
   const [dragNavReady, setDragNavReady] = useState(false)
 
   // The static list and the lazy sortable list render different DOM nodes.

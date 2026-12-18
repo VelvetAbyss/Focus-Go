@@ -9,6 +9,7 @@ type HabitListProps = {
   streakByHabit: Record<string, number>
   onToggleToday: (habit: Habit) => Promise<void>
   onToggleDate: (habit: Habit, dateKey: string) => Promise<void>
+  onEdit?: (habit: Habit) => void
   onArchive: (habitId: string) => Promise<void>
 }
 
@@ -19,6 +20,7 @@ export const HabitList = ({
   onToggleToday,
   onToggleDate,
   onArchive,
+  onEdit,
 }: HabitListProps) => {
   return (
     <div className="habit-list-design">
@@ -40,6 +42,7 @@ export const HabitList = ({
             streak={streakByHabit[habit.id] ?? 0}
             onToggleToday={() => onToggleToday(habit)}
             onToggleDate={(dateKey) => onToggleDate(habit, dateKey)}
+            onEdit={onEdit ? () => onEdit(habit) : undefined}
             onArchive={() => onArchive(habit.id)}
           />
         </motion.div>

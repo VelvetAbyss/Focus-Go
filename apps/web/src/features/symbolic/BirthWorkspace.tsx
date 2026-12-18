@@ -18,19 +18,20 @@ export function BirthWorkspace({module,title,subtitle,children,bare=false}:{modu
   const profile=state.data.profile
   const switchProfile=async(id:string)=>{try{setError('');await selectBirthProfile(state.owner,id);setEditor('closed')}catch{setError(text('切换失败，请重试。','Could not switch profile. Please retry.'))}}
   const content=!state.ready||state.error?<DataStatus ready={state.ready} error={state.error}/>:<>
-    <div className="symbolic-profile-toolbar">
+    {profile && <div className="symbolic-profile-toolbar">
       {profile && <label>{text('当前档案','Viewing')}<select aria-label={text('切换出生档案','Switch birth profile')} value={profile.id??''} onChange={e=>void switchProfile(e.target.value)}>{state.data.profiles.map(p=><option key={p.id??p.version} value={p.id??''}>{p.name||text('未命名档案','Unnamed profile')}{p.relationship?' · '+p.relationship:''}</option>)}</select></label>}
       <div className="symbolic-profile-buttons">{profile&&<button className="symbolic-button" onClick={()=>{setDraft({owner:state.owner,profile});setEditor(activeEditor==='edit'?'closed':'edit')}}><PencilLine size={14}/>{text('编辑档案','Edit profile')}</button>}<button className="symbolic-button" onClick={()=>{setDraft({owner:state.owner,profile:null});setEditor('new')}}><Plus size={14}/>{text('添加档案','Add profile')}</button></div>
-    </div>
-    <SymbolicSyncStatus/>
+    </div>}
+    {profile && <SymbolicSyncStatus/>}
     {error&&<p className="symbolic-error" role="alert">{error}</p>}
-    {(activeEditor!=='closed'||!profile)&&<BirthForm key={state.owner+':'+(draftProfile?.id??draftProfile?.version??'empty')} owner={state.owner} initial={activeEditor==='edit'?draftProfile:null} onDraftStarted={()=>{if(activeEditor==='closed'){setDraft({owner:state.owner,profile:null});setEditor('new')}}} onSaved={()=>setDraft(current=>current?.owner===state.owner?null:current)} onCancel={profile?()=>setEditor('closed'):undefined}/>}
+    {(activeEditor!=='closed'||!profile)&&<BirthForm personalChart={module === 'astrology'} key={state.owner+':'+(draftProfile?.id??draftProfile?.version??'empty')} owner={state.owner} initial={activeEditor==='edit'?draftProfile:null} onDraftStarted={()=>{if(activeEditor==='closed'){setDraft({owner:state.owner,profile:null});setEditor('new')}}} onSaved={()=>setDraft(current=>current?.owner===state.owner?null:current)} onCancel={profile?()=>setEditor('closed'):undefined}/>}
+    {!profile && <SymbolicSyncStatus/>}
     {profile&&<><div className="symbolic-profile-line"><span>{profile.name||text('我的档案','My profile')}</span><span>{profile.date} · {profile.calendar==='lunar'?text('农历','Lunar'):text('公历','Gregorian')} · {profile.time||text('时刻未知','Time unknown')} · {profile.place??''} · {profile.timeZone}</span></div>{children(profile,state.data.versions.filter(p=>!profile.id||p.id===profile.id||(!p.id&&profile.id==='birth:legacy')))}</>}
   </>
   return bare?<>{content}</>:<SymbolicShell module={module} title={title} subtitle={subtitle}>{content}</SymbolicShell>
 }
 
-export function BirthForm({ owner, initial, onSaved, onCancel, onDraftStarted }: { owner: string; initial: BirthProfile|null; onSaved: () => void; onCancel?: () => void; onDraftStarted?: () => void }) {
+export function BirthForm({ owner, initial, onSaved, onCancel, onDraftStarted, personalChart = false }: { personalChart?: boolean; owner: string; initial: BirthProfile|null; onSaved: () => void; onCancel?: () => void; onDraftStarted?: () => void }) {
   const { text } = useSymbolicCopy()
   const [input,setInput] = useState<BirthInput>(() => initial ?? emptyBirthInput())
   const [baseVersion] = useState(() => initial?.version ?? null)
@@ -47,23 +48,38 @@ export function BirthForm({ owner, initial, onSaved, onCancel, onDraftStarted }:
       setError(e instanceof Error && e.message === 'Profile changed in another tab' ? text('另一页面已更新档案。你的草稿仍在，请先复制需要的内容，再关闭编辑核对最新版本。','Another page updated this profile. Your draft is retained. Copy anything you need, then close the editor to review the latest version.') : copy?text(...copy):text('保存失败。请检查存储权限或账户是否已切换，再重试。','Save failed. Check storage permissions or account changes and retry.'))
     } finally {setBusy(false)}
   }
-  return <form className="symbolic-form" onFocus={onDraftStarted} onSubmit={event=>void submit(event)}>
-    <div className="symbolic-section-head"><div><span className="symbolic-eyebrow">01 / {text('建立档案','YOUR DETAILS')}</span><h2>{initial ? text('编辑出生档案','Edit birth profile') : text('从你的出生时刻开始','Begin with your birth details')}</h2></div>{onCancel && <button type="button" className="symbolic-icon-button" aria-label={text('关闭编辑','Close editor')} onClick={onCancel}><X size={18}/></button>}</div>
+  return <form id="birth-form" className="symbolic-form" onFocus={onDraftStarted} onSubmit={event=>void submit(event)}>
+    {(!personalChart || initial || onCancel) && <div className="symbolic-section-head"><div><span className="symbolic-eyebrow">01 / {text('建立档案','YOUR DETAILS')}</span><h2>{initial ? text('编辑出生档案','Edit birth profile') : text('从你的出生时刻开始','Begin with your birth details')}</h2></div>{onCancel && <button type="button" className="symbolic-icon-button" aria-label={text('关闭编辑','Close editor')} onClick={onCancel}><X size={18}/></button>}</div>}
     <div className="symbolic-form-grid">
-      <label>{text('称呼（可选）','Name (optional)')}<input value={input.name} maxLength={60} onChange={e=>change('name',e.target.value)} autoComplete="off"/></label>
-      <label>{text('与我的关系（可选）','Relationship (optional)')}<input value={input.relationship??''} maxLength={40} placeholder={text('自己、家人、朋友…','Self, family, friend…')} onChange={e=>change('relationship',e.target.value)}/></label>
-      <label>{text('历法','Calendar')}<select value={input.calendar} onChange={e=>change('calendar',e.target.value as BirthInput['calendar'])}><option value="solar">{text('公历','Gregorian')}</option><option value="lunar">{text('中国农历','Chinese lunar')}</option></select></label>
+      <label>{text('历法','Calendar')}<select className="birth-calendar" value={input.calendar} onChange={e=>change('calendar',e.target.value as BirthInput['calendar'])}><option value="solar">{text('公历','Gregorian')}</option><option value="lunar">{text('中国农历','Chinese lunar')}</option></select></label>
       <label>{text('出生日期 · YYYY-MM-DD','Birth date · YYYY-MM-DD')}<input required value={input.date} placeholder="YYYY-MM-DD" inputMode="numeric" onChange={e=>change('date',e.target.value.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'))}/></label>
       <label>{text('出生时刻（可留空）','Birth time (optional)')}<input type="time" value={input.time} onChange={e=>change('time',e.target.value)}/></label>
       <BirthplaceSearch value={input.place??''} onChange={place=>{change('place',place);setPlaceNeedsReview(true)}} onManual={()=>setAdvanced(true)} onSelect={place=>{setInput(prev=>({...prev,place:place.name,latitude:place.lat,longitude:place.lon,timeZone:place.zone}));setPlaceNeedsReview(false)}}/>
-<label>{text('大运顺逆计算参数','Luck-cycle direction parameter')}<select value={input.direction} onChange={e=>change('direction',e.target.value as BirthInput['direction'])}><option value="">{text('不提供 · 暂不计算大运','Unspecified · no luck cycles')}</option><option value="male">{text('男命规则','Traditional male rule')}</option><option value="female">{text('女命规则','Traditional female rule')}</option></select></label>
+      <div className="birth-zone"><span>{text('出生地时区','Birthplace time zone')}</span>
+        <strong>{input.timeZone}</strong>
+        <button type="button" className="symbolic-text-button" onClick={()=>setAdvanced(true)}>{text('手动校正','Adjust manually')}</button>
+      </div>
+      {!personalChart && <label>{text('大运顺逆计算参数','Luck-cycle direction parameter')}<select value={input.direction} onChange={e=>change('direction',e.target.value as BirthInput['direction'])}><option value="">{text('不提供 · 暂不计算大运','Unspecified · no luck cycles')}</option><option value="male">{text('男命规则','Traditional male rule')}</option><option value="female">{text('女命规则','Traditional female rule')}</option></select></label>}
     </div>
+    {!personalChart && <div className="symbolic-form-grid birth-optional">
+      <label>{text('称呼（可选）','Name (optional)')}<input value={input.name} maxLength={60} onChange={e=>change('name',e.target.value)} autoComplete="off"/></label>
+      <label>{text('与我的关系（可选）','Relationship (optional)')}<input value={input.relationship??''} maxLength={40} placeholder={text('自己、家人、朋友…','Self, family, friend…')} onChange={e=>change('relationship',e.target.value)}/></label>
+    </div>}
     {placeNeedsReview&&<p className="symbolic-note" role="status">{text('地点名称已改变。请选择下方匹配城市，或展开校正项，核对时区与坐标。','The place name changed. Choose a matching city or open the adjustments to verify its time zone and coordinates.')} <button type="button" className="symbolic-text-button" onClick={()=>setAdvanced(true)}>{text('展开校正','Open adjustments')}</button></p>}
-    <details className="birth-advanced" open={advanced} onToggle={event=>setAdvanced(event.currentTarget.open)}><summary>{text('校正时区、坐标与排盘规则','Adjust time zone, coordinates and chart rules')}</summary><div className="symbolic-form-grid">
+    <details className="birth-advanced" open={advanced} onToggle={event=>{
+      const details=event.currentTarget
+      setAdvanced(details.open)
+      if(details.open) details.querySelector('.symbolic-form-grid')?.scrollIntoView?.({block:'nearest'})
+    }}><summary>{personalChart ? text('高级设置 · 时区、坐标与共享资料','Advanced · Time zone, coordinates and shared details') : text('校正时区、坐标与排盘规则','Adjust time zone, coordinates and chart rules')}</summary><div className="symbolic-form-grid">
       <label>{text('出生地时区','Birthplace time zone')}<input required list="symbolic-zones" value={input.timeZone} onChange={e=>change('timeZone',e.target.value)}/><datalist id="symbolic-zones">{['Asia/Shanghai','Asia/Hong_Kong','Asia/Tokyo','Europe/London','America/New_York','America/Los_Angeles','+08:00','+00:00'].map(v=><option key={v} value={v}/>)}</datalist></label>
       <label>{text('纬度（北为正，可留空）','Latitude (north positive, optional)')}<input type="number" step="any" min={-90} max={90} value={input.latitude ?? ''} onChange={e=>change('latitude',e.target.value===''?null:Number(e.target.value))}/></label>
       <label>{text('经度（东为正，可留空）','Longitude (east positive, optional)')}<input type="number" step="any" min={-180} max={180} value={input.longitude ?? ''} onChange={e=>change('longitude',e.target.value===''?null:Number(e.target.value))}/></label>
-<label>{text('日柱换日规则','Day-pillar boundary')}<select value={input.zi} onChange={e=>change('zi',Number(e.target.value) as 1|2)}><option value={2}>{text('子正 · 00:00 换日','Midnight · 00:00')}</option><option value={1}>{text('子初 · 23:00 换日','Early Zi · 23:00')}</option></select></label>
+      {personalChart && <>
+      <label>{text('称呼（可选）','Name (optional)')}<input value={input.name} maxLength={60} onChange={e=>change('name',e.target.value)} autoComplete="off"/></label>
+      <label>{text('与我的关系（可选）','Relationship (optional)')}<input value={input.relationship??''} maxLength={40} placeholder={text('自己、家人、朋友…','Self, family, friend…')} onChange={e=>change('relationship',e.target.value)}/></label>
+      <label>{text('大运顺逆计算参数','Luck-cycle direction parameter')}<select value={input.direction} onChange={e=>change('direction',e.target.value as BirthInput['direction'])}><option value="">{text('不提供 · 暂不计算大运','Unspecified · no luck cycles')}</option><option value="male">{text('男命规则','Traditional male rule')}</option><option value="female">{text('女命规则','Traditional female rule')}</option></select></label>
+      </>}
+      <label>{text('日柱换日规则','Day-pillar boundary')}<select value={input.zi} onChange={e=>change('zi',Number(e.target.value) as 1|2)}><option value={2}>{text('子正 · 00:00 换日','Midnight · 00:00')}</option><option value={1}>{text('子初 · 23:00 换日','Early Zi · 23:00')}</option></select></label>
     </div>{placeNeedsReview&&<button type="button" className="symbolic-button" onClick={()=>setPlaceNeedsReview(false)}>{text('已核对时区与坐标','Time zone and coordinates verified')}</button>}</details>
     {input.calendar === 'lunar' && <label className="symbolic-check"><input type="checkbox" checked={input.leapMonth} onChange={e=>change('leapMonth',e.target.checked)}/>{text('这是闰月','This is a leap month')}</label>}
     <p className="symbolic-note">{text('不知道时刻可以留空：不推定时柱、上升或宫位。八字以北京标准时间排盘；星座以出生地时区换算。','Leave unknown time blank: no hour pillar, ascendant or houses will be inferred. BaZi uses Beijing standard time; astrology converts your birthplace time zone.')}</p>

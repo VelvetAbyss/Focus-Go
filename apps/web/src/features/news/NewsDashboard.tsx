@@ -193,6 +193,11 @@ const NewsCard = ({
   }, [source.id])
 
   const items = state.response?.items ?? []
+  const storyDetail = (item: NewsItem) => {
+    const info = item.extra?.info
+    if (info && !/^(今日热门|今日热榜|热门|热榜|今日热点|trending|hot today)$/i.test(info.trim())) return info
+    return item.pubDate ? formatUpdatedTime(item.pubDate, t, language) : null
+  }
   const list = useRef<HTMLOListElement>(null)
   // Split the available reading area into whole headlines. Long stories can
   // take two lines plus a timestamp without exposing part of the next row.
@@ -202,7 +207,7 @@ const NewsCard = ({
     const observer = new ResizeObserver(([entry]) => {
       const height = entry.contentRect.height
       if (height <= 0) return
-      const minRow = density === 'compact' ? 53 : 58
+      const minRow = density === 'compact' ? 60 : 66
       el.style.setProperty('--visible-stories', String(Math.max(1, Math.floor(height / minRow))))
     })
     observer.observe(el)
@@ -230,20 +235,21 @@ const NewsCard = ({
           <SourceIcon source={source} />
           <strong>{source.name}</strong>
         </a>
+      </header>
+
+      <div className="news-card__meta">
+        <span className="news-card__meta-type">{source.type === 'hottest' ? t('news.cat.hot') : t('news.typeTimeline')}</span>
+        <span role="status">{state.loading ? t('news.loading') : formatUpdatedTime(state.response?.updatedTime, t, language)}</span>
         <button
           type="button"
           className="news-icon-button"
           onClick={() => onRefresh(source.id)}
           aria-label={t('news.refreshSource', { name: source.name })}
           disabled={state.loading}
+          aria-busy={state.loading}
         >
-          <RefreshCw size={14} aria-hidden="true" className={state.loading ? 'is-spinning' : undefined} />
+          <RefreshCw size={16} aria-hidden="true" className={state.loading ? 'is-spinning' : undefined} />
         </button>
-      </header>
-
-      <div className="news-card__meta">
-        <span className="news-card__meta-type">{source.type === 'hottest' ? t('news.cat.hot') : t('news.typeTimeline')}</span>
-        <span>{formatUpdatedTime(state.response?.updatedTime, t, language)}</span>
         {isCached ? <span>{t('news.cached')}</span> : null}
       </div>
 
@@ -263,19 +269,20 @@ const NewsCard = ({
       {/* News list */}
       {items.length ? (
         <ol ref={list} className="news-card__list">
-          {items.map((item, index) => (
+          {items.map((item, index) => {
+            const detail = storyDetail(item)
+            return (
             <li key={`${source.id}-${item.id}`} className={index < 3 ? 'is-top' : undefined}>
               <a href={getStoryHref(item)} target="_blank" rel="noopener noreferrer" title={item.extra?.hover || item.title}>
                 <span className="news-card__rank">{index + 1}</span>
                 <span className="news-card__story">
                   <strong>{item.title}</strong>
-                  {item.extra?.info || item.pubDate ? (
-                    <small>{item.extra?.info || formatUpdatedTime(item.pubDate, t, language)}</small>
-                  ) : null}
+                  {detail && <small>{detail}</small>}
                 </span>
               </a>
             </li>
-          ))}
+            )
+          })}
         </ol>
       ) : null}
 
@@ -385,7 +392,7 @@ const SourceManager = ({
   onToggleCustom: (id: string) => void
   onDensityChange: (d: NewsDensity) => void
 }) => {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const grouped = useMemo(() => {
     const map: Record<NewsCategory, NewsSource[]> = { hot: [], tech: [], finance: [], world: [] }
     sources.forEach((s) => { map[s.category]?.push(s) })
@@ -399,12 +406,12 @@ const SourceManager = ({
       <div
         key={source.id}
         className={`news-dashboard__source-item${enabled ? ' is-enabled' : ''}`}
-        style={{ '--news-accent': source.accent } as CSSProperties}
       >
         <button
           type="button"
           className="news-dashboard__source-toggle"
           onClick={() => onToggle(source.id)}
+          title={`${source.name} · ${language === 'zh' ? (enabled ? '已启用' : '未启用') : enabled ? 'Enabled' : 'Disabled'}`}
           aria-pressed={enabled}
         >
           <span>{source.name}</span>
@@ -425,9 +432,13 @@ const SourceManager = ({
   }
 
   return (
-    <aside className="news-dashboard__manager" aria-label="Manage news sources">
+    <aside className="news-dashboard__manager" aria-label={language === 'zh' ? '管理新闻来源' : 'Manage news sources'}>
       <div className="news-dashboard__manager-header">
         <span>{t('news.sourceManager')}</span>
+        <small className="news-dashboard__key">
+          <Check size={14} aria-hidden />{language === 'zh' ? '已启用' : 'Enabled'}
+          <Star size={14} aria-hidden />{language === 'zh' ? '收藏到自选' : 'Add to Custom'}
+        </small>
         <div className="news-dashboard__density" aria-label="News density">
           {(['comfortable', 'compact'] as const).map((d) => (
             <button
@@ -444,7 +455,7 @@ const SourceManager = ({
 
       {(Object.entries(grouped) as [NewsCategory, NewsSource[]][]).map(([cat, catSources]) => (
         catSources.length ? (
-          <div key={cat} className="news-dashboard__source-group">
+          <div key={cat} data-category={cat} className="news-dashboard__source-group">
             <p className="news-dashboard__source-group-label">{t(CATEGORY_GROUP_LABEL_KEYS[cat])}</p>
             <div className="news-dashboard__source-grid">
               {catSources.map(renderSourceButton)}

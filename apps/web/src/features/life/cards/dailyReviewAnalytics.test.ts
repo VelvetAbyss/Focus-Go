@@ -143,6 +143,8 @@ describe('buildDailyReviewAnalytics', () => {
     expect(result.summary.focusMinutes).toBe(50)
     expect(result.summary.focusPresenceMinutes).toBe(50)
     expect(result.summary.diaryWritten).toBe(true)
+    expect(result.summary.diaryCount).toBe(1)
+    expect(result.summary.completedSessions).toBe(1)
     expect(result.summary.noteChars).toBe(120)
     expect(result.completedTasks).toHaveLength(1)
     expect(result.completedTasks[0]?.title).toBe('Ship card')

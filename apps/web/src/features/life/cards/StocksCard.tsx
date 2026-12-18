@@ -1,7 +1,7 @@
+import { useContext } from 'react'
 import { useI18n } from '../../../shared/i18n/useI18n'
-import { useWidgetSummary } from '../../dashboard/widgetPresentation'
+import { useWidgetSummary, WidgetExpandedContext } from '../../dashboard/widgetPresentation'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { motion } from 'motion/react'
 import Card from '../../../shared/ui/Card'
 import Dialog from '../../../shared/ui/Dialog'
 import Button from '../../../shared/ui/Button'
@@ -9,9 +9,17 @@ import { AppNumber } from '../../../shared/ui/AppNumber'
 import type { StockItem } from '../../../data/models/types'
 import { stocksRepo } from '../../../data/repositories/stocksRepo'
 import { hasTwelveDataKey, searchRemoteStocks, type RemoteStockCandidate } from '../stocksApi'
-import { DURATION } from '../../../shared/motion/tokens'
+const signed = (value?: number, unit = '') => value == null ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(2)}${unit}`
+const quoteClass = (value?: number) => !value ? '' : value > 0 ? 'is-up' : 'is-down'
+const price = (stock: StockItem) => {
+  if (stock.lastPrice == null) return '—'
+  const symbol = stock.currency === 'USD' ? '$' : stock.currency === 'CNY' ? '¥' : `${stock.currency} `
+  return symbol + stock.lastPrice.toFixed(2)
+}
+
 
 const StocksCard = () => {
+  const expanded = useContext(WidgetExpandedContext)
   const zh = useI18n().language === 'zh'
   const [open, setOpen] = useState(false)
   const [stocks, setStocks] = useState<StockItem[]>([])
@@ -23,7 +31,14 @@ const StocksCard = () => {
   const searchAreaRef = useRef<HTMLDivElement | null>(null)
 
   const selected = useMemo(() => stocks.find((item) => item.id === selectedId) ?? null, [stocks, selectedId])
-  const gainers = stocks.filter((item) => (item.changePercent ?? 0) >= 0).length
+  const gainers = stocks.filter((item) => (item.changePercent ?? 0) > 0).length
+  const points = selected?.chartPoints ?? []
+  const low = Math.min(...points)
+  const high = Math.max(...points)
+  const isSession = points.length === 4 && points[1] === low && points[2] === high
+  const names = isSession
+    ? (zh ? ['开盘', '最低', '最高', '收盘'] : ['Open', 'Low', 'High', 'Close'])
+    : (zh ? ['起点', '第 2 点', '第 3 点', '终点'] : ['Start', '2', '3', 'End'])
 
   const loadStocks = async () => {
     const rows = await stocksRepo.list()
@@ -31,7 +46,11 @@ const StocksCard = () => {
     setSelectedId((current) => current ?? rows[0]?.id ?? null)
   }
 
-  useWidgetSummary({ value: String(stocks.length), detail: selected ? `${selected.symbol} · ${typeof selected.lastPrice === 'number' ? '$' + selected.lastPrice.toFixed(2) : '—'}` : '', items: stocks.slice(0, 3).map(item => `${item.symbol} · ${typeof item.lastPrice === 'number' ? '$' + item.lastPrice.toFixed(2) : '—'}`) })
+  useWidgetSummary({
+    value: String(stocks.length),
+    detail: selected ? `${selected.symbol} · ${price(selected)} · ${signed(selected.changePercent, '%')}` : '',
+    items: stocks.filter(item => item !== selected).slice(0, 3).map(item => `${item.symbol} · ${price(item)}`),
+  })
 
   useEffect(() => {
     void loadStocks()
@@ -51,7 +70,7 @@ const StocksCard = () => {
 
   const handleSearch = async () => {
     if (!hasTwelveDataKey()) {
-      setHint('Add your Twelve Data API key in Settings → Integrations to enable live stock search.')
+      setHint(zh ? '请先在设置的连接页面填写 Twelve Data API 密钥。' : 'Add your Twelve Data API key in Settings → Integrations to enable live stock search.')
       return
     }
     const nextQuery = query.trim()
@@ -61,7 +80,7 @@ const StocksCard = () => {
     try {
       setResults(await searchRemoteStocks(nextQuery))
     } catch {
-      setHint('Stock search failed. Try another symbol.')
+      setHint(zh ? '暂时无法查询，请更换代码重试。' : 'Stock search failed. Try another symbol.')
     } finally {
       setSearching(false)
     }
@@ -103,17 +122,11 @@ const StocksCard = () => {
         <div className="life-card__body">
           {stocks.length > 0 ? (
             <div className="life-stocks__ticker-list">
-              {stocks.slice(0, 4).map((item) => (
+              {(expanded ? stocks : stocks.slice(0, 4)).map((item) => (
                 <div key={item.id} className="life-stocks__ticker-row">
-                  <span className="life-stocks__ticker-sym">{item.symbol}</span>
-                  <span className="life-stocks__ticker-line" />
-                  {typeof item.lastPrice === 'number' ? (
-                    <span className={`life-stocks__ticker-price ${(item.changePercent ?? 0) >= 0 ? 'is-up' : 'is-down'}`}>
-                      ${item.lastPrice.toFixed(2)}
-                    </span>
-                  ) : (
-                    <span className="life-stocks__ticker-price">—</span>
-                  )}
+                  <span className="life-stocks__ticker-sym" title={item.symbol}>{item.symbol}</span>
+                  <span className="life-stocks__ticker-price">{price(item)}</span>
+                  <span className={`life-stocks__ticker-price ${quoteClass(item.changePercent)}`}>{signed(item.changePercent, '%')}</span>
                 </div>
               ))}
             </div>
@@ -127,10 +140,9 @@ const StocksCard = () => {
           )}
 
           <div className="life-card__stats">
-            <div className="life-stat">
-              <span className="life-stat__value"><AppNumber value={stocks.length} animated /></span>
-              <span className="life-stat__label">{zh ? '关注' : 'watching'}</span>
-            </div>
+            <button type="button" className="life-inline-link" onClick={(event) => { event.stopPropagation(); setOpen(true) }}>
+              {zh ? (stocks.length ? `查看全部 ${stocks.length} 只` : '添加自选股') : (stocks.length ? `View all ${stocks.length} stocks` : 'Add a stock')}
+            </button>
             <div className="life-stat life-stat--muted">
               <span className="life-stat__value"><AppNumber value={gainers} animated /></span>
               <span className="life-stat__label">{zh ? '上涨' : 'positive'}</span>
@@ -142,10 +154,10 @@ const StocksCard = () => {
       <Dialog open={open} onClose={() => setOpen(false)} panelClassName="life-modal__panel" contentClassName="life-modal__content">
         <div className="life-modal__header">
           <div>
-            <p className="life-modal__eyebrow">MARKETS</p>
-            <h2 className="life-modal__title">Stocks</h2>
+            <p className="life-modal__eyebrow">{zh ? '市场' : 'Markets'}</p>
+            <h2 className="life-modal__title">{zh ? '自选股' : 'Stocks'}</h2>
           </div>
-          <button type="button" className="life-modal__close" onClick={() => setOpen(false)} aria-label="Close">
+          <button type="button" className="life-modal__close" onClick={() => setOpen(false)} aria-label={zh ? '关闭' : 'Close'}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
           </button>
         </div>
@@ -157,10 +169,10 @@ const StocksCard = () => {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter') void handleSearch() }}
-              placeholder="Search symbol or company…"
+              placeholder={zh ? '搜索股票代码或公司…' : 'Search symbol or company…'}
             />
             <Button type="button" onClick={() => void handleSearch()} disabled={searching}>
-              {searching ? 'Searching…' : 'Search'}
+              {searching ? (zh ? '查询中…' : 'Searching…') : (zh ? '搜索' : 'Search')}
             </Button>
           </div>
 
@@ -183,18 +195,18 @@ const StocksCard = () => {
 
         <div className="life-modal__body">
           <aside className="life-modal__sidebar">
-            {stocks.length === 0 ? <p className="life-search__hint">No symbols yet. Search to add one.</p> : null}
+            {stocks.length === 0 ? <p className="life-search__hint">{zh ? '搜索并添加第一只自选股。' : 'No symbols yet. Search to add one.'}</p> : null}
             {stocks.map((item) => (
               <button key={item.id} type="button" className={`life-modal__list-item${selectedId === item.id ? ' is-active' : ''}`} onClick={() => setSelectedId(item.id)}>
                 <div className="life-modal__stock-badge">
-                  <span className="life-modal__stock-symbol">{item.symbol}</span>
+                  <span aria-hidden="true" className="life-modal__stock-symbol">{item.symbol.slice(0, 1)}</span>
                 </div>
                 <div className="life-modal__list-meta">
                   <strong>{item.symbol}</strong>
                   <p>{item.name}</p>
                 </div>
-                <span className={`life-modal__stock-price ${(item.changePercent ?? 0) >= 0 ? 'is-up' : 'is-down'}`}>
-                  {typeof item.lastPrice === 'number' ? `$${item.lastPrice.toFixed(2)}` : '—'}
+                <span className={`life-modal__stock-price ${quoteClass(item.changePercent)}`}>
+                  {price(item)}
                 </span>
               </button>
             ))}
@@ -207,59 +219,59 @@ const StocksCard = () => {
                   <div className="life-modal__stocks-hero-text">
                     <h3 className="life-modal__detail-title">{selected.symbol}</h3>
                     <p className="life-modal__detail-author">{selected.name}</p>
-                    <p className="life-modal__detail-meta">{selected.exchange ?? 'Unknown exchange'} · {selected.currency}</p>
+                    <p className="life-modal__detail-meta">{selected.exchange ?? (zh ? '交易所未收录' : 'Unknown exchange')} · {selected.currency}</p>
                   </div>
                   {typeof selected.lastPrice === 'number' ? (
                     <div className="life-modal__stocks-price">
-                      <strong>${selected.lastPrice.toFixed(2)}</strong>
-                      <span className={(selected.changePercent ?? 0) >= 0 ? 'is-up' : 'is-down'}>
-                        {(selected.change ?? 0) >= 0 ? '+' : ''}{(selected.change ?? 0).toFixed(2)}
-                        {' / '}
-                        {(selected.changePercent ?? 0) >= 0 ? '+' : ''}{(selected.changePercent ?? 0).toFixed(2)}%
+                      <strong>{price(selected)}</strong>
+                      <span className={quoteClass(selected.changePercent)}>
+                        {signed(selected.change)} · {signed(selected.changePercent, '%')}
                       </span>
                     </div>
                   ) : null}
                 </div>
 
-                {selected.chartPoints?.length ? (
-                  <div className="life-stock-chart" aria-hidden="true">
-                    {selected.chartPoints.map((point, index) => (
-                      <motion.span
-                        key={`${selected.id}-${index}`}
-                        className="life-stock-chart__bar"
-                        style={{ height: `${Math.max(18, Math.round(point % 80) + 18)}px` }}
-                        initial={{ scaleY: 0 }}
-                        animate={{ scaleY: 1 }}
-                        transition={{ duration: DURATION.base, delay: index * 0.04 }}
-                      />
-                    ))}
-                  </div>
-                ) : null}
+                {points.length === 4 && (
+                  <figure className="life-quote">
+                    <figcaption>{isSession ? (zh ? '单日行情' : 'Session prices') : (zh ? '历史采样' : 'Price samples')} · {selected.currency}
+                      {selected.lastSyncedAt ? <span>{zh ? '更新于 ' : 'Updated '}{new Date(selected.lastSyncedAt).toLocaleString(zh ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> : <span>{zh ? '未记录时间' : 'Time unavailable'}</span>}
+                    </figcaption>
+                    <div className="life-stock-chart">
+                      {points.map((point, index) => (
+                        <div key={names[index]}>
+                          <strong>{point.toFixed(2)}</strong>
+                          <span aria-hidden="true" className="life-stock-chart__bar" style={{ height: high === low ? 48 : 16 + 64 * (point - low) / (high - low) }} />
+                          {names[index]}
+                        </div>
+                      ))}
+                    </div>
+                  </figure>
+                )}
 
                 <label className="life-field">
-                  <span>Note</span>
+                  <span>{zh ? '备注' : 'Note'}</span>
                   <textarea
                     className="life-field__textarea"
                     value={selected.note ?? ''}
                     onChange={(event) => void handlePatch({ note: event.target.value })}
-                    placeholder="Why are you tracking this symbol?"
+                    placeholder={zh ? '写下关注这只股票的原因' : 'Why are you tracking this symbol?'}
                   />
                 </label>
 
                 <label className="life-field life-field--inline">
-                  <span>Pinned</span>
+                  <span>{zh ? '置顶' : 'Pinned'}</span>
                   <input type="checkbox" checked={selected.pinned} onChange={(event) => void handlePatch({ pinned: event.target.checked })} />
                 </label>
 
                 <div className="life-modal__detail-actions">
                   <Button type="button" className="button button--ghost" onClick={() => void handleRemove(selected.id)}>
-                    Remove
+                    {zh ? '移出自选股' : 'Remove'}
                   </Button>
                 </div>
               </>
             ) : (
               <div className="life-modal__empty">
-                <p>Select a symbol to view quote details and notes.</p>
+                <p>{zh ? '选择一只股票查看行情与备注。' : 'Select a symbol to view quote details and notes.'}</p>
               </div>
             )}
           </div>

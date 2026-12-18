@@ -1,5 +1,5 @@
-import { useWidgetSummary } from '../dashboard/widgetPresentation'
-import { useEffect, useId, useRef, useState } from 'react'
+import { WidgetExpandedContext, useWidgetSummary } from '../dashboard/widgetPresentation'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeftRight, Copy, Maximize2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ROUTES } from '../../app/routes/routes'
@@ -64,6 +64,7 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
   const request = useRef(0)
   const id = useId()
   const sourceRef = useRef<HTMLTextAreaElement>(null)
+  const dashboardExpanded = useContext(WidgetExpandedContext)
   const actualSource = resolveSource(source, input)
   const languageName = (code: string) => {
     const entry = LANGUAGES.find(item => item.id === code)
@@ -160,7 +161,8 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
             </button>
           ))}
         </div>
-        <span className="translation-meta">{label('免费机翻', 'Free machine translation')}</span>
+        {dashboardExpanded && <Link className="translation-link" to={ROUTES.TRANSLATION}>{label('打开翻译页', 'Full page')}</Link>}
+        <span className="translation-meta" role="status">{mode === 'online' ? label('免费机翻', 'Free machine translation') : !offlineSupported ? label('暂不支持', 'Unavailable') : missing.length ? label('待下载', 'Download needed') : label('已就绪', 'Ready')}</span>
       </div>
       <div className="translation-languages">
         <label>
@@ -185,10 +187,13 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
       </div>
       <p className="translation-notice" id={`${id}-notice`}>
         {mode === 'online'
-          ? label('发送至 MyMemory，服务商会保存文本。敏感内容请选离线。匿名免费额度 5,000 字符/天，用尽即停止。', 'Sent to MyMemory, which retains submitted text. Use offline for sensitive content. Anonymous quota: 5,000 characters/day; stops at the limit.')
+          ? label('发送至 MyMemory，服务商会保存文本。敏感内容请选离线。', 'Sent to MyMemory, which retains submitted text. Use offline for sensitive content.')
           : label('使用已下载的语言包，文本留在本机。清理浏览器数据后需要重新下载。', 'Uses downloaded packs; text stays on this device. Clearing browser data removes packs.')}
       </p>
       {mode === 'online' && !connected && <button type="button" className="translation-link" onClick={() => changeChoice({ mode: 'offline' })}>{label('当前无网络，切换离线翻译', 'No connection. Switch to offline translation')}</button>}
+      {mode === 'offline' && (!offlineSupported
+        ? <p className="translation-notice">{label('离线支持中、英、德、法、西语，其他语种请选择在线模式。', 'Offline supports Chinese, English, German, French and Spanish. Use online for other languages.')}</p>
+        : missing.length > 0 && <div className="translation-pack-prompt"><span>{label('所选语向尚缺', 'Missing packs')}: {missing.map(pack => pack.id).join(', ')}</span><button type="button" disabled={!!busy || !connected} onClick={() => void download(missing)}>{label('下载', 'Download')} · {mb(missing.reduce((sum, pack) => sum + packSize(pack), 0))}</button></div>)}
       <div className="translation-texts">
         <div className="translation-pane">
           <label htmlFor={`${id}-source`}>{label('原文', 'Source')}</label>
@@ -200,9 +205,14 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
               event.preventDefault()
               if (!event.repeat) void translate()
             }} />
-          <div className="translation-pane-foot"><span>{input.length.toLocaleString()} / 20,000</span><button type="button" onClick={() => { invalidate(); setInput('') }} disabled={!input}>{label('清空', 'Clear')}</button></div>
+          <div className="translation-pane-foot"><div className="translation-limits"><span>{label('单次输入', 'Input')} {input.length.toLocaleString()} / 20,000</span>{mode === 'online' && <span>{label('每日在线上限 5,000 字符', 'Online limit 5,000 characters/day')}</span>}</div><button type="button" onClick={() => { invalidate(); setInput('') }} disabled={!input}>{label('清空', 'Clear')}</button></div>
         </div>
-        <div className="translation-pane translation-pane--result">
+      <div className="translation-submit">
+        {busy ? <button type="button" onClick={cancel}><X size={14} />{label('取消', 'Cancel')}</button>
+          : <button type="button" className="translation-primary" disabled={!canTranslate} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => void translate()}>{label('翻译', 'Translate')}<span aria-hidden="true">Ctrl / ⌘ ↵</span></button>}
+        <span role="status" aria-live="polite" className="translation-meta">{progress || (!input.trim() ? label('输入原文后即可翻译', 'Enter text to translate') : route.length > 1 && mode === 'offline' ? label('经英语中转，可能损失部分准确度', 'Via English; some accuracy may be lost') : '')}</span>
+      </div>
+        <div className="translation-pane translation-pane--result" data-empty={!result}>
           <label htmlFor={`${id}-result`}>{label('译文', 'Translation')}</label>
           <textarea id={`${id}-result`} value={result} readOnly placeholder={label('译文显示在这里', 'Your translation appears here')} dir="auto" />
           <div className="translation-pane-foot">
@@ -214,15 +224,7 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
           </div>
         </div>
       </div>
-      <div className="translation-submit">
-        {busy ? <button type="button" onClick={cancel}><X size={14} />{label('取消', 'Cancel')}</button>
-          : <button type="button" className="translation-primary" disabled={!canTranslate} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => void translate()}>{label('翻译', 'Translate')}<span aria-hidden="true">Ctrl / ⌘ ↵</span></button>}
-        <span role="status" aria-live="polite" className="translation-meta">{progress || (route.length > 1 && mode === 'offline' ? label('经英语中转，可能损失部分准确度', 'Via English; some accuracy may be lost') : '')}</span>
-      </div>
       {error && <p role="alert" className="translation-error">{error}</p>}
-      {mode === 'offline' && (!offlineSupported
-        ? <p className="translation-notice">{label('离线支持中、英、德、法、西语，其他语种请选择在线模式。', 'Offline supports Chinese, English, German, French and Spanish. Use online for other languages.')}</p>
-        : missing.length > 0 && <div className="translation-pack-prompt"><span>{label('所选语向尚缺', 'Missing packs')}: {missing.map(pack => pack.id).join(', ')}</span><button type="button" disabled={!!busy || !connected} onClick={() => void download(missing)}>{label('下载', 'Download')} · {mb(missing.reduce((sum, pack) => sum + packSize(pack), 0))}</button></div>)}
       {target === 'en' && result && <details className="translation-details">
         <summary>{label('商务表达调整', 'Business style')}</summary>
         <p className="translation-notice">{label('使用本机规则提供措辞建议，逐条预览后采用。仅处理部分英文表达，请自行核对语境。', 'Local rules offer wording suggestions for review. Limited English patterns; check the context before applying.')}</p>
@@ -255,13 +257,16 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
     </div>
   )
 
-  useWidgetSummary({ value: `${source === 'auto' ? label('自动', 'Auto') : languageName(source)} → ${languageName(target)}`, detail: error || progress || result || input || label('随手译一段', 'Across languages') })
+  useWidgetSummary({
+    value: result || input,
+    detail: error || progress || `${source === 'auto' ? label('自动', 'Auto') : languageName(source)} → ${languageName(target)}`,
+  })
 
   if (fullPage) return editor
 
   return <Dialog open={expanded} onOpenChange={setExpanded}>
     <Card title={label('翻译', 'Translate')} eyebrow={label('随手译一段', 'Across languages')} className="translation-card"
-      actions={<><Link className="translation-link" to={ROUTES.TRANSLATION}>{label('详情页', 'Full page')}</Link><DialogTrigger asChild><button type="button" className="translation-icon" aria-label={label('展开翻译', 'Expand translation')} title={label('展开翻译', 'Expand translation')}><Maximize2 size={16} /></button></DialogTrigger></>}>
+      actions={!dashboardExpanded && <><Link className="translation-link" to={ROUTES.TRANSLATION}>{label('详情页', 'Full page')}</Link><DialogTrigger asChild><button type="button" className="translation-icon" aria-label={label('展开翻译', 'Expand translation')} title={label('展开翻译', 'Expand translation')}><Maximize2 size={16} /></button></DialogTrigger></>}>
       {!expanded ? editor : <button className="translation-link" type="button" onClick={() => setExpanded(false)}>{label('翻译窗口已展开 · 返回卡片', 'Workspace expanded · Return to card')}</button>}
     </Card>
     <DialogContent className="translation-dialog" closeLabel={label('关闭', 'Close')}>

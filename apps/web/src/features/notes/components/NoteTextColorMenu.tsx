@@ -33,7 +33,7 @@ export function NoteTextColorMenu({ editor }: { editor: Editor }) {
         <Baseline size={17} style={{ color: current || undefined }} />
       </button>
     </PopoverTrigger>
-    <PopoverContent {...focus.contentProps} className="note-text-color-menu" align="start">
+    <PopoverContent {...focus.contentProps} className="note-text-color-menu" side="right" align="center" collisionPadding={12}>
       <div className="note-text-color-menu__label">{label}</div>
       <div role="group" aria-label={label} onKeyDown={(event) => {
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -50,7 +50,7 @@ export function NoteTextColorMenu({ editor }: { editor: Editor }) {
             runNoteAction(editor, chain => color.value ? chain.setColor(color.value) : chain.unsetColor())
             setOpen(false)
           }}>
-          <span className="note-text-color-menu__sample" style={{ color: color.value || undefined }}>A</span>
+          <span aria-hidden="true" className="note-text-color-menu__sample" style={{ background: color.value || undefined }} />
           <span>{language === 'zh' ? color.zh : color.en}</span>
           {current === color.value ? <Check size={14} /> : null}
         </button>)}
