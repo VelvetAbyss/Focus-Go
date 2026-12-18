@@ -173,8 +173,13 @@ test('desktop sidebar retains focus while loading and separates navigation from 
   await expect(page).toHaveURL(/\/tasks$/)
   await tasks.press('Space')
   await expect(tasks).toHaveClass(/is-dragging/)
+  // The sensor needs its initial drop target before it can resolve ArrowDown.
+  await expect(page.locator('.focus-sidebar [role="status"]').filter({ hasText: /route:tasks.*route:tasks/ })).toHaveCount(1)
   await page.keyboard.press('ArrowDown')
-  await expect(page.locator('.focus-sidebar__nav a[href="/note"]')).toHaveCSS('transform', /matrix/)
+  // Picking up an item already applies an identity matrix to every sibling.
+  // Drop only once Notes has actually moved up into the previous slot.
+  const notes = page.locator('.focus-sidebar__nav a[href="/note"]')
+  await expect.poll(() => notes.evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42)).toBeLessThan(0)
   await page.keyboard.press('Space')
   await expect(page.locator('.focus-sidebar__nav a[href="/note"] + a[href="/tasks"]')).toBeVisible()
   await expect(page).toHaveURL(/\/tasks$/)
@@ -212,6 +217,10 @@ test('focus duration popover stays on screen and breathing can be cancelled', as
   await expect(dialog.locator('[aria-pressed]')).toHaveCount(6)
   await dialog.locator('[aria-label^="+5"]').click()
   await expect(dialog.locator('[aria-pressed=true]')).toContainText('30')
+  await dialog.getByRole('button', { name: '15min' }).click()
+  await picker.click()
+  await expect(dialog.getByRole('button', { name: '−5 min' })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: '+5 min' })).toBeEnabled()
   await page.keyboard.press('Escape')
   await expect(picker).toBeFocused()
   const breathe = actions.getByRole('button', { name: /Breathe/ })
@@ -223,6 +232,23 @@ test('focus duration popover stays on screen and breathing can be cancelled', as
   await breathe.click()
   await cancel.click()
   await expect(breathe).toBeFocused()
+})
+
+test('a quick focus start keeps the selected mode and Enter controls the primary action', async ({ page }) => {
+  await page.goto('/focus')
+  const actions = page.locator('.focus-zip-timer__actions')
+  const mode = page.locator('.focus-zip-timer__modes').getByRole('button', { name: 'Deep Work' })
+  await mode.click()
+  await actions.getByRole('button', { name: 'Start Focus' }).press('Enter')
+  const pause = actions.getByRole('button', { name: 'Pause', exact: true })
+  await expect(pause).toBeFocused()
+  await expect(mode).toHaveAttribute('aria-pressed', 'true')
+  await expect(mode).toBeDisabled()
+  await expect(page.locator('.sidebar-timer-mini__mode-select')).toHaveValue('deep-work')
+  await page.keyboard.press('Enter')
+  await expect(actions.getByRole('button', { name: 'Resume', exact: true })).toBeFocused()
+  await actions.getByRole('button', { name: 'Reset' }).click()
+  await expect(mode).toBeEnabled()
 })
 
 test('the note outline targets repeated Chinese titles by their position', async ({ page }) => {

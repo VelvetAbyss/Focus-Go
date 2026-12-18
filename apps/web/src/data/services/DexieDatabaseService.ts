@@ -1055,7 +1055,8 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
           dedupeKey: `focus.started:${session.id}`,
         })
       })
-      await enqueueUpsert('focusSessions', session)
+      // The transaction already captured the session in the durable outbox.
+      requestSyncHandoff()
       await finalizeDomainEvent(event)
       return session
     },
@@ -1089,7 +1090,7 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
           dedupeKey: `focus.completed:${next.id}`,
         })
       })
-      await enqueueUpsert('focusSessions', next)
+      requestSyncHandoff()
       await finalizeDomainEvent(event)
       return next
     },

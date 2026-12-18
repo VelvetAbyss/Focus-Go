@@ -30,7 +30,7 @@ const CommandQuickActions = ({ needle, run }: CommandQuickActionsProps) => {
     actions.push({ id: 'focus-pause', label: t('commandPalette.do.pauseFocus'), keywords: 'pause focus timer 暂停 专注', icon: Pause, act: () => void pause() })
   } else if (state.status === 'paused') {
     actions.push({ id: 'focus-resume', label: t('commandPalette.do.resumeFocus'), keywords: 'resume focus timer 继续 专注', icon: Play, act: () => void resume() })
-  } else {
+  } else if (!state.starting) {
     actions.push({
       id: 'focus-start',
       label: t('commandPalette.do.startFocus', { n: state.durationMinutes }),
