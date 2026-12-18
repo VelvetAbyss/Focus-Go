@@ -112,15 +112,6 @@ const SpendCard = () => {
   }, [SpendChartComponent, view])
 
   const todayKey = useMemo(() => toDateKey(now), [now])
-  const totalTodayBase = useMemo(() => {
-    const todayEntries = entries.filter((entry) => entry.dateKey === todayKey)
-    const total = todayEntries.reduce(
-      (sum, entry) => sum + convertToBase(entry.amount, entry.currency, summaryCurrency),
-      0
-    )
-    return { total, count: todayEntries.length }
-  }, [summaryCurrency, entries, todayKey])
-
   const categoriesById = useMemo(() => {
     return new Map(categories.map((category) => [category.id, category]))
   }, [categories])
@@ -131,6 +122,14 @@ const SpendCard = () => {
   const todayEntries = useMemo(
     () => sortedEntries.filter((entry) => entry.dateKey === todayKey),
     [sortedEntries, todayKey]
+  )
+
+  const totalTodayBase = useMemo(
+    () => todayEntries.reduce(
+      (sum, entry) => sum + convertToBase(entry.amount, entry.currency, summaryCurrency),
+      0
+    ),
+    [summaryCurrency, todayEntries]
   )
 
   const activeIndex = useMemo(() => {
@@ -238,7 +237,7 @@ const SpendCard = () => {
     setEntries(prev => prev.map(item => item.id === saved.id ? saved : item))
   }
 
-  useWidgetSummary({ value: `${currencyToSymbol(summaryCurrency)}${totalTodayBase.total.toFixed(2)}`, detail: t('spend.today'), items: todayEntries.slice(0, 3).map(entry => `${currencyToSymbol(entry.currency)}${entry.amount}`) })
+  useWidgetSummary({ value: `${currencyToSymbol(summaryCurrency)}${totalTodayBase.toFixed(2)}`, detail: t('spend.today'), items: todayEntries.slice(0, 3).map(entry => `${currencyToSymbol(entry.currency)}${entry.amount}`) })
 
   if (expanded) {
     return (
@@ -264,6 +263,7 @@ const SpendCard = () => {
               key={tab.key}
               type="button"
               role="tab"
+              aria-label={tab.label}
               aria-selected={view === tab.key}
               className={`spend-fg__tab tab-motion-tab ${view === tab.key ? 'is-active' : ''}`}
               onClick={(event) => {
@@ -272,7 +272,7 @@ const SpendCard = () => {
                 setView(tab.key)
               }}
             >
-              {tab.label}
+              {tab.key === 'trend' ? t('spend.trendTab') : tab.label}
             </button>
           ))}
         </div>
@@ -284,60 +284,18 @@ const SpendCard = () => {
                 <div className="spend__total">
                   <span className="muted">{t('spend.totalToday')}</span>
                   <div className="spend__amount">
-                    {totalTodayBase.count === 0 ? (
-                      <span className="muted">{t('spend.noEntries')}</span>
+                    {loadState !== 'ready' ? (
+                      <span className="muted">—</span>
                     ) : (
                       <div className="spend__amount-row spend__amount-row--main">
                         <AppNumber
                           prefix={`${currencyToSymbol(summaryCurrency)} `}
-                          value={totalTodayBase.total}
+                          value={totalTodayBase}
                           format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
                         />
                       </div>
                     )}
                   </div>
-                </div>
-
-                <div className="spend__form" aria-busy={saving}>
-                  <input
-                    ref={amountRef}
-                    type="text"
-                    readOnly={saving}
-                    value={draft}
-                    onChange={(event) => changeDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                      event.preventDefault()
-                      void addEntry()
-                    }}
-                    placeholder={t('spend.quickPlaceholder')}
-                    aria-label={t('spend.amount')}
-                    autoComplete="off"
-                  />
-                  <Select
-                    value={currency}
-                    options={[
-                      { value: 'CNY', label: currencyToSymbol('CNY') },
-                      { value: 'USD', label: currencyToSymbol('USD') },
-                    ]}
-                    onChange={(v) => setCurrency(v)}
-                  />
-                  <Select
-                    value={categoryId}
-                    options={options.map((category) => ({
-                      value: category.id,
-                      label: (
-                        <span className="spend__category-option">
-                          <span className="spend__category-icon">{renderSpendIcon(category.icon, { size: 16 })}</span>
-                          <span>{category.name}</span>
-                        </span>
-                      ),
-                    }))}
-                    onChange={(v) => setCategoryId(v)}
-                  />
-                  <Button size="sm" className="spend__add-btn" onClick={() => void addEntry()} disabled={saving || loadState !== 'ready'}>
-                    {t('spend.add')}
-                  </Button>
                 </div>
 
                 <AnimatedScrollList
@@ -398,6 +356,48 @@ const SpendCard = () => {
                     )
                   }}
                 />
+
+                <div className="spend__form" aria-busy={saving}>
+                  <input
+                    ref={amountRef}
+                    type="text"
+                    readOnly={saving}
+                    value={draft}
+                    onChange={(event) => changeDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                      event.preventDefault()
+                      void addEntry()
+                    }}
+                    placeholder={t('spend.quickPlaceholder')}
+                    aria-label={t('spend.amount')}
+                    autoComplete="off"
+                  />
+                  <Select
+                    value={currency}
+                    options={[
+                      { value: 'CNY', label: currencyToSymbol('CNY') },
+                      { value: 'USD', label: currencyToSymbol('USD') },
+                    ]}
+                    onChange={(v) => setCurrency(v)}
+                  />
+                  <Select
+                    value={categoryId}
+                    options={options.map((category) => ({
+                      value: category.id,
+                      label: (
+                        <span className="spend__category-option">
+                          <span className="spend__category-icon">{renderSpendIcon(category.icon, { size: 16 })}</span>
+                          <span>{category.name}</span>
+                        </span>
+                      ),
+                    }))}
+                    onChange={(v) => setCategoryId(v)}
+                  />
+                  <Button size="sm" className="spend__add-btn" onClick={() => void addEntry()} disabled={saving || loadState !== 'ready'}>
+                    {t('spend.add')}
+                  </Button>
+                </div>
               </div>
             </section>
 

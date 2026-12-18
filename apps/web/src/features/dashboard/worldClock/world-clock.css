@@ -44,6 +44,8 @@ html[data-theme='dark'] .dashboard-widget-card--worldclock {
   inset: 0;
 }
 
+.wc-globe__icon { display: none; }
+
 .wc-globe__canvas {
   display: block;
   width: 100%;

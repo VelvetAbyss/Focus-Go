@@ -329,8 +329,6 @@ const WidgetTodosCard = () => {
     return completionStats.done / completionStats.total
   }, [completionStats.done, completionStats.total])
 
-  const formatTwoDigit = (value: number) => (value < 10 ? `0${value}` : `${value}`)
-
   const periodAlertsByScope = useMemo(() => {
     const current = new Date(Date.now())
     const alerts: Record<WidgetTodoScope, PeriodClosingAlert | null> = {
@@ -801,9 +799,9 @@ const WidgetTodosCard = () => {
           title={completionLabel}
         >
           <span className="widget-todos__completed-stat" aria-hidden>
-            <span className="widget-todos__completed-done">{formatTwoDigit(completionStats.done)}</span>
+            <span className="widget-todos__completed-done">{completionStats.done}</span>
             <span className="widget-todos__completed-sep">/</span>
-            <span className="widget-todos__completed-total">{formatTwoDigit(completionStats.total)}</span>
+            <span className="widget-todos__completed-total">{completionStats.total}</span>
           </span>
           <span
             className="widget-todos__completed-bar"
