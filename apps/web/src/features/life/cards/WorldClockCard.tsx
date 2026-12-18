@@ -186,6 +186,8 @@ const WorldClockRow = ({
   const [hh, mm] = time.split(':')
   const weekday = getFormatter(locale, item.timeZone, { weekday: 'short' }).format(at)
 
+  const homeDay = localClockAt(homeTimeZone, at).dateKey
+  const adjacentDay = local.dateKey < homeDay ? (language === 'zh' ? '昨天' : 'Yesterday') : (language === 'zh' ? '明天' : 'Tomorrow')
   const isHome = item.timeZone === homeTimeZone
   const offsetMin = isHome ? 0 : getZoneOffsetMinutes(item.timeZone, now) - homeOffsetMin
   const offsetH = offsetMin / 60
@@ -227,8 +229,8 @@ const WorldClockRow = ({
           <span className="wc-row__city">{item.alias || city}</span>
         </div>
         <div className="wc-row__meta">
-          <span className="wc-row__weekday">{weekday}</span>
-          <span className="wc-row__sep" aria-hidden>·</span>
+          {local.dateKey !== homeDay && <><span className="wc-row__weekday">{adjacentDay}</span>
+          <span className="wc-row__sep" aria-hidden>·</span></>}
           <span className={cn('wc-row__work', work.kind === 'holiday' && 'wc-row__work--holiday')}>{workLabel(work, t)}</span>
           {scrubbing ? null : (
             <>
@@ -529,7 +531,7 @@ const WorldClockCard = () => {
       </div>
 
       {items.length > 0 ? (
-        <div className="wc-axis" aria-hidden="true">
+        <><p className="wc-key">{language === 'zh' ? '深色为夜间，浅色为白天 · 下划线标记工作时间' : 'Dark at night, light by day · Underline for working hours'}</p><div className="wc-axis" aria-hidden="true">
           <span className="wc-axis__caption">{t('worldClock.axisLocal')}</span>
           {[6, 12, 18]
             // The now label wins where they'd overlap.
@@ -545,7 +547,7 @@ const WorldClockCard = () => {
               ? getFormatter(language === 'zh' ? 'zh-CN' : 'en-US', homeTimeZone, { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(scrubAt))
               : nowLabel}
           </span>
-        </div>
+        </div></>
       ) : null}
       <motion.div
         layoutScroll
@@ -597,6 +599,7 @@ const WorldClockCard = () => {
             exit={{ opacity: 0, y: -6 }}
             transition={{ type: 'spring', stiffness: 380, damping: 30 }}
           >
+            <p className="wc-count">{items.length} {language === 'zh' ? '个城市' : 'cities'}</p>
             <div className="wc-composer__search">
               <Search size={13} className="wc-composer__icon" />
               <Input
@@ -629,7 +632,7 @@ const WorldClockCard = () => {
                   if (e.key === 'Escape') { e.preventDefault(); closeComposer() }
                 }}
               />
-              <button type="button" className="wc-composer__dismiss" onClick={closeComposer}>
+              <button type="button" className="wc-composer__dismiss" aria-label={language === 'zh' ? '返回城市列表' : 'Back to cities'} onClick={closeComposer}>
                 <X size={13} />
               </button>
             </div>

@@ -36,6 +36,15 @@ export default function InfoPopover({ open, note, onClose, onNavigateToHeading, 
 
   if (!rendered || !note) return null
 
+  const displayDate = (time: number) => {
+    const date = new Date(time)
+    const locale = language === 'zh' ? 'zh-CN' : 'en-US'
+    const full = date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
+    const short = date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString(locale, { timeStyle: 'short' }) : full
+    return <time className="note-info-time" dateTime={date.toISOString()} title={full} aria-label={full} tabIndex={0}>
+      <span>{short}</span><span>{full}</span>
+    </time>
+  }
   const words = countWordsInMarkdown(note.contentMd)
   const paragraphs = note.contentMd.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean)
   const imageCount = (note.contentMd.match(/!\[[^\]]*\]\([^)]+\)/g) ?? []).length
@@ -72,18 +81,19 @@ export default function InfoPopover({ open, note, onClose, onNavigateToHeading, 
       </div>
       <div className="note-page__panel-scroll max-h-[300px] px-4 py-3">
         {tab === 'stats' ? (
-          <div className="space-y-2">
+          <div className="note-info-stats">
+            <h4>{language === 'zh' ? '篇幅' : 'Length'}</h4>
             <StatRow label={t('notes.infoPanel.words')} value={words.toLocaleString()} />
             <StatRow label={t('notes.infoPanel.characters')} value={characterCount.toLocaleString()} />
             <StatRow label={t('notes.infoPanel.charactersNoSpaces')} value={charsNoSpaces.toLocaleString()} />
             <StatRow label={t('notes.infoPanel.paragraphs')} value={paragraphs.length.toString()} />
-            <StatRow label={t('notes.infoPanel.readTime')} value={`${Math.max(1, Math.ceil(words / 200))} min`} />
-            <div className="my-2 border-t border-border" />
+            <StatRow label={t('notes.infoPanel.readTime')} value={`${Math.max(1, Math.ceil(words / 200))} ${language === 'zh' ? '分钟' : 'min'}`} />
+            <h4>{language === 'zh' ? '附件' : 'Attachments'}</h4>
             <StatRow label={t('notes.infoPanel.images')} value={imageCount.toString()} icon={Image} />
             <StatRow label={t('notes.infoPanel.files')} value={fileCount.toString()} icon={Paperclip} />
-            <div className="my-2 border-t border-border" />
-            <StatRow label={t('notes.infoPanel.modified')} value={new Date(note.updatedAt).toLocaleString(language === 'zh' ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })} icon={Clock} />
-            <StatRow label={t('notes.infoPanel.created')} value={new Date(note.createdAt).toLocaleDateString(language === 'zh' ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })} />
+            <h4>{language === 'zh' ? '时间' : 'Dates'}</h4>
+            <StatRow label={t('notes.infoPanel.modified')} value={displayDate(note.updatedAt)} icon={Clock} />
+            <StatRow label={t('notes.infoPanel.created')} value={displayDate(note.createdAt)} />
           </div>
         ) : null}
 
@@ -131,7 +141,7 @@ export default function InfoPopover({ open, note, onClose, onNavigateToHeading, 
   )
 }
 
-function StatRow({ label, value, icon: Icon }: { label: string; value: string; icon?: React.ElementType }) {
+function StatRow({ label, value, icon: Icon }: { label: string; value: React.ReactNode; icon?: React.ElementType }) {
   return (
     <div className="flex items-center justify-between">
       <span className="flex items-center gap-1.5 text-label text-muted-foreground">

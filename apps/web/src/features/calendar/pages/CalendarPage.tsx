@@ -356,6 +356,8 @@ const readStoredIcsEvents = () => {
 }
 
 type SortableSubscriptionItemProps = {
+  editing: boolean
+  onRetry: () => void
   sub: CalendarSubscription
   language: 'en' | 'zh'
   syncState?: SubscriptionSyncState
@@ -366,6 +368,8 @@ type SortableSubscriptionItemProps = {
 }
 
 const SortableSubscriptionItem = ({
+  editing,
+  onRetry,
   sub,
   language,
   syncState,
@@ -394,14 +398,15 @@ const SortableSubscriptionItem = ({
     <div
       ref={setNodeRef}
       style={style}
+      data-editing={editing}
       className={`calendar-subscriptions__item${isDragging ? ' is-dragging' : ''}${isOver ? ' is-over' : ''}${sub.enabled ? '' : ' is-disabled'}`}
     >
-      <Button
+      {editing && <Button
         variant="ghost"
         size="icon"
         className="calendar-subscriptions__drag-handle"
-        aria-label={`Reorder ${sub.name}`}
-        title={`Reorder ${sub.name}`}
+        aria-label={language === 'zh' ? `调整顺序 ${subscriptionDisplayName(sub, language)}` : `Reorder ${sub.name}`}
+        title={language === 'zh' ? '调整顺序' : `Reorder ${sub.name}`}
         {...attributes}
         {...listeners}
         onKeyDown={(event) => {
@@ -417,13 +422,14 @@ const SortableSubscriptionItem = ({
         }}
       >
         <GripVertical />
-      </Button>
+      </Button>}
       <Button
         type="button"
         variant="ghost"
         size="icon"
         className="calendar-subscriptions__visibility"
-        aria-label={`Toggle visibility for ${sub.name}`}
+        aria-label={language === 'zh' ? `切换显示 ${subscriptionDisplayName(sub, language)}` : `Toggle visibility for ${sub.name}`}
+        aria-pressed={sub.enabled}
         onClick={() => onToggleSubscription(sub.id)}
       >
         {sub.enabled ? <Eye /> : <EyeOff />}
@@ -434,7 +440,7 @@ const SortableSubscriptionItem = ({
             variant="ghost"
             size="icon"
             className="calendar-subscriptions__dot-trigger"
-            aria-label={`Open color picker for ${sub.name}`}
+            aria-label={language === 'zh' ? `设置颜色 ${subscriptionDisplayName(sub, language)}` : `Open color picker for ${sub.name}`}
             style={{ background: sub.color }}
           />
         </PopoverTrigger>
@@ -449,7 +455,7 @@ const SortableSubscriptionItem = ({
         </PopoverContent>
       </Popover>
       <div className="calendar-subscriptions__content">
-        <span className="calendar-subscriptions__name">{subscriptionDisplayName(sub, language)}</span>
+        <span className="calendar-subscriptions__name" title={subscriptionDisplayName(sub, language)}>{subscriptionDisplayName(sub, language)}</span>
         <div className="calendar-subscriptions__meta">
           {sub.provider === 'google' ? (
             <Badge variant="outline" className="calendar-provider-badge">
@@ -458,27 +464,159 @@ const SortableSubscriptionItem = ({
           ) : null}
           {syncState?.status === 'loading' ? <Badge variant="outline">{t('calendar.syncing')}</Badge> : null}
           {syncState?.status === 'error' ? (
-            <Badge variant="destructive" title={syncState.message} aria-label={t('calendar.syncFailed')} className="calendar-sync-error">
-              !
-            </Badge>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button type="button" className="calendar-sync-info" aria-label={t('calendar.syncFailed')}>!</button>
+              </PopoverTrigger>
+              <PopoverContent className="calendar-sync-detail" align="start">
+                <strong>{t('calendar.syncFailed')}</strong>
+                <p>{syncState.message}</p>
+                <Button size="sm" variant="outline" onClick={onRetry}>
+                  <RotateCcw size={14} />{language === 'zh' ? '重试' : 'Retry'}
+                </Button>
+              </PopoverContent>
+            </Popover>
           ) : null}
         </div>
       </div>
-      <Button
+      {editing && <Button
         variant="ghost"
         size="icon"
         className="calendar-subscriptions__remove"
-        aria-label={`Remove ${sub.name}`}
+        aria-label={language === 'zh' ? `移除 ${subscriptionDisplayName(sub, language)}` : `Remove ${sub.name}`}
         onClick={() => onRemoveSubscription(sub.id)}
       >
         <Trash2 />
-      </Button>
+      </Button>}
     </div>
   )
 }
 
 const formatPanelDateKey = (dateKey: string) =>
   new Date(`${dateKey}T12:00:00`).toLocaleDateString(appIntlLocale(), { month: 'short', day: 'numeric' })
+
+// Keep search and draft keystrokes local. The month grid and both drawers
+// only need to update once a subscription is actually added.
+const CalendarSubscriptionDialog = ({ open, onOpenChange, subscriptions, onAddIcs, addPresetSubscription }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  subscriptions: CalendarSubscription[]
+  onAddIcs: (name: string, url: string) => void
+  addPresetSubscription: (preset: CalendarPreset) => void
+}) => {
+  const { language, t } = useI18n()
+  const [customForm, setCustomForm] = useState(false)
+  const [presetQuery, setPresetQuery] = useState('')
+  const [icsName, setIcsName] = useState('')
+  const [icsUrl, setIcsUrl] = useState('')
+  const presets = CALENDAR_PRESET_SUBSCRIPTIONS.filter((preset) => {
+    const label = presetLabel(preset, language)
+    const text = [preset.name, label.name, label.description].join(' ').toLowerCase()
+    return text.includes(presetQuery.trim().toLowerCase())
+  })
+
+  const setIsAccountDialogOpen = (next: boolean) => {
+    if (!next) {
+      setPresetQuery('')
+      setCustomForm(false)
+    }
+    onOpenChange(next)
+  }
+
+  const submit = () => {
+    const name = icsName.trim()
+    const url = icsUrl.trim()
+    if (!name || !url) return
+    onAddIcs(name, url)
+    setIcsName('')
+    setIcsUrl('')
+    setIsAccountDialogOpen(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setIsAccountDialogOpen}>
+      <DialogContent className="calendar-dialog__content">
+        <DialogHeader>
+          <DialogTitle>{t('calendar.addSubscriptionTitle')}</DialogTitle>
+          <DialogDescription>{t('calendar.addSubscriptionDesc')}</DialogDescription>
+        </DialogHeader>
+        <div className="calendar-dialog">
+          <div className="calendar-dialog__switch">
+            <Button size="sm" variant={customForm ? 'outline' : 'default'} aria-pressed={!customForm} onClick={() => setCustomForm(false)}>
+              {language === 'zh' ? '预设' : 'Presets'}
+            </Button>
+            <Button size="sm" variant={customForm ? 'default' : 'outline'} aria-pressed={customForm} onClick={() => setCustomForm(true)}>
+              {language === 'zh' ? '自定义订阅' : 'Custom subscription'}
+            </Button>
+          </div>
+          {!customForm ? (
+          <section className="calendar-dialog__presets" aria-label={t('calendar.presetSubscriptions')}>
+            <h4>{t('calendar.presetSubscriptions')}</h4>
+            <Input type="search" value={presetQuery} onChange={(e) => setPresetQuery(e.currentTarget.value)}
+              placeholder={language === 'zh' ? '搜索地区或日历名称' : 'Search by region or calendar'}
+              aria-label={language === 'zh' ? '搜索预设订阅' : 'Search presets'} />
+            {!presets.length && <p role="status">{language === 'zh' ? '未找到匹配的日历' : 'No matching calendars'}</p>}
+            <div className="calendar-dialog__presets-list">
+              {presets.map((preset) => {
+                const exists = presetAdded(preset, subscriptions)
+                return (
+                  <article key={preset.id} className="calendar-dialog__preset-card">
+                    <div className="calendar-dialog__preset-meta">
+                      <p>{presetLabel(preset, language).name}</p>
+                      <small>{presetLabel(preset, language).description}</small>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="calendar-dialog__preset-add"
+                      disabled={exists}
+                      onClick={() => addPresetSubscription(preset)}
+                    >
+                      {exists ? <><Check size={14} />{language === 'zh' ? '已订阅' : 'Subscribed'}</> : t('calendar.add')}
+                    </Button>
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+          ) : (
+          <div className="calendar-dialog__panel">
+            <section className="calendar-dialog__guide" aria-label={t('calendar.icsGuide')}>
+              <p className="calendar-dialog__guide-title">{t('calendar.icsGuideTitle')}</p>
+              <ol className="calendar-dialog__guide-list">
+                <li>{t('calendar.icsGuideStep1')}</li>
+                <li>{t('calendar.icsGuideStep2')}</li>
+                <li>{t('calendar.icsGuideStep3')}</li>
+              </ol>
+              <p className="calendar-dialog__guide-note">
+                {t('calendar.icsGuideNote')}
+              </p>
+            </section>
+            <Label htmlFor="ics-name">{t('calendar.name')}</Label>
+            <Input id="ics-name" value={icsName} onChange={(event) => setIcsName(event.currentTarget.value)} />
+            <Label htmlFor="ics-url">{t('calendar.icsUrl')}</Label>
+            <Input
+              id="ics-url"
+              value={icsUrl}
+              onChange={(event) => setIcsUrl(event.currentTarget.value)}
+              placeholder={t('calendar.icsPlaceholder')}
+            />
+            <Button type="button" onClick={submit}>
+              {t('calendar.addIcsSubscription')}
+            </Button>
+          </div>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setIsAccountDialogOpen(false)}>
+            {t('calendar.closePanel')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 const CalendarPage = () => {
   const { language, t } = useI18n()
@@ -503,9 +641,9 @@ const CalendarPage = () => {
   const [taskDeleteError, setTaskDeleteError] = useState<string | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskItem | null>(null)
 
+  const [editing, setEditing] = useState(false)
   const [isAccountDialogOpen, setIsAccountDialogOpen] = useState(false)
-  const [icsName, setIcsName] = useState('')
-  const [icsUrl, setIcsUrl] = useState('')
+  const narrow = useMediaQuery('(max-width: 760px)')
   const compact = useMediaQuery('(max-width: 1320px)')
   const [panel, setPanel] = useState<'left' | 'right' | null>(null)
   const leftSidebarOpen = compact && panel === 'left'
@@ -641,6 +779,36 @@ const CalendarPage = () => {
   const tripEvents = useMemo(() => buildTripEvents(allTrips, monthGridDateKeys), [allTrips, monthGridDateKeys])
   const tripIdByEventId = useMemo(() => new Map(tripEvents.map((event) => [event.id, event.tripId])), [tripEvents])
 
+  // A ribbon spans exactly one week row. Keep the daily source events intact
+  // for the date drawer, screen readers and the narrow layout.
+  const tripRibbons = useMemo(() => {
+    const ribbons: Array<{ id: string; title: string; row: number; start: number; end: number; lane: number }> = []
+    const byDate = new Map<string, Set<string>>()
+    if (narrow) return { ribbons, byDate }
+    for (let index = 0; index < monthGridDateKeys.length; index += 7) {
+      const week = monthGridDateKeys.slice(index, index + 7)
+      const lanes = [-1, -1]
+      for (const trip of allTrips) {
+        if (!trip.startDate || !trip.endDate || trip.endDate <= trip.startDate) continue
+        const start = week.findIndex((day) => day >= trip.startDate && day <= trip.endDate)
+        if (start < 0) continue
+        const lane = lanes.findIndex((last) => last < start)
+        if (lane < 0) continue // Extra overlapping trips stay in the daily chips.
+        const after = week.findIndex((day) => day > trip.endDate)
+        const end = after === -1 ? week.length : after
+        lanes[lane] = end - 1
+        const title = (trip.startDate < week[0] ? '↪︎ ' : '') + (trip.title.trim() || t('calendar.untitledEvent'))
+        ribbons.push({ id: trip.id, title, row: index / 7 + 2, start, end, lane })
+        for (const day of week.slice(start, end)) {
+          const ids = byDate.get(day) ?? new Set<string>()
+          ids.add(trip.id)
+          byDate.set(day, ids)
+        }
+      }
+    }
+    return { ribbons, byDate }
+  }, [narrow, allTrips, monthGridDateKeys, t])
+
   const birthdayEvents = useMemo<CalendarEvent[]>(() => {
     const events: CalendarEvent[] = []
     allPeople.forEach((person) => {
@@ -755,6 +923,15 @@ const CalendarPage = () => {
     [taskColorsById]
   )
 
+  const moveDay = (step: -1 | 1) => {
+    const date = new Date(`${selectedDateKey}T12:00:00`)
+    date.setDate(date.getDate() + step)
+    setSelectedDateKey(toDateKey(date))
+    if (anchorDate.getMonth() !== date.getMonth() || anchorDate.getFullYear() !== date.getFullYear()) {
+      setAnchorDate(new Date(date.getFullYear(), date.getMonth(), 1))
+    }
+  }
+
   const jumpToToday = () => {
     const now = new Date()
     const nowMonthIndex = now.getFullYear() * 12 + now.getMonth()
@@ -843,10 +1020,7 @@ const CalendarPage = () => {
     })
   }
 
-  const addIcsSubscription = async () => {
-    const name = icsName.trim()
-    const url = icsUrl.trim()
-    if (!name || !url) return
+  const addIcsSubscription = (name: string, url: string) => {
     setSubscriptions((prev) => {
       if (prev.some((item) => item.url === url)) return prev
       const nextOrder = sortSubscriptions(removeAllSystemSubscriptions(prev)).length
@@ -864,9 +1038,6 @@ const CalendarPage = () => {
 
       return sortSubscriptions([...prev, next])
     })
-    setIcsName('')
-    setIcsUrl('')
-    setIsAccountDialogOpen(false)
   }
 
   const addPresetSubscription = (preset: CalendarPreset) => {
@@ -991,7 +1162,7 @@ const CalendarPage = () => {
       <aside className="calendar-v2__left calendar-v2__drawer" id="calendar-subscriptions"
         inert={compact && !leftSidebarOpen} aria-label={t('calendar.sidebar')}>
         <div className="calendar-v2__drawer-header">
-          <h3>{t('calendar.subscriptions')}</h3>
+          <h3>{compact ? (language === 'zh' ? '我的日历' : 'My calendars') : t('calendar.subscriptions')}</h3>
           <Button
             type="button"
             variant="ghost"
@@ -1029,7 +1200,13 @@ const CalendarPage = () => {
           </div>
         </div>
 
-        <section className="calendar-subscriptions"             aria-label={t('calendar.subscriptions')}>
+        <section className="calendar-subscriptions" aria-label={t('calendar.subscriptions')}>
+          <div className="calendar-subscription-heading">
+            <h3>{t('calendar.subscriptions')}</h3>
+            <Button size="sm" variant="ghost" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+              {editing ? (language === 'zh' ? '完成' : 'Done') : (language === 'zh' ? '编辑' : 'Edit subscriptions')}
+            </Button>
+          </div>
           <ScrollArea className="calendar-subscriptions__scroll">
             <div className="calendar-subscriptions__inner">
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleSubscriptionDragEnd}>
@@ -1038,6 +1215,8 @@ const CalendarPage = () => {
                     {unifiedSubscriptions.map((sub) => (
                       <SortableSubscriptionItem
                         key={sub.id}
+                        editing={editing}
+                        onRetry={() => void syncSubscription(sub)}
                         sub={sub}
                         language={language}
                         syncState={syncStateBySubscription[sub.id]}
@@ -1105,22 +1284,23 @@ const CalendarPage = () => {
             <Button variant="ghost" size="icon" className="calendar-toolbar__nav-btn" onClick={() => moveMonth(-1)} aria-label={t('calendar.prevMonth')}>
               <ChevronLeft size={18} />
             </Button>
+            <h1 className="calendar-main-title">{formatMonthLabel(anchorDate, language)}</h1>
             <Button variant="ghost" size="icon" className="calendar-toolbar__nav-btn" onClick={() => moveMonth(1)} aria-label={t('calendar.nextMonth')}>
               <ChevronRight size={18} />
             </Button>
           </div>
         </header>
 
-        <h1 className="calendar-main-title">{formatMonthLabel(anchorDate, language)}</h1>
 
-        <div className="calendar-month-grid" role="grid">
+        <div className="calendar-month-grid" role="grid"
+          style={{ minHeight: 34 + (monthGridDateKeys.length / 7) * (narrow ? 64 : 96) }}>
           {weekLabels.map((label) => (
             <div key={label} className="calendar-month-grid__weekday" role="columnheader">
               {label}
             </div>
           ))}
 
-          {monthGridDateKeys.map((dateKey) => {
+          {monthGridDateKeys.map((dateKey, cellIndex) => {
             const date = new Date(`${dateKey}T12:00:00`)
             const dayEvents = sortedEventsByDate.get(dateKey) ?? []
             const dayTasks = (tasksByDate.get(dateKey) ?? []).slice()
@@ -1147,8 +1327,10 @@ const CalendarPage = () => {
                 subscriptionId: event.subscriptionId,
               })),
             ]
-            const visible = dayItems.slice(0, 4)
-            const overflow = dayItems.length - visible.length
+            const ribbonIds = tripRibbons.byDate.get(dateKey)
+            const daily = ribbonIds ? dayItems.filter((item) => item.type !== 'event' || !ribbonIds.has(tripIdByEventId.get(item.id) ?? '')) : dayItems
+            const visible = daily.slice(0, 4 - (ribbonIds?.size ?? 0))
+            const overflow = daily.length - visible.length
             const isCurrentMonth = isDateInMonth(dateKey, anchorDate)
             const isSelected = selectedDateKey === dateKey
             const isToday = todayDateKey === dateKey
@@ -1176,9 +1358,16 @@ const CalendarPage = () => {
                 key={dateKey}
                 type="button"
                 className={`calendar-month-grid__cell${isCurrentMonth ? '' : ' is-outside'}${isSelected ? ' is-selected' : ''}${isToday ? ' is-today' : ''}${cellNotes ? ' has-day-notes' : ''}`}
-                onClick={() => {
+                style={{ gridColumn: cellIndex % 7 + 1, gridRow: Math.floor(cellIndex / 7) + 2 }}
+                aria-label={narrow || ribbonIds ? [formatPanelDateKey(dateKey), ...dayItems.map((item) => item.title)].join(' · ') : undefined}
+                aria-pressed={isSelected}
+                onClick={(event) => {
                   setSelectedDateKey(dateKey)
                   setNotePeek(null)
+                  if (narrow) {
+                    opener.current = event.currentTarget
+                    setPanel('right')
+                  }
                 }}
                 onDoubleClick={() => openCreateEvent(dateKey)}
                 {...peekProps}
@@ -1189,7 +1378,17 @@ const CalendarPage = () => {
                     {t('calendar.notes.cell', { count: cellNotes.length, text: cellNotes.map((note) => note.text).join('；') })}
                   </span>
                 ) : null}
-                <div className="calendar-month-grid__events">
+                {narrow && dayItems.length > 0 ? (
+                  <span className="calendar-day-count" aria-hidden="true">
+                    {dayItems.slice(0, 2).map((item) => {
+                      const color = item.type === 'task' ? item.color : item.type === 'event'
+                        ? subscriptionColorById.get(item.subscriptionId) : 'var(--accent)'
+                      return <span key={item.id} style={{ background: color ?? 'var(--ink-3)' }} />
+                    })}
+                    {dayItems.length}
+                  </span>
+                ) : null}
+                <div className="calendar-month-grid__events" style={ribbonIds ? { paddingTop: ribbonIds.size * 22 } : undefined}>
                   {visible.map((item) =>
                     item.type === 'note' ? (
                       <span key={item.id} className="calendar-chip calendar-chip--note" aria-hidden="true">
@@ -1227,6 +1426,12 @@ const CalendarPage = () => {
               </button>
             )
           })}
+          {tripRibbons.ribbons.map((ribbon) => (
+            <span key={`${ribbon.id}-${ribbon.row}`} aria-hidden="true" className="calendar-trip-ribbon"
+              style={{ gridRow: ribbon.row, gridColumn: `${ribbon.start + 1} / ${ribbon.end + 1}`, marginTop: 34 + ribbon.lane * 22 }}>
+              {ribbon.title}
+            </span>
+          ))}
         </div>
         {notePeek ? (
           <DayNotePeek
@@ -1241,7 +1446,15 @@ const CalendarPage = () => {
       <aside className="calendar-v2__right calendar-v2__drawer" id="calendar-day-panel"
         inert={compact && !rightSidebarOpen} aria-label={t('calendar.eventsTools')}>
         <div className="calendar-v2__drawer-header">
-          <h3>{t('calendar.dayPanel')}</h3>
+          <div className="calendar-day-heading">
+            <Button size="icon" variant="ghost" aria-label={language === 'zh' ? '前一天' : 'Previous day'} onClick={() => moveDay(-1)}>
+              <ChevronLeft size={16} />
+            </Button>
+            <h3 aria-live="polite">{new Date(`${selectedDateKey}T12:00:00`).toLocaleDateString(intlLocale, { month: 'short', day: 'numeric', weekday: 'short' })}</h3>
+            <Button size="icon" variant="ghost" aria-label={language === 'zh' ? '后一天' : 'Next day'} onClick={() => moveDay(1)}>
+              <ChevronRight size={16} />
+            </Button>
+          </div>
           <Button
             type="button"
             variant="ghost"
@@ -1256,7 +1469,7 @@ const CalendarPage = () => {
         <section className="calendar-side-panel" aria-label="Selected date details">
           <h3 className="calendar-side-panel__title">{t('calendar.calendarEvent')}</h3>
           <ul key={`events-${selectedDateKey}`} className="calendar-side-panel__list calendar-side-panel__list--enter" aria-label="Calendar events list">
-            {selectedDayEvents.slice(0, 6).map((event) => {
+            {selectedDayEvents.map((event) => {
               const eventTitle = event.title.trim() || t('calendar.untitledEvent')
               const eventColor = subscriptionColorById.get(event.subscriptionId)
               return (
@@ -1433,73 +1646,13 @@ const CalendarPage = () => {
         </section>
       </aside>
 
-      <Dialog open={isAccountDialogOpen} onOpenChange={setIsAccountDialogOpen}>
-        <DialogContent className="calendar-dialog__content">
-          <DialogHeader>
-            <DialogTitle>{t('calendar.addSubscriptionTitle')}</DialogTitle>
-            <DialogDescription>{t('calendar.addSubscriptionDesc')}</DialogDescription>
-          </DialogHeader>
-          <div className="calendar-dialog">
-            <section className="calendar-dialog__presets" aria-label={t('calendar.presetSubscriptions')}>
-              <h4>{t('calendar.presetSubscriptions')}</h4>
-              <div className="calendar-dialog__presets-list">
-                {CALENDAR_PRESET_SUBSCRIPTIONS.map((preset) => {
-                  const exists = presetAdded(preset, subscriptions)
-                  return (
-                    <article key={preset.id} className="calendar-dialog__preset-card">
-                      <div className="calendar-dialog__preset-meta">
-                        <p>{presetLabel(preset, language).name}</p>
-                        <small>{presetLabel(preset, language).description}</small>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="calendar-dialog__preset-add"
-                        disabled={exists}
-                        onClick={() => addPresetSubscription(preset)}
-                      >
-                        {t('calendar.add')}
-                      </Button>
-                    </article>
-                  )
-                })}
-              </div>
-            </section>
-
-            <div className="calendar-dialog__panel">
-              <section className="calendar-dialog__guide" aria-label={t('calendar.icsGuide')}>
-                <p className="calendar-dialog__guide-title">{t('calendar.icsGuideTitle')}</p>
-                <ol className="calendar-dialog__guide-list">
-                  <li>{t('calendar.icsGuideStep1')}</li>
-                  <li>{t('calendar.icsGuideStep2')}</li>
-                  <li>{t('calendar.icsGuideStep3')}</li>
-                </ol>
-                <p className="calendar-dialog__guide-note">
-                  {t('calendar.icsGuideNote')}
-                </p>
-              </section>
-              <Label htmlFor="ics-name">{t('calendar.name')}</Label>
-              <Input id="ics-name" value={icsName} onChange={(event) => setIcsName(event.currentTarget.value)} />
-              <Label htmlFor="ics-url">{t('calendar.icsUrl')}</Label>
-              <Input
-                id="ics-url"
-                value={icsUrl}
-                onChange={(event) => setIcsUrl(event.currentTarget.value)}
-                placeholder={t('calendar.icsPlaceholder')}
-              />
-              <Button type="button" onClick={() => void addIcsSubscription()}>
-                {t('calendar.addIcsSubscription')}
-              </Button>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setIsAccountDialogOpen(false)}>
-              {t('calendar.closePanel')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CalendarSubscriptionDialog
+        open={isAccountDialogOpen}
+        onOpenChange={setIsAccountDialogOpen}
+        subscriptions={subscriptions}
+        onAddIcs={addIcsSubscription}
+        addPresetSubscription={addPresetSubscription}
+      />
 
       <Dialog open={Boolean(pendingDeleteSubscriptionId)} onOpenChange={(open) => (open ? null : setPendingDeleteSubscriptionId(null))}>
         <DialogContent>

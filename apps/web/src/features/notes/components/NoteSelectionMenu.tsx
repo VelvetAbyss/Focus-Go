@@ -1,16 +1,15 @@
 import type { Editor } from '@tiptap/core'
 import { BubbleMenu } from '@tiptap/react/menus'
-import { useEditorState } from '@tiptap/react'
 import { TextSelection } from '@tiptap/pm/state'
 import { autoUpdate } from '@floating-ui/react'
 import { useEffect, useRef, useState, type ComponentProps } from 'react'
-import { ChevronDown, Ellipsis } from 'lucide-react'
+import { Ellipsis } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/tiptap-ui-primitive/popover'
 import { MarkButton } from '@/components/tiptap-ui/mark-button'
 import { LinkPopover } from '@/components/tiptap-ui/link-popover'
 import { NoteTextColorMenu } from './NoteTextColorMenu'
 import { useI18n } from '../../../shared/i18n/useI18n'
-import { closeNoteHistory, convertNoteBlock, currentBlockType, NOTE_BLOCK_TYPES, noteBlockLabels, toggleNoteMark, type NoteBlockType } from '../model/noteBlocks'
+import { closeNoteHistory, toggleNoteMark } from '../model/noteBlocks'
 import { useNotePopoverFocus } from './useNotePopoverFocus'
 
 export const NoteMarkButton = ({ editor, ...props }: ComponentProps<typeof MarkButton>) => <MarkButton {...props} editor={editor}
@@ -85,7 +84,6 @@ export const NoteSelectionMenu = ({ editor, disabled }: { editor: Editor; disabl
       document.removeEventListener('focusin', outside)
     }
   }, [editor, disabled])
-  const blockType = useEditorState({ editor, selector: ({ editor: current }) => currentBlockType(current) })
   // Keep the first paragraph's formatting bubble inside the reading surface.
   // The persistent toolbar immediately above it must stay clickable.
   // EditorContent attaches the ProseMirror element after the initial render.
@@ -93,7 +91,7 @@ export const NoteSelectionMenu = ({ editor, disabled }: { editor: Editor; disabl
   const collision = () => ({ boundary: readingSurface() ?? undefined, padding: 6 })
   return <BubbleMenu ref={menuRef} editor={editor} appendTo={document.body} pluginKey="focusgoNoteSelectionMenu" updateDelay={80}
     className="note-selection-menu" role="toolbar" aria-label={t('notes.selection.label')}
-    options={{ strategy: 'fixed', placement: 'top', offset: 8, flip: collision, shift: collision, scrollTarget: readingSurface() ?? window }}
+    options={{ strategy: 'fixed', placement: 'top', offset: 10, flip: collision, shift: collision, scrollTarget: readingSurface() ?? window }}
     shouldShow={({ state, view }) => {
       const selection = `${state.selection.from}:${state.selection.to}`
       if (selection !== previousSelection.current) { dismissed.current = ''; previousSelection.current = selection }
@@ -128,14 +126,6 @@ export const NoteSelectionMenu = ({ editor, disabled }: { editor: Editor; disabl
       editor.view.dispatch(editor.state.tr.setMeta('focusgoNoteSelectionMenu', 'hide'))
     }}>
     <div className="note-selection-menu__content">
-    <span className="note-selection-menu__block-type">
-      <select aria-label={t('notes.block.convert')} title={t(noteBlockLabels[blockType])} value={blockType} disabled={editor.isActive('table')}
-        onChange={(event) => convertNoteBlock(editor, event.target.value as NoteBlockType)}>
-        {NOTE_BLOCK_TYPES.map((type) => <option key={type} value={type}>{t(noteBlockLabels[type])}</option>)}
-      </select>
-      <ChevronDown size={12} aria-hidden="true" />
-    </span>
-    <span className="note-selection-menu__separator" aria-hidden="true" />
     <NoteMarkButton editor={editor} type="bold" tabIndex={0} aria-label={t('notes.selection.bold')} tooltip={t('notes.selection.bold')} />
     <NoteMarkButton editor={editor} type="italic" tabIndex={0} aria-label={t('notes.selection.italic')} tooltip={t('notes.selection.italic')} />
     <div className="note-selection-menu__secondary">{secondaryMarks()}</div>

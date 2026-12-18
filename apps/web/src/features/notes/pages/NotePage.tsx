@@ -165,6 +165,7 @@ export default function NotePage() {
   // A freshly created note takes focus so typing starts right away.
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null)
   const [sortBy, setSortBy] = useState<NoteSortOption>('edited')
+  const [collectionsHidden, setCollectionsHidden] = useState(false)
   const [openPanel, setOpenPanel] = useState<NotePanel>(null)
   const [importItems, setImportItems] = useState<NoteImportQueueItem[]>([])
   const [isImporting, setIsImporting] = useState(false)
@@ -1163,7 +1164,7 @@ export default function NotePage() {
           </button>
         ))}
       </nav>}
-      <div className="note-page-shell__content note-page" data-mobile-pane={isFullscreen ? 'editor' : mobilePane} data-fullscreen={isFullscreen ? 'true' : 'false'}>
+      <div className="note-page-shell__content note-page" data-hide-collections={collectionsHidden} data-mobile-pane={isFullscreen ? 'editor' : mobilePane} data-fullscreen={isFullscreen ? 'true' : 'false'}>
         {isInitialLoading ? (
           <div className="note-page__loading" data-testid="note-page-loader">
             <BrandLoader
@@ -1193,6 +1194,8 @@ export default function NotePage() {
               onDropTag={handleDropTag}
             />
             <NoteBrowser
+              collectionsHidden={collectionsHidden}
+              onToggleCollections={() => setCollectionsHidden((hidden) => !hidden)}
               className="note-page-column note-page-column--browser"
               scrollContainerRef={browserScrollRef}
               notes={filteredNotes}

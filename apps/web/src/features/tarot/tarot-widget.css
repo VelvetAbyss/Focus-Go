@@ -6,3 +6,12 @@
 .tarot-widget-content .symbolic-widget__bottom{flex-shrink:0}
 @container symbolic-widget (max-height:270px){.tarot-widget-practice{display:none}.tarot-widget-content .symbolic-widget__summary{-webkit-line-clamp:2}}
 @container symbolic-widget (max-width:240px){.tarot-widget-reading{gap:9px}.tarot-widget-card{width:36px}.tarot-widget-copy{gap:5px}}
+
+.tarot-widget-back { width: clamp(42px,15cqw,70px); flex: none; display: block; border-radius: 6px; }
+.tarot-widget-content .symbolic-widget__draw { background: var(--accent); color: var(--accent-ink); padding: 9px 16px; font-size: 14px; }
+.tarot-widget-content .symbolic-widget__bottom a { font-size: 13px; margin-left: auto; }
+.widget-detail--tarot .tarot-widget-content:has(.tarot-widget-back) { text-align: center; align-items: center; height: auto; }
+.widget-detail--tarot .tarot-widget-back { width: 94px; }
+.widget-detail--tarot .tarot-widget-reading:has(.tarot-widget-back) { flex-direction: column; align-items: center; }
+.widget-detail--tarot .tarot-widget-content .symbolic-widget__draw { align-self: center; }
+.widget-detail--tarot .symbolic-widget__bottom { width: 100%; }

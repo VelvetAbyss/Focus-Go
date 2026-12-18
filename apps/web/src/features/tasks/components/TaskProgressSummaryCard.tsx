@@ -346,7 +346,7 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
       <div className="recap-card__body">
         <header className="card__header recap-card__masthead">
           <CardHeading
-            eyebrow={<>{t('taskRecap.eyebrow')} — {formatIssueLabel(issueDate, period, language)}</>}
+            eyebrow={<>{t('taskRecap.eyebrow')}</>}
             title={headlineText}
           />
           <button
@@ -381,12 +381,13 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
             <button
               type="button"
               className="recap-card__current-btn"
+              aria-label={t(period === 'week' ? 'taskRecap.history.thisWeek' : 'taskRecap.history.thisMonth')}
               disabled={periodOffset === 0}
               onClick={() => setPeriodOffset(0)}
-              title={t(period === 'week' ? 'taskRecap.history.thisWeek' : 'taskRecap.history.thisMonth')}
+              title={formatIssueLabel(issueDate, period, language)}
             >
               <RotateCcw aria-hidden />
-              <span className="recap-card__current-label">{t(period === 'week' ? 'taskRecap.history.thisWeek' : 'taskRecap.history.thisMonth')}</span>
+              <span className="recap-card__current-label">{formatIssueLabel(issueDate, period, language)}</span>
             </button>
             <button
               type="button"
@@ -440,7 +441,8 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
           ) : null}
 
           {weekGrid ? (
-            <RecapWeekGrid key={summary.range.startAt} days={weekGrid} todayIndex={todayIndex} />
+            <><RecapWeekGrid key={summary.range.startAt} days={weekGrid} todayIndex={todayIndex} />
+            <small className="recap-legend">{language === 'zh' ? '每格一项 · 实心已完成 · 虚线未到' : 'One per task · Filled for done · Dashed for future days'}</small></>
           ) : (
           <div className="recap-card__by-project">
             <div className="recap-card__bp-head">

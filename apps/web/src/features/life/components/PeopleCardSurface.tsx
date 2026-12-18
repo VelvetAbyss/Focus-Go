@@ -2,7 +2,7 @@ import { ChevronRight, Plus, Trash2, Users, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import Dialog from '../../../shared/ui/Dialog'
 import type { LifePerson } from '../../../data/models/types'
-import { lifeGroupLabel, type PeoplePresentationModel } from '../cards/lifeDesignAdapters'
+import { lifeGroupLabel, lifeRoleLabel, type PeoplePresentationModel } from '../cards/lifeDesignAdapters'
 import {
   cardArrowStyle,
   cardHeaderStyle,
@@ -109,7 +109,7 @@ export const PeopleCardSurface = ({
   onSaveItem,
   onRemoveItem,
 }: Props) => {
-  const { t } = useLifeI18n()
+  const { t, language } = useLifeI18n()
   const [draft, setDraft] = useState<PersonDraft>(toDraft(selected))
   const [editingId, setEditingId] = useState<string | null>(selectedId)
   const [categoryFilter, setCategoryFilter] = useState<string>('All')
@@ -143,7 +143,7 @@ export const PeopleCardSurface = ({
           <div className="life-tile__categories" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '12px 20px 0' }}>
             {categories.map((category) => (
               <button key={category} type="button" onClick={(event) => { event.stopPropagation(); setCategoryFilter(category) }} style={{ ...smallButtonStyle, background: categoryFilter === category ? 'color-mix(in srgb, var(--text-primary) 10%, transparent)' : 'color-mix(in srgb, var(--text-primary) 6%, transparent)', padding: '4px 10px' }}>
-                {category === 'All' ? t('life.people.filterAll') : category}
+                {category === 'All' ? t('life.people.filterAll') : lifeGroupLabel(category, t)}
               </button>
             ))}
           </div>
@@ -152,23 +152,18 @@ export const PeopleCardSurface = ({
           {loading ? (
             <LifeCardLoader />
           ) : visibleRows.length ? (
-            <div className="life-card-preview" style={{ height: '100%', maskImage: 'linear-gradient(to bottom, #000 calc(100% - 28px), transparent)', WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 28px), transparent)' }}>
-              {visibleRows.slice(0, 3).map((person, index) => (
+            <div className="life-card-preview">
+              {visibleRows.map((person, index) => (
               <div key={person.id}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 4px' }}>
+                <div className="life-person-row">
                   <div style={{ width: 34, height: 34, borderRadius: '50%', background: person.avatarColor, border: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', ...inter(13, 500, AVATAR_INK), flexShrink: 0 }}>
                     {person.avatarInitials}
                   </div>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                      <p style={{ ...inter(13, 500), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{person.name}</p>
-                      <span style={{ ...inter(9, 500, 'var(--text-primary)'), background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)', borderRadius: 999, padding: '2px 8px' }}>{lifeGroupLabel(person.group, t)}</span>
-                      {person.category ? <span style={{ ...inter(9, 500, 'var(--text-primary)'), background: 'var(--paper-sunken)', borderRadius: 999, padding: '2px 8px' }}>{person.category}</span> : null}
-                    </div>
-                    <p style={{ ...inter(11, 400, person.birthdaySoon ? 'var(--tone-warn)' : mutedText), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{person.secondary}</p>
-                  </div>
+                  <strong>{person.name}</strong>
+                  <span>{lifeGroupLabel(person.group, t)}</span>
+                  <small>{[person.category && person.category !== person.group ? lifeGroupLabel(person.category, t) : '', person.secondary].filter(Boolean).join(' · ')}</small>
                 </div>
-                {index < Math.min(visibleRows.length, 3) - 1 ? <div style={{ height: 1, background: 'color-mix(in srgb, var(--text-primary) 5%, transparent)', marginLeft: 46 }} /> : null}
+                {index < visibleRows.length - 1 ? <div style={{ height: 1, background: 'color-mix(in srgb, var(--text-primary) 5%, transparent)', marginLeft: 46 }} /> : null}
               </div>
               ))}
             </div>
@@ -200,36 +195,22 @@ export const PeopleCardSurface = ({
           }}
         >
           <div className="life-quick-add__bar">
-            <span className="life-quick-add__label">{t('life.people.addPerson')}</span>
             <input
               className="life-quick-add__input"
               value={quickName}
               onChange={(event) => setQuickName(event.target.value)}
               placeholder={t('life.people.name')}
             />
-            <button type="submit" className="life-quick-add__action">
+            <label className="life-person-relation">
+              <span>{t('life.people.group')}</span>
+              <select value={quickGroup} aria-label={t('life.people.group')} onChange={event => setQuickGroup(event.target.value as LifePerson['group'])}>
+                {groups.map(group => <option key={group} value={group}>{lifeGroupLabel(group, t)}</option>)}
+              </select>
+            </label>
+            <button type="submit" className="life-quick-add__action" aria-label={t('life.people.addPerson')}>
               <Plus size={11} />
               <span>{t('life.people.addPerson')}</span>
             </button>
-          </div>
-          <div className="life-quick-add__meta-row">
-            <div className="life-quick-add__segments" role="group" aria-label={t('life.people.group')}>
-              {groups.slice(0, 4).map((group) => (
-                <button
-                  key={group}
-                  type="button"
-                  className={`life-quick-add__segment${quickGroup === group ? ' is-active' : ''}`}
-                  onClick={() => setQuickGroup(group)}
-                  style={{
-                    // Selection is ink, not the group's category color (DESIGN.md › Selection).
-                    background: quickGroup === group ? 'var(--cta-bg)' : 'var(--paper-sunken)',
-                  }}
-                >
-                  {lifeGroupLabel(group, t)}
-                </button>
-              ))}
-            </div>
-            <p className="life-quick-add__stats">{model.statsLabel}</p>
           </div>
         </form>
       </div>
@@ -264,7 +245,7 @@ export const PeopleCardSurface = ({
                   {categories.map((category) => (
                     <button key={category} type="button" onClick={() => setCategoryFilter(category)}
                       style={{ ...smallButtonStyle, padding: '4px 10px', background: categoryFilter === category ? 'color-mix(in srgb, var(--text-primary) 12%, transparent)' : 'color-mix(in srgb, var(--text-primary) 5%, transparent)' }}>
-                      {category}
+                      {category === 'All' ? t('life.people.filterAll') : lifeGroupLabel(category, t)}
                     </button>
                   ))}
                 </div>
@@ -307,7 +288,7 @@ export const PeopleCardSurface = ({
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <p style={{ ...inter(12, 500), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</p>
                           <p style={{ ...inter(10, 400, mutedText), marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {item.category ?? item.group}{item.role ? ` · ${item.role}` : ''}
+                            {[lifeGroupLabel(item.group, t), item.category && item.category !== item.group ? lifeGroupLabel(item.category, t) : '', lifeRoleLabel(item.role, t)].filter(Boolean).join(' · ')}
                           </p>
                         </div>
                         {item.group ? (
@@ -322,7 +303,7 @@ export const PeopleCardSurface = ({
                       <button
                         type="button"
                         className="life-sidebar-item__delete"
-                        title="Remove"
+                        title={t('life.people.remove')}
                         onClick={(event) => { event.stopPropagation(); onRemoveItem(item.id) }}
                       >
                         <Trash2 size={12} />
@@ -354,7 +335,7 @@ export const PeopleCardSurface = ({
                     {draft.name || <span style={{ color: mutedText, fontStyle: 'italic' }}>{t('life.people.newPerson')}</span>}
                   </p>
                   <p style={{ ...inter(11, 400, mutedText) }}>
-                    {draft.group}{draft.role ? ` · ${draft.role}` : ''}{draft.city ? ` · ${draft.city}` : ''}
+                    {[lifeGroupLabel(draft.group, t), lifeRoleLabel(draft.role, t), draft.city].filter(Boolean).join(' · ')}
                   </p>
                 </div>
               </div>
@@ -376,6 +357,7 @@ export const PeopleCardSurface = ({
                         <button
                           key={group}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() => setDraft((current) => ({ ...current, group }))}
                           style={{
                             ...smallButtonStyle,
@@ -406,13 +388,21 @@ export const PeopleCardSurface = ({
                   <Field label={t('life.people.phone')}>
                     <input value={draft.phone} onChange={(event) => setDraft((current) => ({ ...current, phone: event.target.value }))} style={inputStyle} />
                   </Field>
-                  <Field label={t('life.people.birthday')}>
-                    <input type="date" value={draft.birthday} onChange={(event) => setDraft((current) => ({ ...current, birthday: event.target.value }))} style={inputStyle} />
-                  </Field>
                   <Field label={t('life.people.lastInteraction')}>
                     <input type="date" value={draft.lastInteraction} onChange={(event) => setDraft((current) => ({ ...current, lastInteraction: event.target.value }))} style={inputStyle} />
                   </Field>
 
+                </div>
+                <Field label={t('life.people.notes')}>
+                  <textarea value={draft.notes} onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))} style={textareaStyle} />
+                </Field>
+
+                <details key={editingId ?? 'new'}>
+                  <summary className="life-inline-link">{language === 'zh' ? '生日与头像' : 'Birthday and avatar'}</summary>
+                  <div style={{ display: 'grid', gap: 14, paddingBlock: 12 }}>
+                  <Field label={t('life.people.birthday')}>
+                    <input type="date" value={draft.birthday} onChange={(event) => setDraft((current) => ({ ...current, birthday: event.target.value }))} style={inputStyle} />
+                  </Field>
                   {/* Initials field */}
                   <Field label={t('life.people.initials')}>
                     <input
@@ -450,9 +440,7 @@ export const PeopleCardSurface = ({
                   </Field>
                 </div>
 
-                <Field label={t('life.people.notes')}>
-                  <textarea value={draft.notes} onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))} style={textareaStyle} />
-                </Field>
+                </details>
 
                 {/* Action row */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingTop: 4 }}>

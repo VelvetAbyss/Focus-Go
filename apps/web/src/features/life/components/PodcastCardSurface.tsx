@@ -132,7 +132,9 @@ export const PodcastCardSurface = ({
   onRefreshItem,
   onRemoveItem,
 }: Props) => {
-  const { t } = useLifeI18n()
+  const { t, language } = useLifeI18n()
+  const zh = language === 'zh'
+  const [importMode, setImportMode] = useState(false)
   const sidebarRef = useRef<HTMLElement>(null)
   const [episodesEl, setEpisodesEl] = useState<HTMLDivElement | null>(null)
   const [progress, setProgress] = useState<{ currentTime: number; duration: number } | null>(null)
@@ -217,11 +219,11 @@ export const PodcastCardSurface = ({
             <LifeCardLoader />
           ) : model.nowPlaying ? (
             <>
-              <div className="life-tile__playing" style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexShrink: 0 }}>
+              <div className="life-tile__playing" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexShrink: 0 }}>
                 <div
                   style={{
-                    width: 48,
-                    height: 48,
+                    width: 40,
+                    height: 40,
                     borderRadius: 14,
                     background: `linear-gradient(135deg, ${model.nowPlaying.coverColor} 0%, ${model.nowPlaying.coverColor}CC 100%)`,
                     display: 'flex',
@@ -237,26 +239,16 @@ export const PodcastCardSurface = ({
                     : model.nowPlaying.coverEmoji}
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <span
-                    style={{
-                      ...inter(9, 600, model.nowPlaying.isPlaying ? 'var(--tone-done)' : 'var(--text-tertiary)'),
-                      display: 'inline-flex',
-                      padding: '2px 6px',
-                      borderRadius: 6,
-                      background: model.nowPlaying.isPlaying ? 'var(--tone-done-wash)' : 'color-mix(in srgb, var(--text-primary) 6%, transparent)',
-                      marginBottom: 6,
-                      letterSpacing: '0.05em',
-                    }}
-                  >
+                  <span style={inter(10, 500, mutedText)}>
                     {model.nowPlaying.isPlaying ? t('life.podcast.playing') : t('life.podcast.lastPlayed')}
                   </span>
-                  <p style={{ ...playfair(13, 500), lineHeight: 'var(--type-ui-leading)', marginBottom: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{model.nowPlaying.title}</p>
+                  <p style={{ ...playfair(15, 600), lineHeight: 'var(--type-ui-leading)', marginBottom: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{model.nowPlaying.title}</p>
                   <p style={{ ...inter(11, 400, 'var(--text-tertiary)'), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {model.nowPlaying.podcastName}{model.nowPlaying.duration ? ` · ${model.nowPlaying.duration}` : ''}
+                    {progress && progress.duration > 0
+                      ? `${zh ? '剩余' : 'Left'} ${fmt(Math.max(0, progress.duration - progress.currentTime))}`
+                      : model.nowPlaying.duration}{model.nowPlaying.duration || progress ? ' · ' : ''}{model.nowPlaying.podcastName}
                   </p>
                 </div>
-              </div>
-
               <button
                 type="button"
                 onClick={(event) => {
@@ -264,11 +256,12 @@ export const PodcastCardSurface = ({
                   if (selected) onTogglePlaying(selected.id)
                   else onOpen()
                 }}
-                style={{ ...smallButtonStyle, marginTop: 14, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                style={{ ...smallButtonStyle, alignSelf: 'center', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 8 }}
               >
                 {model.nowPlaying.isPlaying ? <Pause size={11} /> : <Play size={11} />}
                 <span>{cardActionLabel}</span>
               </button>
+              </div>
 
               {/* Compact progress bar in card view */}
               {progress && progress.duration > 0 && (
@@ -283,21 +276,21 @@ export const PodcastCardSurface = ({
                 </div>
               )}
 
-              <div className="life-tile__episodes" style={{ marginTop: 14, borderTop: `1px solid ${sectionBorder}`, paddingTop: 14, flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              {model.recentEpisodes.length > 0 && <div className="life-tile__episodes" style={{ marginTop: 14, borderTop: `1px solid ${sectionBorder}`, paddingTop: 14, flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <p style={{ ...inter(10, 600, 'var(--text-tertiary)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 10, flexShrink: 0 }}>{t('life.podcast.recentEpisodes')}</p>
                 <div ref={setEpisodesEl} style={{ flex: 1, overflow: 'hidden' }}>
                   {model.recentEpisodes.slice(0, visibleEpisodeCount).map((episode, index) => (
                     <div key={episode.id}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0' }}>
                         <span style={{ fontSize: 'var(--fs-label)' }}>{episode.coverEmoji}</span>
-                        <p style={{ ...inter(12, 400, 'color-mix(in srgb, var(--text-primary) 65%, transparent)'), flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{episode.title}</p>
+                        <p style={{ ...inter(12, 400, 'var(--ink-2)'), minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{episode.title}</p>
                         <span style={{ ...inter(10, 400, 'var(--text-tertiary)') }}>{episode.duration}</span>
                       </div>
                       {index < visibleEpisodeCount - 1 ? <div style={{ height: 1, background: 'color-mix(in srgb, var(--text-primary) 5%, transparent)' }} /> : null}
                     </div>
                   ))}
                 </div>
-              </div>
+              </div>}
             </>
           ) : (
             <div className="life-card-empty" style={{ display: 'flex', minHeight: 180, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left' }}>
@@ -313,10 +306,6 @@ export const PodcastCardSurface = ({
 
         <div className="life-tile__footer" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', borderTop: `1px solid ${sectionBorder}` }}>
           <p style={{ ...inter(11, 400, 'var(--text-tertiary)') }}>{model.statsLabel}</p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, ...inter(11, 500) }}>
-            <span>{model.nowPlaying?.source === 'netease' && !neteaseExperimentalPlaybackEnabled ? t('life.podcast.openOriginal') : t('life.podcast.openPlayer')}</span>
-            <ChevronRight size={11} />
-          </div>
         </div>
       </div>)}
 
@@ -324,7 +313,6 @@ export const PodcastCardSurface = ({
         <div style={modalLayoutStyle}>
           <div style={modalHeaderStyle}>
             <div>
-              <p style={{ ...inter(10, 600, 'var(--text-tertiary)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 4 }}>{t('life.card.podcast')}</p>
               <h2 style={{ ...playfair(22, 500) }}>{t('life.card.podcast')}</h2>
             </div>
             <button type="button" onClick={onClose} style={iconButtonStyle}><X size={18} /></button>
@@ -332,62 +320,29 @@ export const PodcastCardSurface = ({
           <div className="life-detail-split" style={{ display: 'flex', minHeight: 0, flex: 1 }}>
             <aside ref={sidebarRef} style={sidebarStyle}>
               <div style={{ display: 'grid', gap: 10, gridTemplateColumns: '1fr', minWidth: 0 }}>
-                <Field label={t('life.podcast.search')}>
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                    <input
-                      value={query}
-                      onChange={(event) => onQueryChange(event.target.value)}
-                      onKeyDown={(event) => { if (event.key === 'Enter') onSearch() }}
-                      placeholder={t('life.podcast.searchPlaceholder')}
-                      style={{ ...inputStyle, paddingRight: 56 }}
-                    />
-                    <button
-                      type="button"
-                      onClick={onSearch}
-                      style={{
-                        position: 'absolute',
-                        right: 6,
-                        ...inter(11, 600, ink),
-                        background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)',
-                        border: 'none',
-                        borderRadius: 7,
-                        padding: '5px 10px',
-                        cursor: 'pointer',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {searching ? '···' : t('life.podcast.search')}
-                    </button>
-                  </div>
-                </Field>
-                <Field label={t('life.podcast.neteaseChannel')}>
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                    <input
-                      value={channelUrl}
-                      onChange={(event) => onChannelUrlChange(event.target.value)}
-                      onKeyDown={(event) => { if (event.key === 'Enter') onImportChannel(channelUrl) }}
-                      placeholder="https://music.163.com/djradio?id=..."
-                      style={{ ...inputStyle, paddingRight: 72 }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => onImportChannel(channelUrl)}
-                      style={{
-                        position: 'absolute',
-                        right: 6,
-                        ...inter(11, 600, ink),
-                        background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)',
-                        border: 'none',
-                        borderRadius: 7,
-                        padding: '5px 10px',
-                        cursor: 'pointer',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {addingCandidateId?.startsWith('channel:') ? '···' : t('life.podcast.import')}
-                    </button>
-                  </div>
-                </Field>
+                <div style={{ display: 'flex', gap: 5 }}>
+                  {[false, true].map(link => <button key={String(link)} type="button" aria-pressed={link === importMode}
+                    style={{ ...smallButtonStyle, background: link === importMode ? 'var(--paper-sunken)' : 'transparent' }}
+                    onClick={() => { setImportMode(link); onClearResults() }}>
+                    {link ? t('life.podcast.neteaseChannel') : t('life.podcast.findPodcast')}
+                  </button>)}
+                </div>
+                <form style={{ display: 'flex', gap: 6, minWidth: 0 }} onSubmit={event => {
+                  event.preventDefault()
+                  if (importMode) onImportChannel(channelUrl)
+                  else onSearch()
+                }}>
+                  <input value={importMode ? channelUrl : query}
+                    onChange={event => importMode ? onChannelUrlChange(event.target.value) : onQueryChange(event.target.value)}
+                    aria-label={importMode ? t('life.podcast.neteaseChannel') : t('life.podcast.search')}
+                    placeholder={importMode ? (zh ? '粘贴频道链接' : 'Channel URL') : (zh ? '播客名或主播' : 'Title or host')}
+                    style={{ ...inputStyle, minWidth: 0, flex: 1 }} />
+                  <button type="submit" disabled={searching || Boolean(addingCandidateId)} style={smallButtonStyle}>
+                    {searching || addingCandidateId ? '…' : importMode ? t('life.podcast.import') : t('life.podcast.search')}
+                  </button>
+                </form>
+                <details>
+                  <summary className="life-inline-link">{t('life.podcast.presetChannel')}</summary>
                 <div style={{ display: 'grid', gap: 8 }}>
                   {presetChannels.map((channel) => (
                     <button
@@ -414,6 +369,7 @@ export const PodcastCardSurface = ({
                     </button>
                   ))}
                 </div>
+                </details>
                 {error ? <p style={{ ...inter(11, 400, 'var(--tone-urgent)') }}>{error}</p> : null}
                 {results.length ? (
                   <div style={{ display: 'grid', gap: 8, gridTemplateColumns: '1fr', minWidth: 0 }}>
@@ -588,7 +544,10 @@ export const PodcastCardSurface = ({
                               {refreshingPodcastId === selected.id ? '...' : t('life.podcast.refresh')}
                             </button>
                           ) : null}
-                          <button type="button" onClick={() => onRemoveItem(selected.id)} style={{ ...smallButtonStyle, color: 'var(--tone-urgent)' }}>{t('life.podcast.remove')}</button>
+                          <details key={selected.id}>
+                            <summary className="life-inline-link">{zh ? '更多' : 'More'}</summary>
+                            <button type="button" onClick={() => onRemoveItem(selected.id)} style={{ ...smallButtonStyle, color: 'var(--tone-urgent)' }}>{t('life.podcast.remove')}</button>
+                          </details>
                         </div>
                         {/* Seekable progress bar in modal header */}
                         {progress && progress.duration > 0 && (
@@ -650,7 +609,7 @@ export const PodcastCardSurface = ({
                         <input
                           ref={episodeSearchRef}
                           type="text"
-                          placeholder="Search episodes…"
+                          placeholder={zh ? '搜索单集…' : 'Search episodes…'}
                           value={episodeSearch}
                           onChange={(e) => setEpisodeSearch(e.target.value)}
                           style={{
@@ -699,7 +658,7 @@ export const PodcastCardSurface = ({
                           </div>
                         ))}
                         {filteredEpisodes.length === 0 && episodeSearch ? (
-                          <p style={{ ...inter(12, 400, mutedText), padding: '12px 0' }}>No episodes match "{episodeSearch}"</p>
+                          <p style={{ ...inter(12, 400, mutedText), padding: '12px 0' }}>{zh ? '没有找到匹配的单集' : `No episodes match “${episodeSearch}”`}</p>
                         ) : null}
                       </div>
                       {selectedEpisode?.description ? (

@@ -2,7 +2,7 @@ import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { ArrowDown, ArrowUp, Copy, GripVertical, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Copy, GripVertical, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import { convertWholeNoteBlock, deleteNoteBlock, duplicateNoteBlock, moveNoteBlock, NOTE_BLOCK_TYPES, noteBlockLabels, topLevelBlocks } from '../model/noteBlocks'
@@ -17,8 +17,8 @@ export const NoteBlockTools = ({ editor, disabled }: { editor: Editor; disabled:
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const [open, setOpen] = useState(false)
   const { refs, floatingStyles } = useFloating({
-    open, placement: 'bottom-start', strategy: 'fixed',
-    middleware: [offset(4), flip(), shift({ padding: 12 })], whileElementsMounted: autoUpdate,
+    open, placement: 'left-start', strategy: 'fixed',
+    middleware: [offset(6), flip({ crossAxis: false, padding: 12, fallbackPlacements: ['bottom-start', 'top-start'] }), shift({ padding: 12 })], whileElementsMounted: autoUpdate,
   })
   const openRef = useRef(false)
   const anchorPos = useRef<number | null>(null)
@@ -140,6 +140,9 @@ export const NoteBlockTools = ({ editor, disabled }: { editor: Editor; disabled:
 
   const blocks = topLevelBlocks(editor.state.doc)
   const index = blocks.findIndex(({ pos }) => pos === anchor?.pos)
+  const activeNode = blocks[index]?.node
+  const activeType = activeNode?.type.name === 'heading' ? `heading${activeNode.attrs.level}`
+    : activeNode?.type.name === 'blockquote' ? 'quote' : activeNode?.type.name
   const canConvert = anchor && ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'taskList', 'codeBlock'].includes(editor.state.doc.nodeAt(anchor.pos)?.type.name ?? '')
   const move = (direction: -1 | 1) => {
     if (!anchor || index < 0 || index + direction < 0 || index + direction >= blocks.length) return
@@ -182,11 +185,13 @@ export const NoteBlockTools = ({ editor, disabled }: { editor: Editor; disabled:
         <button type="button" role="menuitem" disabled={index <= 0} onPointerDown={(event) => event.preventDefault()} onClick={() => move(-1)}><ArrowUp size={15} />{t('notes.block.up')}</button>
         <button type="button" role="menuitem" disabled={index >= blocks.length - 1} onPointerDown={(event) => event.preventDefault()} onClick={() => move(1)}><ArrowDown size={15} />{t('notes.block.down')}</button>
         <button type="button" role="menuitem" onClick={() => { duplicateNoteBlock(editor, anchor.pos); setOpen(false); openRef.current = false }}><Copy size={15} />{t('notes.block.duplicate')}</button>
-        <button type="button" role="menuitem" onClick={() => { deleteNoteBlock(editor, anchor.pos); setOpen(false); openRef.current = false }}><Trash2 size={15} />{t('notes.block.delete')}</button>
         {canConvert ? <><div className="note-block-tools__heading">{t('notes.block.convert')}</div>
-          {NOTE_BLOCK_TYPES.map((type) => <button type="button" role="menuitem" key={type} onPointerDown={(event) => event.preventDefault()}
-            onClick={() => { convertWholeNoteBlock(editor, anchor.pos, type); setOpen(false); openRef.current = false }}>{t(noteBlockLabels[type])}</button>)}
+          {NOTE_BLOCK_TYPES.map((type) => <button type="button" role="menuitem" aria-current={activeType === type ? 'true' : undefined} key={type} onPointerDown={(event) => event.preventDefault()}
+            onClick={() => { convertWholeNoteBlock(editor, anchor.pos, type); setOpen(false); openRef.current = false }}>{t(noteBlockLabels[type])}{activeType === type ? <Check size={14} aria-hidden="true" /> : null}</button>)}
         </> : null}
+        <div className="note-block-tools__danger">
+          <button type="button" role="menuitem" onClick={() => { deleteNoteBlock(editor, anchor.pos); setOpen(false); openRef.current = false }}><Trash2 size={15} />{t('notes.block.delete')}</button>
+        </div>
       </div></div>, document.body) : null}
     </div> : null}
     {drop ? <div className="note-block-drop" aria-hidden style={{ left: drop.left, top: drop.top, width: drop.width }} /> : null}

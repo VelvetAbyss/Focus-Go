@@ -65,3 +65,23 @@
 
 .symbolic-page .symbolic-profile-toolbar>label{white-space:nowrap}
 .symbolic-page .symbolic-profile-toolbar select{width:auto;flex:1}
+
+.symbolic-form-grid select { appearance: auto; padding-right: 12px; cursor: pointer; }
+.symbolic-form-grid .birth-calendar { background-color: var(--paper-raised); border: 1px solid var(--symbolic-rule); border-radius: 7px; padding-inline: 12px; }
+.birth-zone { align-self: center; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; font-size: 13px; color: var(--text-secondary); }
+.birth-zone strong { font-weight: 550; color: var(--text-primary); overflow-wrap: anywhere; }
+.birth-optional { border-top: 1px solid var(--symbolic-rule); padding-top: 16px; }
+.birth-advanced .symbolic-form-grid { scroll-margin-block: 24px; }
+@media (max-width: 700px) {
+ .symbolic-page .symbolic-heading { position: relative; display: block; margin-bottom: 12px; }
+ .symbolic-heading .symbolic-actions { position: absolute; top: 22px; right: 0; margin: 0; }
+ .symbolic-heading .symbolic-actions .symbolic-button { padding: 6px 10px; min-height: 34px; gap: 4px; font-size: 12px; }
+ .symbolic-heading h1 { margin-right: 119px; text-wrap: balance; }
+ .symbolic-heading p { margin-top: 12px; }
+ .symbolic-form .symbolic-form-grid { gap: 14px; margin-block: 16px; }
+ .symbolic-form label:has(.birth-calendar) { flex: 0 0 auto; }
+}
+@media(max-width:600px) {
+ .astro-sign-grid { margin: 16px 0; }
+ .astro-sign-grid button { gap: 5px; min-height: 78px; padding-block: 9px; }
+}

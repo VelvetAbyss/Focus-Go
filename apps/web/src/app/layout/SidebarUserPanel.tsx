@@ -1,3 +1,5 @@
+import { formatPickedDate } from '../../shared/ui/datePicker/dateLocale'
+import { parseDateKeyToLocalDate } from '../../shared/ui/datePicker/dateKey'
 import { PolicyNotice } from '../../shared/legal/PolicyNotice'
 import { lazy, Suspense, useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
@@ -97,7 +99,7 @@ function computeStreak(sessions: FocusSession[]): number {
 const EditProfilePanel = ({ userId, displayName, email, initial, onDirtyChange }: {
   userId: string; displayName: string; email: string; initial: string; onDirtyChange: (dirty: boolean) => void
 }) => {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const profile = useUserProfile(userId)
 
   const [editName, setEditName] = useState(displayName)
@@ -105,6 +107,7 @@ const EditProfilePanel = ({ userId, displayName, email, initial, onDirtyChange }
   const [role, setRole] = useState(profile.role ?? '')
   const [location, setLocation] = useState(profile.location ?? '')
   const [birthday, setBirthday] = useState(profile.birthday ?? '')
+  const birthDate = parseDateKeyToLocalDate(birthday)
   const [bio, setBio] = useState(profile.bio ?? '')
   const [avatar, setAvatar] = useState<string | null | undefined>(profile.avatar ?? null)
   const [avatarError, setAvatarError] = useState<string | null>(null)
@@ -266,13 +269,18 @@ const EditProfilePanel = ({ userId, displayName, email, initial, onDirtyChange }
         </div>
         <div className="acct-field">
           <label className="acct-field-label" htmlFor="account-birthday">{t('auth.account.edit.birthday')}</label>
-          <input
-            type="date"
-            className="acct-field-input"
-            id="account-birthday"
-            value={birthday}
-            onChange={e => setBirthday(e.target.value)}
-          />
+          <div className="acct-birthday">
+            <input
+              type="date"
+              className="acct-field-input"
+              id="account-birthday"
+              value={birthday}
+              onChange={e => setBirthday(e.target.value)}
+            />
+            <span aria-hidden data-empty={!birthDate}>
+              {birthDate ? formatPickedDate(birthDate, language) : (language === 'zh' ? '选择生日' : 'Select date')}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -298,6 +306,7 @@ const EditProfilePanel = ({ userId, displayName, email, initial, onDirtyChange }
         <div className="acct-field-readonly">{email || '—'}</div>
       </div>
 
+      <div className="acct-profile-actions">
       <button
         type="button"
         className="acct-save-btn"
@@ -309,6 +318,7 @@ const EditProfilePanel = ({ userId, displayName, email, initial, onDirtyChange }
       {!editName.trim() && <p role="alert">{copy('nameRequired')}</p>}
       <p className="acct-subpanel-hint" role="status">{copy(saveState)}</p>
       {(saveState === 'error' || saveState === 'pending') && <button className="acct-help-btn" type="button" onClick={() => void syncAccountProfile(userId)}>{copy('retry')}</button>}
+      </div>
     </div>
   )
 }
@@ -316,7 +326,7 @@ const EditProfilePanel = ({ userId, displayName, email, initial, onDirtyChange }
 // ─── Sub-panel: Help & Feedback ───────────────────────────────────────────────
 
 const HelpFeedbackPanel = () => {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const supportEmail = 'support@nestflow.art'
   const [copied, setCopied] = useState(false)
 
@@ -330,17 +340,21 @@ const HelpFeedbackPanel = () => {
 
   return (
     <div className="acct-subpanel-body">
-      <div className="acct-info-card">
-        <div className="acct-info-row">
-          <span className="acct-info-label">{t('auth.account.emailSupport')}</span>
+      <div>
+        <span className="acct-info-label">{t('auth.account.emailSupport')}</span>
+        <div className="acct-support-email">
           <span className="acct-info-value acct-info-value--mono">{supportEmail}</span>
+          <button type="button" className="acct-help-btn" onClick={handleCopy}>
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? t('auth.account.copied') : t('auth.account.copyEmail')}
+          </button>
         </div>
       </div>
+      <div className="acct-subpanel-hint">
+        <p>{language === 'zh' ? '通常在 1–2 个工作日内回复。' : 'Expect a reply within 1–2 business days.'}</p>
+        <p>{language === 'zh' ? '反馈问题时，请附上设备型号、应用版本和操作步骤。' : 'For bugs, include your device, app version and steps to reproduce.'}</p>
+      </div>
       <div className="acct-help-actions">
-        <button type="button" className="acct-help-btn" onClick={handleCopy}>
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-          {copied ? t('auth.account.copied') : t('auth.account.copyEmail')}
-        </button>
         <a
           href={`mailto:${supportEmail}?subject=Focus%20%26%20Go%20Feedback`}
           className="acct-help-btn acct-help-btn--primary"
@@ -349,9 +363,6 @@ const HelpFeedbackPanel = () => {
           {t('auth.account.sendEmail')}
         </a>
       </div>
-      <p className="acct-subpanel-hint" style={{ marginTop: 16 }}>
-        We typically respond within 1–2 business days. For bug reports, please include your device and app version.
-      </p>
     </div>
   )
 }
@@ -519,7 +530,7 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
   const exportLabel = () => {
     if (exportState === 'exporting') return t('auth.account.exportingData')
     if (exportState === 'done') return t('auth.account.exportDone')
-    return t('auth.account.exportData')
+    return copy('exportLocal')
   }
 
   const navigation = [
@@ -557,10 +568,11 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
             {activePanel === 'security' && <SecurityPanel />}
             {activePanel === 'helpFeedback' && <HelpFeedbackPanel />}
             {activePanel === 'deleteAccount' && <DeleteAccountPanel beforeDelete={async () => { try { await prepareLocalDataRemoval() } catch (error) { setShowDataSafety(true); throw error } }} email={email} onDeleted={finishDeletion} />}
-            {activePanel === 'data' && <div className="acct-subpanel-body">
+            {activePanel === 'data' && <div className="acct-subpanel-body acct-data-actions">
               <p className="acct-subpanel-hint">{copy('dataHint')}</p>
               <button type="button" className="acct-help-btn" onClick={handleExport} disabled={exportState === 'exporting'}>{exportIcon()}{exportLabel()}</button>
               <hr />
+              <p className="acct-subpanel-hint">{copy('deleteWarning')}</p>
               <button type="button" className="acct-footer-btn acct-footer-btn--danger" onClick={() => changePanel('deleteAccount')}>{copy('deleteTitle')}<ChevronRight size={14} /></button>
             </div>}
             {activePanel === 'growth' && <>
@@ -617,7 +629,7 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
                 <p className="acct-badges-empty">{t('auth.account.noBadges')}</p>
               )}
               <button type="button" className="acct-growth-btn" onClick={handleViewGrowth}>
-                {t('auth.account.viewGrowth')}
+                {copy('fullHistory')}
                 <ChevronRight size={13} />
               </button>
             </div>
@@ -629,9 +641,14 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
             <button type="button" className="acct-avatar acct-avatar--clickable" onClick={() => changePanel('editProfile')} aria-label={t('auth.account.panel.editProfile')}>
               {profile.avatar ? <img src={profile.avatar} alt="" className="acct-avatar-img" /> : <span>{initial}</span>}
             </button>
-            <div><p>{email}</p><span className="acct-plan-badge">{authState?.isSupporter ? <><Crown size={11} /> Early supporter</> : 'Free for everyone'}</span></div>
+            <div><p>{email}</p><span className="acct-plan-badge">{authState?.isSupporter ? <><Crown size={11} />{copy('supporter')}</> : copy('free')}</span></div>
           </div>
-          <p className="acct-menu-sync" role="status">{copy(saveState)}</p>
+          <div className="acct-menu-sync" data-state={saveState} role="status">
+            <span>{copy(saveState)}</span>
+            {(saveState === 'error' || saveState === 'pending') && (
+              <button type="button" onClick={() => void syncAccountProfile(userId)}>{copy('retry')}</button>
+            )}
+          </div>
           <div className="acct-quick-menu">
             <button type="button" onClick={() => changePanel('editProfile')}><User size={16} />{copy('settings')}<ChevronRight size={14} /></button>
             <button type="button" onClick={() => changePanel('growth')}><Flame size={16} />{copy('growth')}<ChevronRight size={14} /></button>

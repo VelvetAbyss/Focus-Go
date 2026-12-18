@@ -252,6 +252,10 @@ const ProjectDetailPage = () => {
   }, [load, projectId])
 
   const openNewTask = async () => {
+    if (tab === 'tasks') {
+      const input = document.querySelector<HTMLInputElement>('.pd-page .tasks-fg__input')
+      if (input) { input.focus(); return }
+    }
     if (!projectId) return
     const created = await createProjectTask({
       title: i18n.dialog.taskTitlePlaceholder ?? 'New task',
@@ -379,6 +383,8 @@ const ProjectDetailPage = () => {
               <Pencil size={15} strokeWidth={2} />
               <span>{i18n.detail.edit}</span>
             </button>
+            <details className="project-actions"><summary aria-label={i18n.page.moreActions}>•••</summary>
+              <div>
             <button
               type="button"
               className="pd-icon-btn"
@@ -397,6 +403,8 @@ const ProjectDetailPage = () => {
               <Trash2 size={15} strokeWidth={2} />
               <span>{i18n.detail.delete}</span>
             </button>
+              </div>
+            </details>
             <button type="button" className="pd-btn pd-btn--primary" onClick={() => void openNewTask()}>
               <Plus size={15} strokeWidth={2.2} />
               {i18n.detail.addTask}
@@ -654,7 +662,7 @@ const ProjectDetailPage = () => {
             >
               <div className="pd-section-header">
                 <h2 className="pd-section-title">{i18n.detail.timeline}</h2>
-                <div className="pd-toggle">
+                {tasks.some(task => task.startDate || task.endDate || task.dueDate) && <div className="pd-toggle">
                   <button
                     type="button"
                     className={`pd-toggle__btn${timelineMode === 'week' ? ' pd-toggle__btn--active' : ''}`}
@@ -670,11 +678,16 @@ const ProjectDetailPage = () => {
                     className={`pd-toggle__btn${timelineMode === 'year' ? ' pd-toggle__btn--active' : ''}`}
                     onClick={() => setTimelineMode('year')}
                   >{i18n.detail.year}</button>
-                </div>
+                </div>}
               </div>
 
-              {tasks.length === 0 ? (
-                <div className="pd-empty-inline">{i18n.detail.noTasksScheduled}</div>
+              {!tasks.some(task => task.startDate || task.endDate || task.dueDate) ? (
+                <div className="pd-empty-inline">
+                  <p>{i18n.detail.noTasksScheduled} · {tasks.length}</p>
+                  <button className="pd-btn pd-btn--primary" type="button" onClick={() => tasks.length ? setDrawerTask(tasks[0]) : void openNewTask()}>
+                    {tasks.length ? i18n.page.scheduleTask : i18n.detail.addTask}
+                  </button>
+                </div>
               ) : (
                 <ProjectGantt
                   tasks={tasks}
@@ -714,6 +727,7 @@ const ProjectDetailPage = () => {
                 <h2 className="pd-section-title">{i18n.detail.team} <span className="pd-count">{people.length}</span></h2>
                 <button
                   type="button"
+                  hidden={people.length === 0}
                   className="pd-btn pd-btn--primary"
                   onClick={() => { setEditingPerson(null); setPersonDialogOpen(true) }}
                 >
@@ -775,7 +789,9 @@ const ProjectDetailPage = () => {
                   )
                 })}
                 {people.length === 0 ? (
-                  <div className="pd-empty-inline">{i18n.detail.noTeamMembers}</div>
+                  <div className="pd-empty-inline"><p>{i18n.detail.noTeamMembers}</p>
+                    <button type="button" className="pd-btn pd-btn--primary" onClick={() => { setEditingPerson(null); setPersonDialogOpen(true) }}>{i18n.detail.addPerson}</button>
+                  </div>
                 ) : null}
               </motion.div>
             </motion.div>
@@ -863,7 +879,7 @@ const ProjectDetailPage = () => {
                           {note.title?.trim() || i18n.detail.untitledNote}
                         </h3>
                         {note.excerpt ? (
-                          <p className="pd-note-card__excerpt">{note.excerpt}</p>
+                          <p className="pd-note-card__excerpt">{note.excerpt.replace(/(^|\s)(?:#{1,6}|[-*+])\s+/g, '$1').replace(/\*\*(.+?)\*\*/g, '$1')}</p>
                         ) : null}
                         <div className="pd-note-card__meta">
                           <time>
@@ -890,7 +906,7 @@ const ProjectDetailPage = () => {
                           setConfirmUnlink(true)
                         }}
                       >
-                        ×
+                        {i18n.detail.unlink}
                       </button>
                     </motion.article>
                   ))}

@@ -21,6 +21,9 @@ const makeDocxBuffer = async () => {
 test('imports markdown and docx notes while keeping unsupported files visible', async ({ page }) => {
   await page.goto('/note')
 
+  const files = page.locator('.note-editor__file-toggle')
+  await page.locator('.note-editor__file-toggle, [data-note-panel-trigger="import"]').first().waitFor()
+  if (await files.isVisible()) await files.click()
   const importButton = page.getByRole('button', { name: /^Import$/i }).first()
   await importButton.waitFor({ timeout: 10000 })
   await importButton.click()

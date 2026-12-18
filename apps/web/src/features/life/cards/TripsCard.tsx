@@ -1,7 +1,7 @@
 import { useWidgetSummary } from '../../dashboard/widgetPresentation'
 import { typography } from '../../../shared/theme/typography'
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Calendar, ChevronRight, Circle, Clock, MapPin, Sparkles, Users, Wallet } from 'lucide-react'
+import { ArrowRight, Calendar, Circle, Clock, MapPin, Sparkles, Users, Wallet } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { buildTripDetailRoute, ROUTES } from '../../../app/routes/routes'
 import type { TripRecord } from '../../../data/models/types'
@@ -12,14 +12,12 @@ import {
   daysUntilStart,
   fmtUSD,
   ongoingMoment,
-  statusColor,
   tripDuration,
   tripPhase,
 } from '../../trips/tripData'
 import { TRIP_TEMPLATES } from '../../trips/templates'
 import { useLifeI18n } from '../lifeI18n'
 
-const months = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const preloadTripsPage = () => import('../../trips/TripsPage')
 const preloadTripDetailPage = () => import('../../trips/TripDetailPage')
 
@@ -71,7 +69,7 @@ const packingProgress = (trip: TripRecord) => {
 }
 
 const TripsCard = () => {
-  const { t } = useLifeI18n()
+  const { t, language } = useLifeI18n()
   const navigate = useNavigate()
   const [trip, setTrip] = useState<TripRecord | null>(null)
   const [loading, setLoading] = useState(true)
@@ -136,13 +134,18 @@ const TripsCard = () => {
     return <IdleCard t={t} navigate={navigate} prefetch={prefetchTripsList} />
   }
 
-  const sc = statusColor(trip.status)
   const phase = tripPhase(trip)
   const duration = tripDuration(trip)
-  const startMonth = months[Number(trip.startDate.split('-')[1])]
-  const startDay = Number(trip.startDate.split('-')[2])
-  const endDay = Number(trip.endDate.split('-')[2])
+  const zh = language === 'zh'
   const days = daysUntilStart(trip)
+  const shortDate = (value: string) => {
+    const date = new Date(`${value}T12:00:00`)
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric' })
+  }
+  const countdown = phase === 'ongoing' ? t('life.trips.countdown.ongoing')
+    : phase === 'imminent' && days === 0 ? t('life.trips.countdown.today')
+      : days > 0 ? (zh ? `${days} 天后出发` : `Leaves in ${days} day${days === 1 ? '' : 's'}`)
+        : tripStatusLabel(trip.status)
 
   const open = () => navigate(buildTripDetailRoute(trip.id))
 
@@ -155,43 +158,14 @@ const TripsCard = () => {
       onPointerDown={prefetchTripDetail}
       onClick={open}
     >
-      {/* Hero */}
-      <div className="life-trip__hero" style={{ position: 'relative', height: 108, overflow: 'hidden' }}>
-        {trip.heroImage ? (
-          <img
-            src={trip.heroImage}
-            alt={trip.destination}
-            loading="lazy"
-            decoding="async"
-            style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.82) saturate(0.75)' }}
-          />
-        ) : (
-          <div style={{ width: '100%', height: '100%', background: 'linear-gradient(135deg, #6E7F73, #3A4A42)' }} />
-        )}
-        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, color-mix(in srgb, var(--text-primary) 10%, transparent) 0%, color-mix(in srgb, var(--text-primary) 55%, transparent) 100%)' }} />
-        <div className="life-trip__place" title={trip.destination} style={{ position: 'absolute', bottom: 12, left: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <MapPin size={10} color="rgba(255,255,255,0.80)" />
-          <span style={{ fontFamily: 'var(--font-body)', fontSize: 'var(--fs-meta)', fontWeight: 500, color: 'rgba(255,255,255,0.88)', letterSpacing: '0.04em' }}>{trip.destination}</span>
-        </div>
-        <div style={{ position: 'absolute', top: 12, right: 12 }}>
-          <span style={{ fontFamily: 'var(--font-body)', fontSize: 'var(--fs-meta)', fontWeight: 600, letterSpacing: '0.06em', color: sc.text, background: 'color-mix(in srgb, var(--bg-elevated) 90%, transparent)', border: `1px solid ${sc.border}`, borderRadius: 999, padding: '3px 8px', backdropFilter: 'blur(4px)' }}>
-            {phase === 'ongoing' ? t('life.trips.countdown.ongoing') : phase === 'imminent' ? t('life.trips.countdown.dminus', { count: Math.max(days, 0) }) : tripStatusLabel(trip.status)}
-          </span>
-        </div>
-      </div>
-
-      {/* Header */}
-      <div className="life-trip__title" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '16px 20px 14px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-            <span style={{ fontSize: 'var(--fs-ui)' }}>{trip.coverEmoji}</span>
-            <span style={label10}>{t('life.card.trips')}</span>
-          </div>
-          <h3 style={{ ...typography.record, color: 'var(--text-primary)' }}>{trip.title}</h3>
-        </div>
-        <div style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)' }}>
-          <ChevronRight size={15} />
-        </div>
+      <header className="life-trip__heading">
+        {trip.heroImage ? <img src={trip.heroImage} alt="" loading="lazy" /> : <MapPin size={16} />}
+        <h3>{trip.title}</h3>
+      </header>
+      <div className="life-trip__location">
+        <strong>{trip.destination}</strong>
+        <span>{countdown}</span>
+        {phase === 'imminent' && <time dateTime={trip.startDate}>{shortDate(trip.startDate)}</time>}
       </div>
 
       {/* State-specific body */}
@@ -200,7 +174,7 @@ const TripsCard = () => {
       ) : phase === 'imminent' ? (
         <ImminentBody trip={trip} t={t} />
       ) : (
-        <DefaultBody trip={trip} t={t} duration={duration} dateRange={`${startMonth} ${startDay} – ${endDay}`} />
+        <DefaultBody trip={trip} t={t} duration={duration} dateRange={`${shortDate(trip.startDate)} – ${shortDate(trip.endDate)}`} />
       )}
     </div>
   )
@@ -296,8 +270,8 @@ const ImminentBody = ({ trip, t }: { trip: TripRecord; t: Translator }) => {
         <div style={{ display: 'grid', gap: 6 }}>
           <span style={{ ...label10, color: 'var(--text-tertiary)' }}>{t('life.trips.card.todo')}</span>
           {todos.map((todo, i) => (
-            <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--font-body)', fontSize: 'var(--fs-label)', color: 'color-mix(in srgb, var(--text-primary) 62%, transparent)' }}>
-              <Circle size={9} color="color-mix(in srgb, var(--text-primary) 30%, transparent)" /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{todo}</span>
+            <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--font-body)', fontSize: 'var(--fs-label)', color: 'var(--ink-1)' }}>
+              <Circle size={11} color="var(--ink-2)" /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{todo}</span>
             </span>
           ))}
         </div>

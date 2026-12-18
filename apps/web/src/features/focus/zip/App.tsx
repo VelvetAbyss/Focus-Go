@@ -31,7 +31,7 @@ const toHistorySession = (t: Translate, taskTitleById: Map<string, string>) => (
   startTime: new Date(session.createdAt),
   endTime: new Date(session.completedAt ?? session.updatedAt),
   status: session.status === "completed" ? "completed" : "abandoned",
-  durationMinutes: session.actualMinutes ?? session.plannedMinutes,
+  durationMinutes: session.actualMinutes ?? Math.max(0, Math.round(((session.completedAt ?? session.updatedAt) - session.createdAt) / 60000)),
   mode: getModeLabel(session.plannedMinutes, t),
   taskTitle: session.taskId ? taskTitleById.get(session.taskId) : undefined,
 });
@@ -80,7 +80,7 @@ export default function App() {
         ? new Map((await tasksRepo.list()).map((task) => [task.id, task.title] as const))
         : new Map<string, string>();
       startTransition(() => {
-        setSessions(rows.map(toHistorySession(t, taskTitleById)));
+        setSessions(rows.filter((row) => row.status !== "active").map(toHistorySession(t, taskTitleById)));
       });
     } catch {
       startTransition(() => {

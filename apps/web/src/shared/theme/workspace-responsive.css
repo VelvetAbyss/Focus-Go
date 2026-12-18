@@ -357,3 +357,22 @@ html .focus-shell[data-layout='drawer'] .focus-sidebar .focus-sidebar__nav--syst
   .focus-shell .tasks-page .tasks-fg__status-group { gap: 2px; }
   .focus-shell .tasks-page .tasks-fg__status-tab { padding-inline: 5px; gap: 4px; min-height: 40px; }
 }
+
+/* Settings retain a single reading edge; compact screens keep whole labels. */
+.focus-shell .settings-page > div { width: 100%; max-width: 1100px; margin-inline: auto; }
+.focus-shell .settings-page__all { display: none; }
+.focus-shell .settings-legal-entry { display: flex; flex-direction: column; justify-content: flex-start; }
+.focus-shell .settings-legal-entry > div { width: 100%; }
+.focus-shell .settings-legal-entry p { min-height: 3em; text-wrap: pretty; }
+.focus-shell .settings-document p { text-wrap: pretty; overflow-wrap: anywhere; }
+.focus-shell .settings-document a { color: var(--ink-2); }
+.focus-shell .settings-field-row > div:first-child p > a { white-space: nowrap; color: var(--accent); }
+@container settings (max-width: 800px) {
+  .focus-shell .settings-page__nav-body { display: flex; align-items: flex-start; gap: 4px; }
+  .focus-shell .settings-page .settings-nav { flex: 1; min-width: 0; overflow: visible; flex-wrap: wrap; padding: 0; mask-image: none; }
+  .focus-shell .settings-page .settings-nav [role=tab] { padding: 8px; gap: 5px; }
+  .focus-shell .settings-page__nav-body[data-all=false] .settings-nav [role=tab]:not([aria-selected=true]):not(:first-of-type) { display: none; }
+  .focus-shell .settings-page__nav-body[data-all=false] .settings-nav:has([role=tab]:first-of-type[aria-selected=true]) [role=tab]:nth-of-type(2) { display: inline-flex; }
+  .focus-shell .settings-page__all { display: inline-flex; gap: 5px; align-items: center; padding-inline: 9px; min-height: 44px; flex: none; border-radius: 8px; background: var(--paper-sunken); color: var(--ink-1); }
+  .focus-shell .settings-page__all[aria-expanded=true] svg { transform: rotate(180deg); }
+}

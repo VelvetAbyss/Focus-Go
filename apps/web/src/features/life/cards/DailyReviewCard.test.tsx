@@ -197,7 +197,7 @@ describe('DailyReviewCard', () => {
     expect(await screen.findByText('Daily Review')).toBeInTheDocument()
     expect(screen.getByText('Tasks').nextElementSibling).toHaveTextContent('1')
     expect(screen.getByText('88')).toBeInTheDocument()
-    expect(screen.getByText('Yes')).toBeInTheDocument()
+    expect(screen.getByText('Diary').nextElementSibling).toHaveTextContent('1')
 
     await user.click(screen.getAllByRole('heading', { name: 'Daily Review' })[0])
 
@@ -218,7 +218,7 @@ describe('DailyReviewCard', () => {
     render(<DailyReviewCard />)
 
     expect(await screen.findAllByText('0')).not.toHaveLength(0)
-    expect(screen.getByText('No')).toBeInTheDocument()
+    expect(screen.getByText('Diary').nextElementSibling).toHaveTextContent('0')
   })
 
   it('refreshes after task changes', async () => {

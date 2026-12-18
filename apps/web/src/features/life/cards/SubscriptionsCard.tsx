@@ -1,4 +1,5 @@
-import { useWidgetSummary } from '../../dashboard/widgetPresentation'
+import { useContext } from 'react'
+import { useWidgetSummary, WidgetExpandedContext } from '../../dashboard/widgetPresentation'
 import { useEffect, useMemo, useState } from 'react'
 import type { LifeSubscription } from '../../../data/models/types'
 import { subscriptionsRepo } from '../../../data/repositories/subscriptionsRepo'
@@ -14,9 +15,10 @@ const SubscriptionsCard = () => {
   const [subscriptions, setSubscriptions] = useState<LifeSubscription[]>([])
   const [loading, setLoading] = useState(false)
 
-  const designModel = useMemo(() => buildSubscriptionPresentationModel(subscriptions, t), [subscriptions, t])
+  const expanded = useContext(WidgetExpandedContext)
+  const designModel = useMemo(() => buildSubscriptionPresentationModel(subscriptions, t, expanded ? subscriptions.length : 3), [subscriptions, t, expanded])
 
-  useWidgetSummary({ value: designModel.monthlyTotalLabel, detail: designModel.annualTotalLabel, items: designModel.previewRows.map(item => `${item.name} · ${item.priceLabel}`) })
+  useWidgetSummary({ value: designModel.monthlyTotalLabel, detail: designModel.annualTotalLabel, items: designModel.previewRows.slice(0, 3).map(item => `${item.name} · ${item.priceLabel}`) })
 
   useEffect(() => {
     const loadSubscriptions = async () => {

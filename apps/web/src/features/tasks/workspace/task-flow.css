@@ -149,3 +149,9 @@ html[data-motion='reduce'] .task-flow * { transition:none !important; animation:
 .flow-block-note { flex-wrap:wrap; }
 .flow-block-note button { text-align:left; text-decoration:underline; text-underline-offset:3px; }
 .flow-waiting-form { max-height:min(350px,45vh); overflow-y:auto; }
+
+
+.flow-queue[data-empty=true] { background:transparent; border:1px dashed var(--rule); box-shadow:none; }
+.flow-queue[data-empty=true] .flow-empty { text-align:center; color:var(--ink-2); }
+.flow-empty .flow-cta { margin-top:12px; }
+.flow-review .flow-caption { line-height:1.55; color:var(--ink-2); }

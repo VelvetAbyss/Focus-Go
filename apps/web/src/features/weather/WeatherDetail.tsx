@@ -88,6 +88,7 @@ function DailyForecast({ days, selected, onSelect, labelFor }: {
   return (
     <section className="weather-detail__section weather-detail__days-panel">
       <div className="weather-detail__heading"><h3>{zh ? `${days.length} 日预报` : `${days.length}-day forecast`}</h3></div>
+      <p className="forecast-key">{zh ? '降水概率 · 最低温至最高温' : 'Precipitation · Low to high'}</p>
       <ol className="weather-detail__days">
         {days.map((day, index) => {
           const left = Math.min(98, (day.tempMin - low) / scale * 100)

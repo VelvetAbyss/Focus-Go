@@ -12,6 +12,12 @@ import {
   Database,
   KeyRound,
   LayoutGrid,
+  Languages,
+  Palette,
+  Thermometer,
+  Hash,
+  ExternalLink,
+  ChevronDown,
   LocateFixed,
   Scale,
   Shield,
@@ -24,7 +30,7 @@ import {
   Lightbulb,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -212,11 +218,22 @@ const useSettingsNavigation = (section: SettingsSection, language: LanguageCode)
 }
 
 const FeedbackForm = () => {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const id = useId()
   const titleRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const [fbType, setFbType] = useState<FeedbackType>('feature_request')
+  const bodyHint: Record<FeedbackType, string> = language === 'zh' ? {
+    feature_request: '想完成什么？现在需要哪些步骤，希望怎样改进？',
+    bug: '请描述操作步骤、预期结果和实际结果，并注明设备和应用版本。',
+    confusion: '在哪个页面遇到困难？当时想完成什么？',
+    praise: '哪项功能帮到了你？可以分享一次使用经历。',
+  } : {
+    feature_request: 'What would you like to do? Describe your current steps and how they could improve.',
+    bug: 'Include steps, expected and actual results, your device and app version.',
+    confusion: 'Which screen was unclear? What were you trying to do?',
+    praise: 'Which feature helped you? Share an example.',
+  }
   const [fbTitle, setFbTitle] = useState('')
   const [fbBody, setFbBody] = useState('')
   const [fbEmail, setFbEmail] = useState('')
@@ -312,12 +329,13 @@ const FeedbackForm = () => {
                 type="button"
                 aria-pressed={fbType === type}
                 onClick={() => setFbType(type)}
-                className={`rounded-full border px-3 py-1 text-sm font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
                   fbType === type
-                    ? 'border-[color-mix(in_srgb,var(--text-primary)_60%,transparent)] bg-[var(--text-primary)] text-[var(--bg-elevated)] dark:border-white/60 dark:bg-white dark:text-background'
+                    ? 'border-[var(--accent)] bg-[var(--accent-wash)] text-[var(--ink-1)]'
                     : 'border-[color-mix(in_srgb,var(--text-primary)_14%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_60%,transparent)] text-[color-mix(in_srgb,var(--text-primary)_72%,transparent)] hover:border-[color-mix(in_srgb,var(--text-primary)_28%,transparent)] dark:border-white/14 dark:bg-white/10 dark:text-foreground/72'
                 }`}
               >
+                {fbType === type && <CheckCircle2 size={14} color="var(--accent)" aria-hidden />}
                 {t(`settings.feedback.type.${type}`)}
               </button>
             ))}
@@ -357,7 +375,7 @@ const FeedbackForm = () => {
             aria-describedby={error === 'body' ? id + '-body-error' : undefined}
             value={fbBody}
             onChange={(e) => { setFbBody(e.target.value); if (error !== 'title') setError(null) }}
-            placeholder={t('settings.feedback.body.placeholder')}
+            placeholder={bodyHint[fbType]}
             maxLength={5000}
             rows={5}
             className="w-full scroll-my-10 resize-y rounded-md border border-[color-mix(in_srgb,var(--text-primary)_14%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_70%,transparent)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder-[color-mix(in_srgb,var(--text-primary)_38%,transparent)] outline-none transition focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] dark:border-white/14 dark:bg-white/10 dark:text-foreground dark:placeholder-white/38"
@@ -401,7 +419,7 @@ const FeedbackForm = () => {
 type SettingRowProps = {
   icon: typeof Brush
   title: string
-  description: string
+  description: ReactNode
   children: ReactNode
 }
 
@@ -574,7 +592,7 @@ const LegalEntryCard = ({
     type="button"
     data-auth-preview-allowed="true"
     onClick={onClick}
-    className="w-full rounded-2xl border border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_90%,transparent)] p-5 text-left text-[var(--text-primary)] shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-white/10 dark:bg-background/50 dark:text-foreground"
+    className="settings-legal-entry w-full self-stretch rounded-2xl border border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_90%,transparent)] p-5 text-left text-[var(--text-primary)] shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-white/10 dark:bg-background/50 dark:text-foreground"
     initial={{ opacity: 0, y: 18, scale: 0.98 }}
     animate={{ opacity: 1, y: 0, scale: 1 }}
     transition={{ duration: DURATION.slow, ease: EASE.emphasized }}
@@ -600,9 +618,11 @@ const LegalDocumentView = ({
   updatedAt,
   sections,
   backLabel,
+  historyLink,
   onBack,
 }: LegalDocument & {
   backLabel: string
+  historyLink: ReactNode
   onBack: () => void
 }) => (
   <motion.div
@@ -611,7 +631,7 @@ const LegalDocumentView = ({
     animate={{ opacity: 1, y: 0 }}
     transition={{ duration: DURATION.slow, ease: EASE.emphasized }}
   >
-    <div className="sticky top-0 z-10 pb-1">
+    <div className="pb-1">
       <Button
         type="button"
         variant="outline"
@@ -623,16 +643,16 @@ const LegalDocumentView = ({
       </Button>
     </div>
 
-    <div className="rounded-[var(--radius-lg)] border border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_92%,transparent)] p-6 text-[var(--text-primary)] shadow-lg dark:border-white/10 dark:bg-background/50 dark:text-foreground">
-      <div className="mx-auto max-w-3xl space-y-8">
-        <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">Focus&go</p>
+    <div className="settings-document">
+      <div className="max-w-3xl space-y-8">
+        <header className="space-y-2">
           <h2 className="type-section-title">{title}</h2>
-          <p className="max-w-2xl text-sm leading-7 text-[color-mix(in_srgb,var(--text-primary)_72%,transparent)] dark:text-muted-foreground">{summary}</p>
-          <div className="inline-flex rounded-full border border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_70%,transparent)] px-3 py-1 text-xs text-[color-mix(in_srgb,var(--text-primary)_72%,transparent)] dark:border-white/10 dark:bg-white/10 dark:text-muted-foreground">
-            {updatedAt}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+            <span>{updatedAt}</span>
+            {historyLink}
           </div>
-        </div>
+          <p className="text-sm leading-6 text-muted-foreground">{summary}</p>
+        </header>
 
         <div className="space-y-6">
           {sections.map((section) => (
@@ -731,6 +751,10 @@ const SettingsRoute = () => {
     tmdb: readPersonalApiKey('tmdb'),
     twelveData: readPersonalApiKey('twelveData'),
   }))
+  const [configuredKeys, setConfiguredKeys] = useState(() => ({
+    tmdb: Boolean(personalApiKeys.tmdb),
+    twelveData: Boolean(personalApiKeys.twelveData),
+  }))
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => setPageEntered(true))
@@ -775,6 +799,7 @@ const SettingsRoute = () => {
 
   const isLegalSection = location.pathname === LEGAL_ROOT_PATH || legalDocumentKey !== null
   const resolvedSection: SettingsSection = isLegalSection ? 'legal' : activeSection
+  const [showAllSections, setShowAllSections] = useState(false)
   const { listRef, railRef, orientation } = useSettingsNavigation(resolvedSection, language)
   const legalDocument = legalDocumentKey ? LEGAL_DOCUMENTS[language][legalDocumentKey] : null
   const syncStatusLabel = !cloudSyncEnabled
@@ -803,12 +828,15 @@ const SettingsRoute = () => {
 
   const savePersonalApiKey = (service: PersonalApiKeyService) => {
     writePersonalApiKey(service, personalApiKeys[service])
-    setPersonalApiKeys((current) => ({ ...current, [service]: readPersonalApiKey(service) }))
+    const saved = readPersonalApiKey(service)
+    setPersonalApiKeys((current) => ({ ...current, [service]: saved }))
+    setConfiguredKeys(current => ({ ...current, [service]: Boolean(saved) }))
     toast.push({ variant: 'success', message: t('settings.integrations.saved') })
   }
 
   const removePersonalApiKey = (service: PersonalApiKeyService) => {
     clearPersonalApiKey(service)
+    setConfiguredKeys(current => ({ ...current, [service]: false }))
     setPersonalApiKeys((current) => ({ ...current, [service]: '' }))
     toast.push({ variant: 'success', message: t('settings.integrations.removed') })
   }
@@ -1163,21 +1191,18 @@ const SettingsRoute = () => {
           transition={{ duration: DURATION.slow, ease: EASE.emphasized }}
           className="settings-page__header flex flex-wrap items-end justify-between gap-4 rounded-xl bg-background/20 p-5 shadow-lg backdrop-blur"
         >
-          <div className="type-heading-stack">
-            <p className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-muted-foreground">{t('settings.pageEyebrow')}</p>
-            <h1 className="page-title mt-2 text-foreground">{t('settings.pageTitle')}</h1>
-            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t('settings.pageDescription')}</p>
-          </div>
+          <h1 className="page-title text-foreground">{t('settings.pageTitle')}</h1>
         </motion.header>
 
         <Tabs orientation={orientation} value={resolvedSection} onValueChange={(value) => openSection(value as SettingsSection)} className="settings-page__layout grid min-h-0 flex-1 gap-4 xl:grid-cols-[280px_minmax(0,1fr)]">
           <Card ref={railRef} className="settings-page__navigation h-full min-h-0 bg-background/20 shadow-xl backdrop-blur dark:border-transparent">
-            <CardHeader className="settings-page__nav-heading pb-3">
-              <CardTitle className="text-base">{t('settings.modulesTitle')}</CardTitle>
-              <CardDescription>{t('settings.modulesDescription')}</CardDescription>
-            </CardHeader>
-            <CardContent className="settings-page__nav-body pt-0">
-              <TabsList ref={listRef} aria-label={t('settings.modulesTitle')} className="settings-nav h-auto w-full flex-col items-stretch gap-1 bg-transparent p-0">
+            <CardContent className="settings-page__nav-body p-3" data-all={showAllSections}>
+              <TabsList ref={listRef}
+                onKeyDownCapture={event => {
+                  // Radix moves focus after the event. Reveal every target before that move.
+                  if (orientation === 'horizontal' && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) setShowAllSections(true)
+                }}
+                aria-label={t('settings.modulesTitle')} className="settings-nav h-auto w-full flex-col items-stretch gap-1 bg-transparent p-0">
                 <ActiveIndicator />
                 {SECTION_META_KEYS.map(({ key, icon: Icon, titleKey, hintKey }) => (
                   <TabsTrigger
@@ -1191,7 +1216,11 @@ const SettingsRoute = () => {
                   </TabsTrigger>
                 ))}
               </TabsList>
-
+              <button type="button" className="settings-page__all" data-auth-preview-allowed="true"
+                aria-expanded={showAllSections} onClick={() => setShowAllSections(previous => !previous)}>
+                {language === 'zh' ? (showAllSections ? '收起' : '全部') : showAllSections ? 'Less' : 'All'}
+                <ChevronDown size={15} aria-hidden />
+              </button>
             </CardContent>
           </Card>
 
@@ -1201,12 +1230,19 @@ const SettingsRoute = () => {
                 <ScrollArea key={legalDocumentKey} className="h-full min-h-0">
                   <div className="p-5 md:p-6">
                     <div className="space-y-4">
-                      {resolvedSection === 'legal' ? <AnonymousCountsSetting language={language} /> : null}
                       {resolvedSection === 'legal' ? (
                         legalDocument ? (
-                          <div data-auth-preview-allowed="true"><p className="policy-links"><a href={policyUrl(legalDocumentKey!, language)} target="_blank" rel="noreferrer">{language === 'zh' ? '在独立页面查看当前版本与历史文本' : 'Open current edition and history'}</a></p><LegalDocumentView
+                          <div data-auth-preview-allowed="true"><LegalDocumentView
                             title={legalDocument.title}
-                            summary={legalDocument.summary}
+                            summary={language === 'zh'
+                              ? legalDocumentKey === 'terms-of-service' ? '服务范围、内容权利与授权' : '账号、内容与可选功能的数据处理说明'
+                              : legalDocument.summary}
+                            historyLink={<a className="inline-flex items-center gap-1 underline-offset-4 hover:underline"
+                              href={policyUrl(legalDocumentKey!, language)} target="_blank" rel="noreferrer">
+                              {language === 'zh' ? '查看历史版本' : 'Version history'}
+                              <ExternalLink size={14} aria-hidden />
+                              <span className="sr-only">{language === 'zh' ? '（新窗口）' : ' (opens in a new window)'}</span>
+                            </a>}
                             updatedAt={t('settings.legal.updatedAt', { date: legalDocument.updatedAt })}
                             sections={legalDocument.sections}
                             backLabel={t('settings.legal.back')}
@@ -1219,18 +1255,7 @@ const SettingsRoute = () => {
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: DURATION.slow, ease: EASE.emphasized }}
                           >
-                            <div className="rounded-[var(--radius-lg)] border border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-elevated)_92%,transparent)] p-6 text-[var(--text-primary)] shadow-lg dark:border-white/10 dark:bg-background/50 dark:text-foreground">
-                              <div className="space-y-2">
-                                <p className="text-xs font-semibold uppercase tracking-[var(--tracking-caps)] text-[var(--text-tertiary)] dark:text-muted-foreground">
-                                  {t('settings.module.legal.title')}
-                                </p>
-                                <h2 className="type-section-title">{t('settings.legal.title')}</h2>
-                                <p className="max-w-2xl text-sm leading-7 text-[color-mix(in_srgb,var(--text-primary)_72%,transparent)] dark:text-muted-foreground">
-                                  {t('settings.legal.description')}
-                                </p>
-                              </div>
-                            </div>
-
+                            <h2 className="type-section-title">{t('settings.module.legal.title')}</h2>
                             <div className="grid gap-4 lg:grid-cols-2">
                               <LegalEntryCard
                                 icon={Shield}
@@ -1245,6 +1270,7 @@ const SettingsRoute = () => {
                                 onClick={() => navigate(ROUTES.SETTINGS_LEGAL_TERMS)}
                               />
                             </div>
+                            <AnonymousCountsSetting language={language} />
                           </motion.div>
                         )
                       ) : null}
@@ -1252,7 +1278,7 @@ const SettingsRoute = () => {
                       {resolvedSection === 'appearance' ? (
                         <>
                           <SettingRow
-                            icon={Brush}
+                            icon={Languages}
                             title={t('settings.language.title')}
                             description={t('settings.language.description')}
                           >
@@ -1268,7 +1294,7 @@ const SettingsRoute = () => {
                           </SettingRow>
 
                           <SettingRow
-                            icon={Brush}
+                            icon={SunMedium}
                             title={t('settings.theme.title')}
                             description={themeHelp}
                           >
@@ -1292,7 +1318,7 @@ const SettingsRoute = () => {
                           </SettingRow>
 
                           <SettingRow
-                            icon={Brush}
+                            icon={Palette}
                             title={t('settings.themePack.title')}
                             description={t('settings.themePack.previewDescription')}
                           >
@@ -1393,7 +1419,7 @@ const SettingsRoute = () => {
                           </SettingRow>
 
                           <SettingRow
-                            icon={Sparkles}
+                            icon={Hash}
                             title={t('settings.experience.numberAnimations.title')}
                             description={t('settings.experience.numberAnimations.description')}
                           >
@@ -1528,7 +1554,8 @@ const SettingsRoute = () => {
                               <p className="text-sm text-muted-foreground">{t('settings.weather.manualCity.description')}</p>
                             </div>
 
-                            <div className="relative">
+                            <div className="flex flex-wrap items-start gap-3">
+                            <div className="relative w-full max-w-sm">
                               <Input
                                 type="text"
                                 aria-label={t('settings.weather.manualCity.title')}
@@ -1638,6 +1665,15 @@ const SettingsRoute = () => {
                               ) : null}
                             </div>
 
+                            {weatherManualCity && !weatherAutoLocationEnabled &&
+                              <span className="py-2 text-sm text-muted-foreground">
+                                {language === 'zh' ? '已选择' : 'Selected'} · {weatherManualCity}
+                              </span>}
+                            </div>
+                          </motion.div>
+
+                          <SettingRow icon={Thermometer} title={t('settings.weather.temperature.placeholder')}
+                            description={language === 'zh' ? '自动定位和手动选择的城市均使用此单位。' : 'Applies to automatic and manual locations.'}>
                             <Select
                               value={weatherTemperatureUnit}
                               onValueChange={(value) => setWeatherTemperatureUnit(value as 'celsius' | 'fahrenheit')}
@@ -1650,7 +1686,7 @@ const SettingsRoute = () => {
                                 <SelectItem value="fahrenheit">{t('settings.weather.temperature.fahrenheit')}</SelectItem>
                               </SelectContent>
                             </Select>
-                          </motion.div>
+                          </SettingRow>
                         </>
                       ) : null}
 
@@ -1669,7 +1705,11 @@ const SettingsRoute = () => {
                           <SettingRow
                             icon={KeyRound}
                             title={t('settings.integrations.tmdb.title')}
-                            description={t('settings.integrations.tmdb.description')}
+                            description={<>{language === 'zh' ? '用于影视搜索。粘贴 TMDb v3 密钥。' : 'Paste your TMDb v3 API key to search movies and series.'}{' '}
+                              <a className="text-xs font-medium text-primary underline-offset-4 hover:underline" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">
+                                  {t('settings.integrations.getKey')}
+                                </a>
+                            </>}
                           >
                             <div className="flex w-full flex-col gap-2 sm:max-w-[420px]">
                               <Input
@@ -1684,12 +1724,11 @@ const SettingsRoute = () => {
                                 <Button type="button" size="sm" onClick={() => savePersonalApiKey('tmdb')}>
                                   {t('settings.integrations.save')}
                                 </Button>
+                                {configuredKeys.tmdb && (
                                 <Button type="button" size="sm" variant="outline" onClick={() => removePersonalApiKey('tmdb')}>
                                   {t('settings.integrations.remove')}
                                 </Button>
-                                <a className="text-xs font-medium text-primary underline-offset-4 hover:underline" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">
-                                  {t('settings.integrations.getKey')}
-                                </a>
+                                )}
                               </div>
                             </div>
                           </SettingRow>
@@ -1697,7 +1736,11 @@ const SettingsRoute = () => {
                           <SettingRow
                             icon={KeyRound}
                             title={t('settings.integrations.twelveData.title')}
-                            description={t('settings.integrations.twelveData.description')}
+                            description={<>{t('settings.integrations.twelveData.description')}{' '}
+                              <a className="text-xs font-medium text-primary underline-offset-4 hover:underline" href="https://twelvedata.com/account/api-keys" target="_blank" rel="noreferrer">
+                                  {t('settings.integrations.getKey')}
+                                </a>
+                            </>}
                           >
                             <div className="flex w-full flex-col gap-2 sm:max-w-[420px]">
                               <Input
@@ -1712,12 +1755,11 @@ const SettingsRoute = () => {
                                 <Button type="button" size="sm" onClick={() => savePersonalApiKey('twelveData')}>
                                   {t('settings.integrations.save')}
                                 </Button>
+                                {configuredKeys.twelveData && (
                                 <Button type="button" size="sm" variant="outline" onClick={() => removePersonalApiKey('twelveData')}>
                                   {t('settings.integrations.remove')}
                                 </Button>
-                                <a className="text-xs font-medium text-primary underline-offset-4 hover:underline" href="https://twelvedata.com/account/api-keys" target="_blank" rel="noreferrer">
-                                  {t('settings.integrations.getKey')}
-                                </a>
+                                )}
                               </div>
                             </div>
                           </SettingRow>
@@ -1740,13 +1782,12 @@ const SettingsRoute = () => {
                           <SettingRow
                             icon={Database}
                             title={t('settings.data.sync.title')}
-                            description={t('settings.data.sync.description')}
+                            description={isLoggedIn ? t('settings.data.sync.description') : t('settings.data.sync.signedOut')}
                           >
                             {!isLoggedIn ? (
                               // Signed out there is nothing to sync with: say so and offer the way in,
                               // instead of an "enabled · idle · never synced" status.
                               <div className="flex w-full flex-col gap-3 sm:items-end">
-                                <p className="max-w-[360px] text-sm text-muted-foreground sm:text-right">{t('settings.data.sync.signedOut')}</p>
                                 <Button variant="outline" onClick={() => setShowLoginModal(true)}>
                                   {t('auth.signIn')}
                                 </Button>
@@ -1898,7 +1939,7 @@ const SettingsRoute = () => {
 
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
-                                <Button variant="destructive" disabled={isResetting}>
+                                <Button variant="outline" className="border-destructive/60 text-destructive hover:bg-destructive/5 hover:text-destructive" disabled={isResetting}>
                                   {isResetting ? t('settings.data.resetting') : t('settings.data.reset')}
                                 </Button>
                               </AlertDialogTrigger>

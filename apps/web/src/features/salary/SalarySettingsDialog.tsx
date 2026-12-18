@@ -202,6 +202,7 @@ const SalarySettingsDialog = ({ open, onClose }: SalarySettingsDialogProps) => {
 
         <fieldset className="salary-field">
           <legend className="salary-field__label">{t('salary.settings.workdays')}</legend>
+          <button type="button" className="salary-weekdays" onClick={() => update({ workdays: [1,2,3,4,5] })}>{language === 'zh' ? '周一至周五' : 'Mon–Fri'}</button>
           <div className="salary-days">
             {WEEK_ORDER.map((day) => (
               <button

@@ -15,6 +15,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
   const i18n = useHabitsI18n()
   const trigger = useRef<HTMLElement | null>(null)
   const nameInput = useRef<HTMLInputElement>(null)
+  const [more, setMore] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [selectedColor, setSelectedColor] = useState<string>(HABIT_COLORS[0])
@@ -77,6 +78,21 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
             {initialHabit ? i18n.formTitleEdit : i18n.formTitleCreate}
           </DialogTitle>
           <form onSubmit={(event) => void handleSubmit(event)}>
+            <div className="habit-dialog__preview">
+              <div className="habit-dialog__preview-label">{i18n.formPreview}</div>
+              <div className="habit-dialog__preview-row">
+                <span
+                  className="habit-dialog__preview-icon"
+                  key={selectedIcon}
+                >
+                  {selectedIcon}
+                </span>
+                <div>
+                  <div className="habit-dialog__preview-title">{name || i18n.formName}</div>
+                  <div className="habit-dialog__preview-description">{description || i18n.formDescription}</div>
+                </div>
+              </div>
+            </div>
             <div className="habit-dialog__field">
               <label className="habit-dialog__label" htmlFor="habit-name-input">{i18n.formName}</label>
               <input
@@ -109,7 +125,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
             <div className="habit-dialog__field">
               <label className="habit-dialog__label">{i18n.formIcon}</label>
               <div className="habit-dialog__icon-grid">
-                {HABIT_ICONS.map((icon) => (
+                {HABIT_ICONS.slice(0, more ? undefined : 8).map((icon) => (
                   <button
                     key={icon}
                     aria-pressed={selectedIcon === icon}
@@ -125,7 +141,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
             <div className="habit-dialog__field">
               <label className="habit-dialog__label">{i18n.formColor}</label>
               <div className="habit-dialog__color-grid">
-                {HABIT_COLORS.map((color, index) => (
+                {HABIT_COLORS.slice(0, more ? undefined : 6).map((color, index) => (
                   <button
                     key={color}
                     aria-label={`${i18n.formColor} ${index + 1} · ${color}`}
@@ -138,21 +154,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
                 ))}
               </div>
             </div>
-            <div className="habit-dialog__preview">
-              <div className="habit-dialog__preview-label">{i18n.formPreview}</div>
-              <div className="habit-dialog__preview-row">
-                <span
-                  className="habit-dialog__preview-icon"
-                  key={selectedIcon}
-                >
-                  {selectedIcon}
-                </span>
-                <div>
-                  <div className="habit-dialog__preview-title">{name || i18n.formName}</div>
-                  <div className="habit-dialog__preview-description">{description || i18n.formDescription}</div>
-                </div>
-              </div>
-            </div>
+            <button className="habit-extra" aria-expanded={more} type="button" onClick={() => setMore(value => !value)}>{i18n.formIcon} · {i18n.formColor} {more ? '−' : '+'}</button>
             <div className="habit-dialog__actions">
               <button type="button" disabled={saving} onClick={() => onOpenChange(false)} className="habit-dialog__button habit-dialog__button--secondary">
                 {i18n.formCancel}

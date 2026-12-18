@@ -1,3 +1,5 @@
+import { WidgetExpandedContext } from '../../dashboard/widgetPresentation'
+import { useContext } from 'react'
 import { useEffect, useRef } from 'react'
 import { Check, ChevronRight, Circle, Film, Play, Plus, Search, Star, Trash2, Tv, X } from 'lucide-react'
 import Dialog from '../../../shared/ui/Dialog'
@@ -8,6 +10,13 @@ import type { MediaPresentationModel } from '../cards/lifeDesignAdapters'
 import ProgressTrack from '../ProgressTrack'
 import { detailPaneStyle, iconButtonStyle, inputStyle, inter, LifeCardLoader, LifePanelLoader, modalHeaderStyle, modalLayoutStyle, mutedText, playfair, sectionBorder, sidebarStyle, smallButtonStyle, subtleBorder, textareaStyle } from './lifeDesignPrimitives'
 import { useLifeI18n, type LifeTranslate } from '../lifeI18n'
+
+const Poster = ({ src, type, size = 16 }: { src?: string; type: 'movie' | 'tv'; size?: number }) => (
+  <span className="life-poster" aria-hidden>
+    {type === 'tv' ? <Tv size={size} /> : <Film size={size} />}
+    {src && <img key={src} src={src} alt="" onError={event => { event.currentTarget.hidden = true }} />}
+  </span>
+)
 
 type SearchMedia = {
   id: string
@@ -43,21 +52,16 @@ type Props = {
   onRemoveItem: (id: string) => void
 }
 
-const statusTone = {
-  'want-to-watch': { label: 'Want to Watch', color: 'var(--ink-3)', bg: 'color-mix(in srgb, var(--bg-elevated) 76%, transparent)', border: 'color-mix(in srgb, var(--text-primary) 10%, transparent)' },
-  watching: { label: 'Watching', color: 'var(--ink-3)', bg: 'color-mix(in srgb, var(--bg-elevated) 76%, transparent)', border: 'color-mix(in srgb, var(--text-primary) 10%, transparent)' },
-  completed: { label: 'Finished', color: 'var(--tone-done)', bg: 'var(--tone-done-wash)', border: 'color-mix(in srgb, var(--tone-done) 16%, transparent)' },
-} as const
-
 const mediaTypeLabel = (value: MediaItem['mediaType'], t: LifeTranslate) =>
   (value === 'tv' ? t('life.media.typeTv') : t('life.media.typeMovie')).toUpperCase()
-const yearLabel = (value?: string) => value?.slice(0, 4) ?? 'TBA'
+const yearLabel = (value?: string) => value?.slice(0, 4)
 const formatStatusCount = (items: MediaItem[], status: MediaItem['status']) => items.filter((item) => item.status === status).length
 const statusDot = (status: MediaItem['status']) => (status === 'completed' ? 'var(--tone-done)' : status === 'watching' ? 'var(--tone-warn)' : 'var(--ink-4)')
 const itemTypeLine = (item: MediaItem, t: LifeTranslate) =>
-  `${yearLabel(item.releaseDate)} · ${item.genres[0] ?? (item.mediaType === 'tv' ? t('life.media.typeSeries') : t('life.media.typeMovie'))}`
-const itemMetaLine = (item: MediaItem) =>
-  [item.director ? `Dir. ${item.director}` : item.creator ? `Dir. ${item.creator}` : null, yearLabel(item.releaseDate), item.duration].filter(Boolean).join(' · ')
+  [mediaTypeLabel(item.mediaType, t), yearLabel(item.releaseDate), `${item.progress}%`].filter(Boolean).join(' · ')
+const itemMetaLine = (item: MediaItem, t: LifeTranslate) =>
+  [t(item.status === 'watching' ? 'life.media.watching' : item.status === 'completed' ? 'life.media.finished' : 'life.media.wantToWatch'),
+    mediaTypeLabel(item.mediaType, t), yearLabel(item.releaseDate), item.director || item.creator, item.duration].filter(Boolean).join(' · ')
 const ratingLine = (item: MediaItem) => [item.rating ? `${item.rating} / 10` : null, item.country, item.language].filter(Boolean).join(' ')
 const noteValue = (item: MediaItem) => item.reflection ?? ''
 const synopsisValue = (item: MediaItem) => item.overview ?? ''
@@ -94,7 +98,8 @@ export const MediaCardSurface = ({
   onPatchItem,
   onRemoveItem,
 }: Props) => {
-  const { t } = useLifeI18n()
+  const { t, language } = useLifeI18n()
+  const expanded = useContext(WidgetExpandedContext)
   const searchAreaRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -141,7 +146,7 @@ export const MediaCardSurface = ({
             <Film size={14} color="color-mix(in srgb, var(--text-primary) 40%, transparent)" />
             <span style={{ ...inter(10, 600, 'var(--text-tertiary)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase' }}>{model.header.eyebrow}</span>
           </div>
-          <h3 style={{ ...playfair(18, 500), lineHeight: 'var(--type-ui-leading)' }}>{model.header.title}</h3>
+          <h3 style={{ ...playfair(18, 500), lineHeight: 'var(--type-ui-leading)' }}>{expanded ? `${t('life.media.watching')} · ${model.stats.watchingNow}` : model.header.title}</h3>
         </div>
         <div style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 999, color: 'var(--text-tertiary)' }}>
           <ChevronRight size={15} />
@@ -162,16 +167,13 @@ export const MediaCardSurface = ({
               <div key={item.id}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0' }}>
                   <div style={{ width: 34, height: 46, borderRadius: 4, overflow: 'hidden', flexShrink: 0, position: 'relative', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)', boxShadow: '2px 2px 8px rgba(0, 0, 0, 0.15), inset -1px 0 0 rgba(0,0,0,0.08)' }}>
-                    {item.posterUrl ? <img src={item.posterUrl} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
-                    <div style={{ position: 'absolute', left: 2, bottom: 2, width: 14, height: 10, borderRadius: 2, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {item.type === 'tv' ? <Tv size={7} color="white" /> : <Film size={7} color="white" />}
-                    </div>
+                    <Poster src={item.posterUrl} type={item.type} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <p style={{ ...playfair(13, 500), marginBottom: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.title}</p>
                     <p style={{ ...inter(11, 400, 'var(--text-tertiary)'), marginBottom: 8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.metaLine}</p>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div style={{ flex: 1, height: 2, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 10%, transparent)' }}>
+                      <div style={{ flex: 1, maxWidth: 240, height: 5, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 10%, transparent)' }}>
                         <div style={{ width: `${item.progress}%`, height: '100%', borderRadius: 999, background: item.statusColor }} />
                       </div>
                     </div>
@@ -192,7 +194,8 @@ export const MediaCardSurface = ({
           onQuickAdd()
         }}
       >
-        <div className="life-quick-add__media-types" role="group" aria-label={t('life.media.typeAria')}>
+        <div className="life-quick-add__bar">
+          <div className="life-quick-add__media-types" role="group" aria-label={t('life.media.typeAria')}>
           {([
             ['movie', Film, t('life.media.typeMovie')],
             ['tv', Tv, t('life.media.typeTv')],
@@ -201,6 +204,7 @@ export const MediaCardSurface = ({
               key={value}
               type="button"
               className={`life-quick-add__type${quickMediaType === value ? ' is-active' : ''}`}
+              aria-pressed={quickMediaType === value}
               onClick={() => onQuickMediaTypeChange(value)}
             >
               <Icon size={11} aria-hidden />
@@ -208,8 +212,6 @@ export const MediaCardSurface = ({
             </button>
           ))}
         </div>
-        <div className="life-quick-add__bar">
-          <span className="life-quick-add__label">{t('life.library.add')}</span>
           <input
             className="life-quick-add__input"
             value={query}
@@ -252,7 +254,7 @@ export const MediaCardSurface = ({
             <Film size={15} color="color-mix(in srgb, var(--text-primary) 62%, transparent)" />
             <h2 style={playfair(26, 500)}>{model.header.title}</h2>
             <span style={{ ...inter(11, 500, 'var(--text-tertiary)'), padding: '4px 10px', borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)' }}>
-              {titleCountLabel(items.length)}
+              {language === 'zh' ? `${items.length} 部` : titleCountLabel(items.length)}
             </span>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" style={iconButtonStyle}>
@@ -302,7 +304,7 @@ export const MediaCardSurface = ({
                     style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, textAlign: 'left', border: `1px solid ${subtleBorder}`, background: 'var(--bg-elevated)' }}
                   >
                     <div style={{ width: 28, height: 38, borderRadius: 4, overflow: 'hidden', flexShrink: 0, background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
-                      {item.posterUrl ? <img src={item.posterUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+                      <Poster src={item.posterUrl} type={item.mediaType} />
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <p style={{ ...playfair(13, 500), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.title}</p>
@@ -337,7 +339,7 @@ export const MediaCardSurface = ({
                     }}
                   >
                     <div style={{ width: 38, height: 54, borderRadius: 4, overflow: 'hidden', flexShrink: 0, background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
-                      {item.posterUrl ? <img src={item.posterUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+                      <Poster src={item.posterUrl} type={item.mediaType} />
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -345,7 +347,7 @@ export const MediaCardSurface = ({
                         <span style={{ width: 6, height: 6, marginLeft: 'auto', flexShrink: 0, borderRadius: 999, background: statusDot(item.status) }} />
                       </div>
                       <p style={{ ...inter(11, 400, mutedText) }}>{itemTypeLine(item, t)}</p>
-                      <div style={{ marginTop: 10, height: 2, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
+                      <div style={{ marginTop: 10, height: 4, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
                         <div style={{ width: `${item.progress}%`, height: '100%', borderRadius: 999, background: item.status === 'watching' ? 'var(--tone-warn)' : 'var(--tone-done)' }} />
                       </div>
                     </div>
@@ -353,7 +355,7 @@ export const MediaCardSurface = ({
                   <button
                     type="button"
                     className="life-sidebar-item__delete"
-                    title="Remove"
+                    title={language === 'zh' ? '移除' : 'Remove'}
                     onClick={(event) => { event.stopPropagation(); onRemoveItem(item.id) }}
                   >
                     <Trash2 size={12} />
@@ -377,20 +379,14 @@ export const MediaCardSurface = ({
                   }}
                 >
                   <div style={{ width: 88, height: 124, borderRadius: 6, overflow: 'hidden', flexShrink: 0, background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)', boxShadow: '0 10px 20px rgba(0, 0, 0, 0.12)' }}>
-                    {selected.posterUrl ? <img src={selected.posterUrl} alt={selected.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+                    <Poster src={selected.posterUrl} type={selected.mediaType} size={32} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 999, padding: '4px 9px', background: 'color-mix(in srgb, var(--bg-elevated) 66%, transparent)', border: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
-                        <Film size={10} color="color-mix(in srgb, var(--text-primary) 44%, transparent)" />
-                        <span style={inter(10, 600, 'var(--text-tertiary)')}>{mediaTypeLabel(selected.mediaType, t)}</span>
-                      </div>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 999, padding: '4px 9px', background: statusTone[selected.status].bg, border: `1px solid ${statusTone[selected.status].border}` }}>
-                        <span style={inter(10, 700, statusTone[selected.status].color)}>{statusTone[selected.status].label.toUpperCase()}</span>
-                      </div>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+                      <h3 style={{ ...playfair(22, 500), lineHeight: 'var(--type-ui-leading)', overflowWrap: 'anywhere' }}>{selected.title}</h3>
+                      <span style={inter(15, 600)}>{selected.progress}%</span>
                     </div>
-                    <h3 style={{ ...playfair(22, 500), lineHeight: 'var(--type-ui-leading)', marginTop: 6 }}>{selected.title}</h3>
-                    <p style={{ ...inter(13, 400, 'var(--text-tertiary)'), marginTop: 4 }}>{itemMetaLine(selected)}</p>
+                    <p style={{ ...inter(13, 400, mutedText), marginTop: 6 }}>{itemMetaLine(selected, t)}</p>
                     {ratingLine(selected) ? (
                       <p style={{ ...inter(12, 500, 'var(--text-tertiary)'), marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {selected.rating ? <Star size={12} color="var(--tone-warn)" fill="var(--tone-warn)" /> : null}
@@ -425,6 +421,7 @@ export const MediaCardSurface = ({
                             <button
                               key={value}
                               type="button"
+                              aria-pressed={active}
                               onClick={() => onPatchItem({ status: value })}
                               style={{
                                 display: 'inline-flex',
@@ -453,7 +450,7 @@ export const MediaCardSurface = ({
                       <ProgressTrack
                         value={selected.progress}
                         onChange={(progress) => onPatchItem({ progress })}
-                        label="Progress"
+                        label={t('life.media.progress')}
                         showLabel={false}
                         color="var(--tone-done)"
                       />
@@ -470,20 +467,20 @@ export const MediaCardSurface = ({
                     <ImeTextarea
                       value={noteValue(selected)}
                       onChange={(val) => onPatchItem({ reflection: val })}
-                      placeholder="Write a personal note..."
+                      placeholder={language === 'zh' ? '记下观看感受…' : 'Write a personal note…'}
                       style={{ ...textareaStyle, minHeight: 80, padding: '14px 16px', borderRadius: 10, background: 'color-mix(in srgb, var(--text-primary) 2.5%, transparent)', fontFamily: 'var(--font-body)', fontSize: 'var(--fs-ui)', lineHeight: 1.75, fontStyle: 'italic', color: 'var(--text-primary)' }}
                     />
                   </div>
 
-                  <div style={{ padding: '20px 40px 28px' }}>
-                    <div style={{ ...inter(11, 500, 'var(--text-tertiary)'), letterSpacing: '0.07em', textTransform: 'uppercase', marginBottom: 10 }}>{t('life.media.synopsis')}</div>
+                  <details key={selected.id} open={Boolean(synopsisValue(selected))} style={{ padding: '20px 40px 28px' }}>
+                    <summary style={{ ...inter(13, 500, mutedText), marginBottom: 10, cursor: 'pointer' }}>{t('life.media.synopsis')}</summary>
                     <textarea
                       value={synopsisValue(selected)}
                       onChange={(event) => onPatchItem({ overview: event.target.value })}
-                      placeholder="Synopsis"
+                      placeholder={t('life.media.synopsis')}
                       style={{ ...textareaStyle, minHeight: 100, padding: 0, border: 'none', background: 'transparent', borderRadius: 0, resize: 'none', ...inter(13, 400, 'color-mix(in srgb, var(--text-primary) 62%, transparent)'), lineHeight: 1.8 }}
                     />
-                  </div>
+                  </details>
                 </div>
               </div>
             ) : (

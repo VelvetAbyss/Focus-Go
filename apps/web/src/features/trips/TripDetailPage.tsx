@@ -12,6 +12,7 @@ import {
   Home,
   Image as ImageIcon,
   LayoutGrid,
+  MapPin,
   List,
   Navigation,
   Plus,
@@ -37,7 +38,8 @@ import {
   budgetEstimated,
   checklistProgress,
   foodStatusColor,
-  fmtUSD,
+  tripStage,
+  tripMoney,
   tripDuration,
 } from './tripData'
 import {
@@ -74,8 +76,8 @@ import {
   InkButton,
   JournalLabel as Label,
   PaperCard as Card,
-  ProgressRing,
   SectionHeading,
+  TripDateField,
   cardBg,
   inputStyle,
   ink,
@@ -150,9 +152,19 @@ const normalizeDays = (days: TripItineraryDay[]) =>
     label: day.label || `Day ${index + 1}`,
   }))
 
+const chineseOptions: Record<string, string> = {
+  Planning: '规划中', Booked: '已预订', Ready: '已就绪', Ongoing: '进行中', Done: '已完成',
+  Pending: '待确认', Confirmed: '已确认', 'Not booked': '未预订',
+  Saved: '已收藏', Planned: '已安排', Visited: '已到访',
+  Flight: '飞机', Train: '火车', Bus: '巴士', Taxi: '出租车', Subway: '地铁', Walk: '步行', Car: '自驾',
+  intercity: '城际', local: '市内',
+}
+
 const TripDetailPage = () => {
   const navigate = useNavigate()
-  const { t } = useLifeI18n()
+  const { t, language } = useLifeI18n()
+  const local = (english: string, chinese: string) => language === 'zh' ? chinese : english
+  const optionLabel = (option: string) => language === 'zh' ? chineseOptions[option] ?? option : option
   const { tripId } = useParams()
   const [trip, setTrip] = useState<TripRecord | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
@@ -285,6 +297,7 @@ const TripDetailPage = () => {
 
   const applyMatchedCover = () => {
     if (!trip) return
+    setFailedCover(null)
     const match = resolveTripHeroImage(trip.destination, trip.title)
     const matchKey = `${trip.id}:${match.query}`
     lastAutoMatchKeyRef.current = matchKey
@@ -406,13 +419,13 @@ const TripDetailPage = () => {
   const nextActions = useMemo(() => {
     if (!trip) return []
     return [
-      !trip.destination && 'Set destination details',
-      !trip.stays.some((stay) => stay.status === 'Confirmed') && 'Confirm accommodation',
-      trip.transport.some((item) => item.method === 'Flight' && item.status !== 'Confirmed') && 'Confirm flight bookings',
-      trip.transport.some((item) => item.status === 'Not booked') && 'Book remaining transport',
-      trip.checklist.flatMap((group) => group.items).some((item) => item.label.toLowerCase().includes('visa') && !item.done) && 'Prepare visa documents',
+      !trip.destination && t('life.trips.detail.nextDestination'),
+      !trip.stays.some((stay) => stay.status === 'Confirmed') && t('life.trips.detail.nextStay'),
+      trip.transport.some((item) => item.method === 'Flight' && item.status !== 'Confirmed') && t('life.trips.detail.nextFlight'),
+      trip.transport.some((item) => item.status === 'Not booked') && t('life.trips.detail.nextTransport'),
+      trip.checklist.flatMap((group) => group.items).some((item) => item.label.toLowerCase().includes('visa') && !item.done) && t('life.trips.detail.nextVisa'),
     ].filter(Boolean) as string[]
-  }, [trip])
+  }, [trip, t])
 
   const pageWrapper: CSSProperties = {
     margin: 0,
@@ -445,10 +458,17 @@ const TripDetailPage = () => {
     )
   }
 
+  const money = tripMoney(trip, language)
+  const currency = money.resolvedOptions().currency
+  const amount = (value: number) => money.format(splitBudget(value, budgetSplit, trip.travelers, splitDays))
+  const hasLimit = trip.budgetPlanned > 0
+  const savedLabel = saveState === 'saving' ? t('life.trips.detail.saving')
+    : saveState === 'saved' ? t('life.trips.detail.saved') : saveState === 'error' ? t('life.trips.detail.saveFailed') : ''
+
   return (
     <div className="trip-detail-page" ref={containerRef} style={pageWrapper}>
       <AuthInteractionGate>
-      <div className="trip-detail-layout">
+      <div className="trip-detail-layout" data-active={active}>
         <aside style={{ position: 'sticky', top: 46, alignSelf: 'start', background: paper, borderRadius: 18, padding: 18 }}>
           <button type="button" onClick={() => navigate(ROUTES.TRIPS)} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 18, border: 'none', background: 'transparent', cursor: 'pointer', ...tx(12, 500, muted) }}>
             <ArrowLeft size={14} /> {t('life.trips.detail.allTrips')}
@@ -456,7 +476,6 @@ const TripDetailPage = () => {
           <div style={{ marginBottom: 16 }}>
             <p style={{ ...tx(10, 600, 'color-mix(in srgb, var(--text-primary) 38%, transparent)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 6 }}>{t('life.trips.detail.tripWorkspace')}</p>
             <h1 data-type-role="page" style={{ ...pf(28, 600) }}>{trip.title}</h1>
-            <p style={{ ...tx(12, 400, muted), marginTop: 8 }}>{trip.destination || t('life.trips.detail.destinationPending')}</p>
           </div>
           <nav style={{ display: 'grid', gap: 6 }}>
             {sections.map((section) => (
@@ -488,14 +507,8 @@ const TripDetailPage = () => {
 
         <main style={{ display: 'grid', gap: 24 }}>
           <div className="trip-detail-summary" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, background: cardBg, border: `1px solid ${subtleBorder}`, borderRadius: 22, padding: '18px 22px', boxShadow: '0 1px 6px rgba(0, 0, 0, 0.05)' }}>
-            <div>
-              <p style={{ ...tx(10, 600, 'color-mix(in srgb, var(--text-primary) 38%, transparent)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 6 }}>{t('life.trips.detail.tripPlanner')}</p>
-              <h2 style={{ ...pf(22, 500) }}>{trip.title}</h2>
-            </div>
-            <div style={{ display: 'flex', gap: 20, alignItems: 'center' }}>
-              <div><div style={{ ...tx(28, 600), lineHeight: 1 }}>{duration}</div><div style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase' }}>{t('life.trips.detail.daysLabel')}</div></div>
-              <div><div style={{ ...tx(28, 600), lineHeight: 1 }}>{trip.travelers}</div><div style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase' }}>{t('life.trips.detail.travelersLabel')}</div></div>
-              <div><div style={{ ...tx(28, 600), lineHeight: 1 }}>{progress.done}</div><div style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase' }}>{t('life.trips.detail.doneLabel')}</div></div>
+            <span className="trip-detail-stage">{t(`life.trips.filter.${tripStage(trip)}`)}</span>
+            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
               {trip.status === 'Done' ? (
                 <InkButton onClick={() => setJourneyOpen(true)} ariaLabel={t('life.trips.journey.open')}>
                   <BookOpen size={14} /> {t('life.trips.journey.open')}
@@ -553,46 +566,43 @@ const TripDetailPage = () => {
                 ) : null}
               </div>
               <span style={{ ...tx(11, 600, saveState === 'error' ? 'var(--tone-urgent)' : ink), minWidth: 62, textAlign: 'right' }}>
-                {saveState === 'saving' ? t('life.trips.detail.saving') : saveState === 'saved' ? t('life.trips.detail.saved') : saveState === 'error' ? t('life.trips.detail.retry') : ''}
+                {savedLabel}
               </span>
             </div>
           </div>
 
           <section ref={(node) => { sectionRefs.current.overview = node }} data-section="overview" style={{ display: 'grid', gap: 20 }}>
-            <div style={{ position: 'relative', height: 220, borderRadius: 24, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
-              {trip.heroImage && failedCover !== trip.heroImage ? (
-                <img src={trip.heroImage} onError={() => setFailedCover(trip.heroImage ?? null)} alt={trip.destination || trip.title} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.78) saturate(0.70)' }} />
-              ) : (
-                <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', color: 'color-mix(in srgb, #F5F3F0 92%, transparent)' }}>
-                  <ImageIcon size={42} />
-                </div>
-              )}
-              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 30%, color-mix(in srgb, var(--text-primary) 65%, transparent) 100%)' }} />
-              <div style={{ position: 'absolute', left: 24, bottom: 22 }}>
-                <p style={{ ...tx(12, 400, 'rgba(255,255,255,0.72)'), marginBottom: 4 }}>{trip.destination || t('life.trips.detail.destinationPending')}</p>
-                <p style={{ fontFamily: 'var(--font-body)', fontSize: 30, fontWeight: 500, color: 'rgba(255,255,255,0.96)' }}>{trip.title}</p>
+            {trip.heroImage && failedCover !== trip.heroImage ? (
+              <div className="trip-detail-photo">
+                <img src={trip.heroImage} onError={() => setFailedCover(trip.heroImage ?? null)} alt="" />
+                <span><MapPin size={16} />{trip.destination || t('life.trips.detail.destinationPending')}</span>
               </div>
-            </div>
+            ) : (
+              <div className="trip-detail-no-cover">
+                <span><MapPin size={17} />{trip.destination || t('life.trips.detail.destinationPending')}</span>
+                <InkButton onClick={applyMatchedCover}><ImageIcon size={15} />{t('life.trips.detail.addCover')}</InkButton>
+              </div>
+            )}
 
             <div className="trip-detail-stats">
-              <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.duration')}</p><p style={{ ...tx(28, 600), lineHeight: 1 }}>{duration}<span style={{ ...tx(14, 400, muted) }}> days</span></p></Card>
-              <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.travelersLabel')}</p><p style={{ ...tx(28, 600), lineHeight: 1 }}>{trip.travelers}<span style={{ ...tx(14, 400, muted) }}> pax</span></p></Card>
-              <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.budget')}</p><p style={{ ...tx(22, 600), lineHeight: 1 }}>{fmtUSD(trip.budgetPlanned)}</p><p style={{ ...tx(10, 400, muted), marginTop: 8 }}>{fmtUSD(estimated)} estimated</p></Card>
+              <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.duration')}</p><p style={{ ...tx(28, 600), lineHeight: 1 }}>{t('life.trips.daysCount', { count: duration })}</p></Card>
+              <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.travelersLabel')}</p><p style={{ ...tx(28, 600), lineHeight: 1 }}>{trip.travelers}</p></Card>
+              <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.planned')}</p><p style={{ ...tx(22, 600), lineHeight: 1 }}>{hasLimit ? money.format(trip.budgetPlanned) : '—'}</p><p style={{ ...tx(10, 400, muted), marginTop: 8 }}>{t('life.trips.detail.estimated')} {money.format(estimated)}</p></Card>
               <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.checklist')}</p><p style={{ ...tx(22, 600), lineHeight: 1 }}>{progress.done}<span style={{ ...tx(14, 400, muted) }}>/ {progress.total}</span></p><div style={{ marginTop: 10, height: 4, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}><div style={{ height: '100%', width: `${percent}%`, background: 'var(--text-primary)' }} /></div></Card>
             </div>
 
             <Card style={{ padding: '20px 22px', display: 'grid', gap: 16 }}>
               <div className="trip-detail-overview">
-                <div style={{ display: 'grid', gap: 6 }}><Label>Title</Label><input value={trip.title} onChange={(event) => updateTitle(event.target.value)} style={inputStyle} /></div>
-                <div style={{ display: 'grid', gap: 6 }}><Label>Destination</Label><input value={trip.destination} onChange={(event) => updateDestination(event.target.value)} style={inputStyle} /></div>
-                <div style={{ display: 'grid', gap: 6 }}><Label>Status</Label><select value={trip.status} onChange={(event) => patchTrip({ status: event.target.value as TripRecord['status'] })} style={inputStyle}>{tripStatusOptions.map((status) => <option key={status} value={status}>{status}</option>)}</select></div>
-                <div style={{ display: 'grid', gap: 6 }}><Label>Start Date</Label><input type="date" value={trip.startDate} onChange={(event) => patchTrip({ startDate: event.target.value })} style={inputStyle} /></div>
-                <div style={{ display: 'grid', gap: 6 }}><Label>End Date</Label><input type="date" value={trip.endDate} onChange={(event) => patchTrip({ endDate: event.target.value })} style={inputStyle} /></div>
-                <div style={{ display: 'grid', gap: 6 }}><Label>Travelers</Label><input type="number" min={1} value={trip.travelers} onChange={(event) => patchTrip({ travelers: Math.max(1, Number(event.target.value) || 1) })} style={numberStyle} /></div>
-                <div style={{ display: 'grid', gap: 6 }}><Label>Planned Budget</Label><input type="number" min={0} value={trip.budgetPlanned} onChange={(event) => patchTrip({ budgetPlanned: Math.max(0, Number(event.target.value) || 0) })} style={numberStyle} /></div>
-                <div style={{ display: 'grid', gap: 6 }}><Label>Cover Emoji</Label><input value={trip.coverEmoji} onChange={(event) => patchTrip({ coverEmoji: event.target.value })} style={inputStyle} /></div>
+                <label style={{ display: 'grid', gap: 6 }}><Label>{t('life.trips.detail.tripTitle')}</Label><input value={trip.title} onChange={(event) => updateTitle(event.target.value)} style={inputStyle} /></label>
+                <label style={{ display: 'grid', gap: 6 }}><Label>{t('life.trips.detail.destination')}</Label><input value={trip.destination} onChange={(event) => updateDestination(event.target.value)} style={inputStyle} /></label>
+                <label style={{ display: 'grid', gap: 6 }}><Label>{t('life.trips.detail.preparation')}</Label><select value={trip.status} onChange={(event) => patchTrip({ status: event.target.value as TripRecord['status'] })} style={inputStyle}>{tripStatusOptions.map((status) => <option key={status} value={status}>{optionLabel(status)}</option>)}</select></label>
+                <label style={{ display: 'grid', gap: 6 }}><Label>{t('life.trips.detail.startDate')}</Label><TripDateField label={t('life.trips.detail.startDate')} value={trip.startDate} onChange={(date) => patchTrip({ startDate: date })} /></label>
+                <label style={{ display: 'grid', gap: 6 }}><Label>{t('life.trips.detail.endDate')}</Label><TripDateField label={t('life.trips.detail.endDate')} value={trip.endDate} onChange={(date) => patchTrip({ endDate: date })} /></label>
+                <label style={{ display: 'grid', gap: 6 }}><Label>{t('life.trips.detail.travelersLabel')}</Label><input type="number" min={1} value={trip.travelers} onChange={(event) => patchTrip({ travelers: Math.max(1, Number(event.target.value) || 1) })} style={numberStyle} /></label>
+                <label style={{ display: 'grid', gap: 6 }}><Label>{t('life.trips.detail.planned')} · {currency}</Label><input type="number" min={0} value={trip.budgetPlanned} onChange={(event) => patchTrip({ budgetPlanned: Math.max(0, Number(event.target.value) || 0) })} style={numberStyle} /></label>
+                <label style={{ display: 'grid', gap: 6 }}><Label>{t('life.trips.detail.emoji')}</Label><input value={trip.coverEmoji} onChange={(event) => patchTrip({ coverEmoji: event.target.value })} style={inputStyle} /></label>
                 <div style={{ display: 'grid', gap: 8 }}>
-                  <Label>Cover Image</Label>
+                  <Label>{t('life.trips.detail.cover')}</Label>
                   <div style={{ display: 'grid', gridTemplateColumns: '76px minmax(0, 1fr)', gap: 10, alignItems: 'center', border: `1px solid ${subtleBorder}`, borderRadius: 12, padding: 8, background: 'color-mix(in srgb, var(--text-primary) 3%, transparent)' }}>
                     <div style={{ width: 76, height: 46, borderRadius: 9, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)', display: 'grid', placeItems: 'center', color: muted }}>
                       {trip.heroImage && failedCover !== trip.heroImage ? (
@@ -603,8 +613,8 @@ const TripDetailPage = () => {
                     </div>
                     <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                       <span style={{ ...tx(12, 500, muted), minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{coverMatchLabel || trip.destination || trip.title}</span>
-                      <InkButton onClick={applyMatchedCover} style={{ padding: '7px 10px', flexShrink: 0 }} ariaLabel="Auto match cover image">
-                        <Sparkles size={13} /> Match
+                      <InkButton onClick={applyMatchedCover} style={{ padding: '7px 10px', flexShrink: 0 }} ariaLabel={t('life.trips.detail.matchCover')}>
+                        <Sparkles size={13} /> {t('life.trips.detail.matchCover')}
                       </InkButton>
                     </div>
                   </div>
@@ -614,7 +624,7 @@ const TripDetailPage = () => {
                 <div style={{ display: 'grid', gap: 10, flex: 1 }}>
                   <Label>{t('life.trips.detail.nextActions')}</Label>
                   <div style={{ display: 'grid', gap: 10 }}>
-                    {(nextActions.length > 0 ? nextActions : ['Trip is fully shaped.']).map((action) => (
+                    {(nextActions.length > 0 ? nextActions : [t('life.trips.detail.nextReady')]).map((action) => (
                       <div key={action} style={{ display: 'flex', alignItems: 'center', gap: 10, borderRadius: 12, padding: '12px 14px', background: 'color-mix(in srgb, var(--text-primary) 3%, transparent)', border: `1px solid ${subtleBorder}` }}>
                         <div style={{ width: 6, height: 6, borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 36%, transparent)' }} />
                         <span style={tx(13, 400)}>{action}</span>
@@ -645,90 +655,90 @@ const TripDetailPage = () => {
             />
           </div>
 
-          <section ref={(node) => { sectionRefs.current.transport = node }} data-section="transport" style={{ display: 'grid', gap: 14 }}>
-            <SectionHeading title={t('life.trips.detail.transport')} meta={`${trip.transport.length} routes`} action={<ActionButton onClick={() => updateTransport([...trip.transport, createTransportItem()])}><Plus size={14} /> {t('life.trips.detail.addRoute')}</ActionButton>} />
+          <section ref={(node) => { sectionRefs.current.transport = node }} data-section="transport" className={trip.transport.length ? undefined : 'trip-detail-empty'} style={{ display: 'grid', gap: 14 }}>
+            <SectionHeading title={t('life.trips.detail.transport')} meta={trip.transport.length ? String(trip.transport.length) : t('life.trips.detail.routeHint')} action={<ActionButton onClick={() => updateTransport([...trip.transport, createTransportItem()])}><Plus size={14} /> {t('life.trips.detail.addRoute')}</ActionButton>} />
             {trip.transport.map((item) => {
               const sc = bookingStatusColor(item.status)
               const patch = (p: Partial<TripTransportItem>) => updateTransport(patchIn(trip.transport, item.id, p))
               return (
                 <Card key={item.id} style={{ padding: 20, display: 'grid', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                    <span style={tx(11, 500, sc.text)}>{item.status}</span>
+                    <span style={tx(11, 500, sc.text)}>{optionLabel(item.status)}</span>
                     <ActionButton danger onClick={() => updateTransport(removeFrom(trip.transport, item.id))}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>
                   </div>
                   <div className="trip-detail-fields">
-                    <input value={item.from} onChange={(e) => patch({ from: e.target.value })} style={inputStyle} placeholder="From" />
-                    <input value={item.to} onChange={(e) => patch({ to: e.target.value })} style={inputStyle} placeholder="To" />
-                    <select value={item.method} onChange={(e) => patch({ method: e.target.value as TripTransportItem['method'] })} style={inputStyle}>{transportMethodOptions.map((o) => <option key={o} value={o}>{o}</option>)}</select>
-                    <select value={item.category} onChange={(e) => patch({ category: e.target.value as TripTransportItem['category'] })} style={inputStyle}>{transportCategoryOptions.map((o) => <option key={o} value={o}>{o}</option>)}</select>
-                    <input value={item.date} onChange={(e) => patch({ date: e.target.value })} style={inputStyle} placeholder="Apr 18" />
-                    <input value={item.departTime} onChange={(e) => patch({ departTime: e.target.value })} style={inputStyle} placeholder="Depart" />
-                    <input value={item.arriveTime} onChange={(e) => patch({ arriveTime: e.target.value })} style={inputStyle} placeholder="Arrive" />
-                    <select value={item.status} onChange={(e) => patch({ status: e.target.value as TripTransportItem['status'] })} style={inputStyle}>{bookingStatusOptions.map((o) => <option key={o} value={o}>{o}</option>)}</select>
+                    <input value={item.from} onChange={(e) => patch({ from: e.target.value })} style={inputStyle} placeholder={local('From', '出发地')} />
+                    <input value={item.to} onChange={(e) => patch({ to: e.target.value })} style={inputStyle} placeholder={local('To', '目的地')} />
+                    <select value={item.method} onChange={(e) => patch({ method: e.target.value as TripTransportItem['method'] })} style={inputStyle}>{transportMethodOptions.map((o) => <option key={o} value={o}>{optionLabel(o)}</option>)}</select>
+                    <select value={item.category} onChange={(e) => patch({ category: e.target.value as TripTransportItem['category'] })} style={inputStyle}>{transportCategoryOptions.map((o) => <option key={o} value={o}>{optionLabel(o)}</option>)}</select>
+                    <input value={item.date} onChange={(e) => patch({ date: e.target.value })} style={inputStyle} placeholder={local('Apr 18', '出发日期')} />
+                    <input value={item.departTime} onChange={(e) => patch({ departTime: e.target.value })} style={inputStyle} placeholder={local('Depart', '出发时间')} />
+                    <input value={item.arriveTime} onChange={(e) => patch({ arriveTime: e.target.value })} style={inputStyle} placeholder={local('Arrive', '到达时间')} />
+                    <select value={item.status} onChange={(e) => patch({ status: e.target.value as TripTransportItem['status'] })} style={inputStyle}>{bookingStatusOptions.map((o) => <option key={o} value={o}>{optionLabel(o)}</option>)}</select>
                     <input value={item.currency} onChange={(e) => patch({ currency: e.target.value })} style={inputStyle} placeholder="USD" />
-                    <input type="number" min={0} value={item.cost} onChange={(e) => patch({ cost: Math.max(0, Number(e.target.value) || 0) })} style={numberStyle} placeholder="Cost" />
+                    <input type="number" min={0} value={item.cost} onChange={(e) => patch({ cost: Math.max(0, Number(e.target.value) || 0) })} style={numberStyle} placeholder={local('Cost', '费用')} />
                   </div>
-                  <textarea value={item.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} style={textareaStyle} placeholder="Notes" />
+                  <textarea value={item.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} style={textareaStyle} placeholder={t('life.trips.detail.notes')} />
                   <AttachmentStrip tripId={trip.id} attachmentIds={item.attachmentIds ?? []} onChange={(next) => patch({ attachmentIds: next })} />
                 </Card>
               )
             })}
           </section>
 
-          <section ref={(node) => { sectionRefs.current.stay = node }} data-section="stay" style={{ display: 'grid', gap: 14 }}>
-            <SectionHeading title={t('life.trips.detail.stay')} meta={`${trip.stays.length} accommodation`} action={<ActionButton onClick={() => updateStays([...trip.stays, createStayItem()])}><Plus size={14} /> {t('life.trips.detail.addStay')}</ActionButton>} />
+          <section ref={(node) => { sectionRefs.current.stay = node }} data-section="stay" className={trip.stays.length ? undefined : 'trip-detail-empty'} style={{ display: 'grid', gap: 14 }}>
+            <SectionHeading title={t('life.trips.detail.stay')} meta={trip.stays.length ? String(trip.stays.length) : t('life.trips.detail.stayHint')} action={<ActionButton onClick={() => updateStays([...trip.stays, createStayItem()])}><Plus size={14} /> {t('life.trips.detail.addStay')}</ActionButton>} />
             {trip.stays.map((stay) => {
               const sc = bookingStatusColor(stay.status)
               const patch = (p: Partial<TripStayItem>) => updateStays(patchIn(trip.stays, stay.id, p))
               return (
                 <Card key={stay.id} style={{ padding: 20, display: 'grid', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                    <span style={tx(11, 500, sc.text)}>{stay.status}</span>
+                    <span style={tx(11, 500, sc.text)}>{optionLabel(stay.status)}</span>
                     <ActionButton danger onClick={() => updateStays(removeFrom(trip.stays, stay.id))}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>
                   </div>
                   <div className="trip-detail-fields">
-                    <input value={stay.name} onChange={(e) => patch({ name: e.target.value })} style={inputStyle} placeholder="Stay name" />
-                    <input value={stay.checkIn} onChange={(e) => patch({ checkIn: e.target.value })} style={inputStyle} placeholder="Check-in" />
-                    <input value={stay.checkOut} onChange={(e) => patch({ checkOut: e.target.value })} style={inputStyle} placeholder="Check-out" />
+                    <input value={stay.name} onChange={(e) => patch({ name: e.target.value })} style={inputStyle} placeholder={local('Stay name', '住宿名称')} />
+                    <input value={stay.checkIn} onChange={(e) => patch({ checkIn: e.target.value })} style={inputStyle} placeholder={local('Check-in', '入住日期')} />
+                    <input value={stay.checkOut} onChange={(e) => patch({ checkOut: e.target.value })} style={inputStyle} placeholder={local('Check-out', '离店日期')} />
                     <input type="number" min={1} value={stay.nights} onChange={(e) => patch({ nights: Math.max(1, Number(e.target.value) || 1) })} style={numberStyle} />
-                    <select value={stay.status} onChange={(e) => patch({ status: e.target.value as TripStayItem['status'] })} style={inputStyle}>{bookingStatusOptions.map((o) => <option key={o} value={o}>{o}</option>)}</select>
-                    <input value={stay.address} onChange={(e) => patch({ address: e.target.value })} className="trip-detail-fields__wide" style={inputStyle} placeholder="Address" />
+                    <select value={stay.status} onChange={(e) => patch({ status: e.target.value as TripStayItem['status'] })} style={inputStyle}>{bookingStatusOptions.map((o) => <option key={o} value={o}>{optionLabel(o)}</option>)}</select>
+                    <input value={stay.address} onChange={(e) => patch({ address: e.target.value })} className="trip-detail-fields__wide" style={inputStyle} placeholder={local('Address', '地址')} />
                     <input value={stay.currency} onChange={(e) => patch({ currency: e.target.value })} style={inputStyle} placeholder="USD" />
                     <input type="number" min={0} value={stay.cost} onChange={(e) => patch({ cost: Math.max(0, Number(e.target.value) || 0) })} style={numberStyle} />
                   </div>
-                  <textarea value={stay.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} style={textareaStyle} placeholder="Notes" />
+                  <textarea value={stay.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} style={textareaStyle} placeholder={t('life.trips.detail.notes')} />
                   <AttachmentStrip tripId={trip.id} attachmentIds={stay.attachmentIds ?? []} onChange={(next) => patch({ attachmentIds: next })} />
                 </Card>
               )
             })}
           </section>
 
-          <section ref={(node) => { sectionRefs.current.food = node }} data-section="food" style={{ display: 'grid', gap: 14 }}>
-            <SectionHeading title={t('life.trips.detail.food')} meta={`${trip.food.length} places`} action={<ActionButton onClick={() => updateFood([...trip.food, createFoodItem()])}><Plus size={14} /> {t('life.trips.detail.addPlace')}</ActionButton>} />
+          <section ref={(node) => { sectionRefs.current.food = node }} data-section="food" className={trip.food.length ? undefined : 'trip-detail-empty'} style={{ display: 'grid', gap: 14 }}>
+            <SectionHeading title={t('life.trips.detail.food')} meta={trip.food.length ? String(trip.food.length) : t('life.trips.detail.foodHint')} action={<ActionButton onClick={() => updateFood([...trip.food, createFoodItem()])}><Utensils size={14} /> {trip.food.length ? t('life.trips.detail.addPlace') : t('life.trips.detail.firstRestaurant')}</ActionButton>} />
             {trip.food.map((item) => {
               const sc = foodStatusColor(item.status)
               const patch = (p: Partial<TripFoodItem>) => updateFood(patchIn(trip.food, item.id, p))
               return (
                 <Card key={item.id} style={{ padding: 20, display: 'grid', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                    <span style={{ ...tx(10, 600, sc.text), background: sc.bg, borderRadius: 999, padding: '4px 8px' }}>{item.status}</span>
+                    <span style={{ ...tx(10, 600, sc.text), background: sc.bg, borderRadius: 999, padding: '4px 8px' }}>{optionLabel(item.status)}</span>
                     <ActionButton danger onClick={() => updateFood(removeFrom(trip.food, item.id))}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>
                   </div>
                   <div className="trip-detail-fields">
-                    <input value={item.name} onChange={(e) => patch({ name: e.target.value })} style={inputStyle} placeholder="Place" />
-                    <input value={item.area} onChange={(e) => patch({ area: e.target.value })} style={inputStyle} placeholder="Area" />
-                    <input value={item.cuisine} onChange={(e) => patch({ cuisine: e.target.value })} style={inputStyle} placeholder="Cuisine" />
-                    <select value={item.priceRange} onChange={(e) => patch({ priceRange: e.target.value as TripFoodItem['priceRange'] })} style={inputStyle}>{priceRangeOptions.map((o) => <option key={o} value={o}>{o}</option>)}</select>
-                    <select value={item.status} onChange={(e) => patch({ status: e.target.value as TripFoodItem['status'] })} style={inputStyle}>{foodStatusOptions.map((o) => <option key={o} value={o}>{o}</option>)}</select>
+                    <input value={item.name} onChange={(e) => patch({ name: e.target.value })} style={inputStyle} placeholder={local('Place', '餐厅名称')} />
+                    <input value={item.area} onChange={(e) => patch({ area: e.target.value })} style={inputStyle} placeholder={local('Area', '区域')} />
+                    <input value={item.cuisine} onChange={(e) => patch({ cuisine: e.target.value })} style={inputStyle} placeholder={local('Cuisine', '菜系')} />
+                    <select value={item.priceRange} onChange={(e) => patch({ priceRange: e.target.value as TripFoodItem['priceRange'] })} style={inputStyle}>{priceRangeOptions.map((o) => <option key={o} value={o}>{optionLabel(o)}</option>)}</select>
+                    <select value={item.status} onChange={(e) => patch({ status: e.target.value as TripFoodItem['status'] })} style={inputStyle}>{foodStatusOptions.map((o) => <option key={o} value={o}>{optionLabel(o)}</option>)}</select>
                   </div>
-                  <textarea value={item.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} style={textareaStyle} placeholder="Notes" />
+                  <textarea value={item.notes ?? ''} onChange={(e) => patch({ notes: e.target.value })} style={textareaStyle} placeholder={t('life.trips.detail.notes')} />
                 </Card>
               )
             })}
           </section>
 
           <section ref={(node) => { sectionRefs.current.budget = node }} data-section="budget" style={{ display: 'grid', gap: 14 }}>
-            <SectionHeading title={t('life.trips.detail.budget')} meta={`Planned ${fmtUSD(trip.budgetPlanned)} · Actual ${fmtUSD(actual)}`} action={<ActionButton onClick={() => updateBudget([...trip.budget, createBudgetItem()])}><Plus size={14} /> {t('life.trips.detail.addBudgetItem')}</ActionButton>} />
+            <SectionHeading title={t('life.trips.detail.budget')} action={<ActionButton onClick={() => updateBudget([...trip.budget, createBudgetItem()])}><Plus size={14} /> {t('life.trips.detail.addBudgetItem')}</ActionButton>} />
             <div style={{ display: 'flex', gap: 4, padding: 4, background: 'color-mix(in srgb, var(--text-primary) 5%, transparent)', borderRadius: 10, width: 'fit-content' }}>
               {([
                 ['total', t('life.trips.detail.split.total')],
@@ -761,51 +771,35 @@ const TripDetailPage = () => {
             ) : null}
             <div className="trip-detail-stats">
               {([
-                [t('life.trips.detail.planned'), trip.budgetPlanned, ink],
+                [t('life.trips.detail.planned'), hasLimit ? trip.budgetPlanned : null, ink],
                 [t('life.trips.detail.estimated'), estimated, 'var(--ink-2)'],
                 [t('life.trips.detail.actual'), actual, ink],
-                [t('life.trips.detail.remaining'), trip.budgetPlanned - actual, trip.budgetPlanned - actual >= 0 ? ink : 'var(--tone-urgent)'],
-              ] as Array<[string, number, string]>).map(([label, value, color]) => (
+                [t('life.trips.detail.remaining'), hasLimit ? trip.budgetPlanned - actual : null, !hasLimit || trip.budgetPlanned >= actual ? ink : 'var(--tone-urgent)'],
+              ] as Array<[string, number | null, string]>).map(([label, value, color]) => (
                 <Card key={String(label)} style={{ padding: '16px 18px' }}>
                   <p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 6 }}>{label}</p>
-                  <p style={{ ...tx(22, 600, color), lineHeight: 1 }}>${Math.round(splitBudget(value, budgetSplit, trip.travelers, splitDays)).toLocaleString()}</p>
+                  <p style={{ ...tx(22, 600, color), lineHeight: 1 }}>{value == null ? '—' : amount(value)}</p>
                 </Card>
               ))}
             </div>
-            {breakdown && breakdown.slices.length > 0 ? (
+            {breakdown && breakdown.planned > 0 ? (
               <Card style={{ padding: 22, display: 'flex', gap: 28, alignItems: 'center', flexWrap: 'wrap' }}>
                 <Donut
-                  segments={breakdown.slices.map((slice, i) => ({ id: slice.id, value: slice.planned, color: CHART_PALETTE[i % CHART_PALETTE.length] }))}
+                  segments={breakdown.slices.filter((slice) => slice.planned > 0).map((slice, i) => ({ id: slice.id, value: slice.planned, color: CHART_PALETTE[i % CHART_PALETTE.length] }))}
                 >
-                  <span style={tx(10, 600, muted)}>{t('life.trips.detail.breakdown')}</span>
-                  <span style={{ ...pf(22, 600, ink), lineHeight: 'var(--type-ui-leading)' }}>${Math.round(splitBudget(breakdown.planned, budgetSplit, trip.travelers, splitDays)).toLocaleString()}</span>
+                  <span style={tx(10, 600, muted)}>{t('life.trips.detail.estimated')}</span>
+                  <span style={{ ...pf(22, 600, ink), lineHeight: 'var(--type-ui-leading)' }}>{amount(breakdown.planned)}</span>
                 </Donut>
                 <div style={{ flex: 1, minWidth: 220, display: 'grid', gap: 12 }}>
                   <div style={{ display: 'grid', gap: 7 }}>
-                    {breakdown.slices.map((slice, i) => (
+                    {breakdown.slices.filter((slice) => slice.planned > 0).map((slice, i) => (
                       <div key={slice.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span style={{ width: 10, height: 10, borderRadius: 3, background: CHART_PALETTE[i % CHART_PALETTE.length], flexShrink: 0 }} />
                         <span style={{ ...tx(12, 500, ink), flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{slice.emoji} {slice.label}</span>
                         <span style={tx(11, 400, muted)}>{Math.round(slice.share * 100)}%</span>
-                        <span style={tx(12, 600, ink)}>${Math.round(splitBudget(slice.planned, budgetSplit, trip.travelers, splitDays)).toLocaleString()}</span>
+                        <span style={tx(12, 600, ink)}>{amount(slice.planned)}</span>
                       </div>
                     ))}
-                  </div>
-                  <div style={{ display: 'grid', gap: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                      <span style={tx(11, 500, muted)}>{t('life.trips.detail.balance')}</span>
-                      <span style={tx(12, 600, breakdown.overrun ? 'var(--tone-urgent)' : 'var(--tone-done)')}>
-                        {breakdown.overrun
-                          ? t('life.trips.detail.over', { count: Math.round(splitBudget(breakdown.actual - breakdown.planned, budgetSplit, trip.travelers, splitDays)) })
-                          : `$${Math.round(splitBudget(breakdown.remaining, budgetSplit, trip.travelers, splitDays)).toLocaleString()} ${t('life.trips.detail.left')}`}
-                      </span>
-                    </div>
-                    <div style={{ height: 8, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
-                      <div style={{ width: `${Math.min(100, breakdown.percent)}%`, height: '100%', background: breakdown.overrun ? 'var(--tone-urgent)' : 'var(--ink-2)', transition: 'width 0.4s ease' }} />
-                    </div>
-                    {breakdown.overrun ? (
-                      <p style={tx(11, 500, 'var(--tone-urgent)')}>⚠️ {t('life.trips.detail.overrunWarn', { count: breakdown.percent })}</p>
-                    ) : null}
                   </div>
                 </div>
               </Card>
@@ -815,14 +809,20 @@ const TripDetailPage = () => {
               return (
                 <Card key={item.id} style={{ padding: 20, display: 'grid', gap: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                    <span style={tx(12, 500)}>{item.label || 'New budget item'}</span>
+                    <span style={tx(12, 500)}>{item.label || t('life.trips.detail.itemLabel')}</span>
                     <ActionButton danger onClick={() => updateBudget(removeFrom(trip.budget, item.id))}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>
                   </div>
-                  <div className="trip-detail-fields">
-                    <input value={item.emoji} onChange={(e) => patch({ emoji: e.target.value })} style={inputStyle} placeholder="💸" />
-                    <input value={item.label} onChange={(e) => patch({ label: e.target.value })} style={inputStyle} placeholder="Label" />
-                    <input type="number" min={0} value={item.planned} onChange={(e) => patch({ planned: Math.max(0, Number(e.target.value) || 0) })} style={numberStyle} placeholder="Planned" />
-                    <input type="number" min={0} value={item.actual} onChange={(e) => patch({ actual: Math.max(0, Number(e.target.value) || 0) })} style={numberStyle} placeholder="Actual" />
+                  <div className="trip-detail-fields trip-budget-fields">
+                    <input aria-label={t('life.trips.detail.emoji')} value={item.emoji} onChange={(e) => patch({ emoji: e.target.value })} style={inputStyle} placeholder="💸" />
+                    <input value={item.label} onChange={(e) => patch({ label: e.target.value })} style={inputStyle} placeholder={t('life.trips.detail.itemLabel')} aria-label={t('life.trips.detail.itemLabel')} />
+                    <label className="trip-budget-field">
+                      <Label>{t('life.trips.detail.estimated')} · {currency}</Label>
+                      <input type="number" min={0} value={item.planned} onChange={(e) => patch({ planned: Math.max(0, Number(e.target.value) || 0) })} style={numberStyle} step="0.01" />
+                    </label>
+                    <label className="trip-budget-field">
+                      <Label>{t('life.trips.detail.actual')} · {currency}</Label>
+                      <input type="number" min={0} value={item.actual} onChange={(e) => patch({ actual: Math.max(0, Number(e.target.value) || 0) })} style={numberStyle} step="0.01" />
+                    </label>
                   </div>
                 </Card>
               )
@@ -832,7 +832,6 @@ const TripDetailPage = () => {
           <section ref={(node) => { sectionRefs.current.checklist = node }} data-section="checklist" style={{ display: 'grid', gap: 14 }}>
             <SectionHeading
               title={t('life.trips.checklist')}
-              meta={`${progress.done} of ${progress.total} complete`}
               action={
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <div style={{ position: 'relative' }}>
@@ -863,7 +862,6 @@ const TripDetailPage = () => {
               }
             />
             <Card style={{ padding: '18px 22px', display: 'flex', alignItems: 'center', gap: 22 }}>
-              <ProgressRing percent={percent} size={68} thickness={8} color={percent === 100 ? 'var(--tone-done)' : ink} />
               <div style={{ flex: 1, display: 'grid', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
                   <p style={tx(12, 400, muted)}>{t('life.trips.detail.overallProgress')}</p>
@@ -884,10 +882,10 @@ const TripDetailPage = () => {
                     <ActionButton danger onClick={() => updateChecklist(removeFrom(trip.checklist, group.id))}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>
                   </div>
                   {group.items.map((item) => (
-                    <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto', gap: 12, alignItems: 'center' }}>
-                      <input type="checkbox" checked={item.done} onChange={(e) => updateChecklist(patchGroupItem(trip.checklist, group.id, item.id, { done: e.target.checked }))} />
-                      <input value={item.label} onChange={(e) => updateChecklist(patchGroupItem(trip.checklist, group.id, item.id, { label: e.target.value }))} style={inputStyle} placeholder="Checklist item" />
-                      <ActionButton danger onClick={() => patchG({ items: group.items.filter((it) => it.id !== item.id) })}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>
+                    <div className="trip-check-item" key={item.id} style={{ display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto', gap: 12, alignItems: 'center' }}>
+                      <input type="checkbox" aria-label={item.label || local('Checklist item', '清单事项')} checked={item.done} onChange={(e) => updateChecklist(patchGroupItem(trip.checklist, group.id, item.id, { done: e.target.checked }))} />
+                      <input value={item.label} onChange={(e) => updateChecklist(patchGroupItem(trip.checklist, group.id, item.id, { label: e.target.value }))} style={inputStyle} placeholder={local('Checklist item', '清单事项')} />
+                      <DangerButton ariaLabel={`${t('life.trips.detail.remove')} ${item.label}`} onClick={() => patchG({ items: group.items.filter((it) => it.id !== item.id) })}><Trash2 size={14} /></DangerButton>
                     </div>
                   ))}
                   <div><ActionButton onClick={() => patchG({ items: [...group.items, createChecklistItem()] })}><Plus size={14} /> {t('life.trips.detail.addItem')}</ActionButton></div>
@@ -897,9 +895,9 @@ const TripDetailPage = () => {
           </section>
 
           <section ref={(node) => { sectionRefs.current.notes = node }} data-section="notes" style={{ display: 'grid', gap: 14 }}>
-            <SectionHeading title={t('life.trips.detail.notes')} meta={t('life.trips.detail.tripMemo')} />
+            <SectionHeading title={t('life.trips.detail.notes')} meta={t('life.trips.detail.tripMemo')} action={<span role="status" style={tx(12, 500, saveState === 'error' ? 'var(--tone-urgent)' : muted)}>{savedLabel}</span>} />
             <Card style={{ padding: '22px 24px' }}>
-              <textarea value={trip.notes} onChange={(event) => patchTrip({ notes: event.target.value })} style={{ ...textareaStyle, minHeight: 220 }} placeholder="Trip notes in plain text or markdown" />
+              <textarea value={trip.notes} onChange={(event) => patchTrip({ notes: event.target.value })} style={{ ...textareaStyle, minHeight: 220 }} aria-label={t('life.trips.detail.notes')} placeholder={t('life.trips.detail.notesHint')} />
             </Card>
           </section>
         </main>

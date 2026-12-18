@@ -1,5 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { danger as dangerColor, ink, subtleBorder, tx } from './tokens'
+import { Calendar } from 'lucide-react'
+import { useLifeI18n } from '../../life/lifeI18n'
+import { parseTripDateKey } from '../tripData'
+import { danger as dangerColor, ink, inputStyle, subtleBorder, tx } from './tokens'
 
 type ButtonProps = {
   children: ReactNode
@@ -78,3 +81,31 @@ export const DangerButton = ({ children, onClick, disabled, ariaLabel, style, ty
     {children}
   </button>
 )
+
+// Show dates in the app's locale, retaining the native picker and keyboard editor.
+export const TripDateField = ({ label, value, onChange }: {
+  label: string
+  value: string
+  onChange: (date: string) => void
+}) => {
+  const { t, language } = useLifeI18n()
+  const locale = language === 'zh' ? 'zh-CN' : 'en-US'
+  const display = parseTripDateKey(value)?.toLocaleDateString(locale, { dateStyle: 'medium' })
+  return (
+    <span className="trip-date-picker" style={inputStyle}>
+      <span aria-hidden="true">{display || t('life.trips.detail.datePending')}</span>
+      <Calendar aria-hidden="true" size={14} />
+      <input
+        type="date"
+        lang={locale}
+        aria-label={label}
+        value={value}
+        onClick={(e) => {
+          // Browsers restrict showPicker inside some embedded pages.
+          try { e.currentTarget.showPicker?.() } catch { e.currentTarget.focus() }
+        }}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </span>
+  )
+}

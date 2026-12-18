@@ -50,25 +50,28 @@ export default function AppearanceModal({ open, settings, onClose, onUpdate }: P
       <div className="note-page__panel-scroll space-y-5 px-4 pb-4">
         <div>
           <label className="mb-2 block text-label font-medium text-muted-foreground">{t('notes.appearancePanel.font')}</label>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="note-font-options">
             {FONT_OPTIONS.map((font) => (
               <button
                 key={font.value}
+                aria-label={t(font.labelKey)}
+                aria-pressed={settings.font === font.value}
                 type="button"
                 onClick={() => onUpdate({ font: font.value })}
                 className={`rounded-lg border px-2 py-2 text-meta transition-colors ${
                   settings.font === font.value ? 'border-foreground bg-accent' : 'border-border hover:border-foreground/30'
                 }`}
               >
-                {t(font.labelKey)}
+                <strong>{t(font.labelKey)}</strong>
+                <span style={{ fontFamily: `var(--note-family-${font.value})` }}>晨光 · Dawn</span>
               </button>
             ))}
           </div>
         </div>
-        <SliderSetting label={t('notes.appearancePanel.fontSize')} value={settings.fontSize} min={12} max={20} step={1} display={`${settings.fontSize}px`} onChange={(value) => onUpdate({ fontSize: value })} />
-        <SliderSetting label={t('notes.appearancePanel.lineHeight')} value={settings.lineHeight} min={1.2} max={2.2} step={0.1} display={settings.lineHeight.toFixed(1)} onChange={(value) => onUpdate({ lineHeight: value })} />
+        <SliderSetting initial={16} label={t('notes.appearancePanel.fontSize')} value={settings.fontSize} min={12} max={20} step={1} display={`${settings.fontSize}px`} onChange={(value) => onUpdate({ fontSize: value })} />
+        <SliderSetting initial={1.5} label={t('notes.appearancePanel.lineHeight')} value={settings.lineHeight} min={1.2} max={2.2} step={0.1} display={settings.lineHeight.toFixed(1)} onChange={(value) => onUpdate({ lineHeight: value })} />
         <SliderSetting
-          label={t('notes.appearancePanel.contentWidth')}
+          initial={60} label={t('notes.appearancePanel.contentWidth')}
           value={settings.contentWidth}
           min={0}
           max={100}
@@ -85,7 +88,7 @@ export default function AppearanceModal({ open, settings, onClose, onUpdate }: P
           onChange={(value) => onUpdate({ contentWidth: value })}
         />
         <SliderSetting
-          label={t('notes.appearancePanel.zoom')}
+          initial={100} label={t('notes.appearancePanel.zoom')}
           value={settings.zoom ?? 100}
           min={70}
           max={150}
@@ -136,6 +139,7 @@ function BgSetting({ label, value, onChange }: { label: string; value: NotePaper
 }
 
 function SliderSetting({
+  initial,
   label,
   value,
   min,
@@ -145,6 +149,7 @@ function SliderSetting({
   onChange,
 }: {
   label: string
+  initial: number
   value: number
   min: number
   max: number
@@ -152,11 +157,16 @@ function SliderSetting({
   display: string
   onChange: (value: number) => void
 }) {
+  const { language } = useI18n()
+  const reset = language === 'zh' ? '恢复默认' : 'Reset'
   return (
-    <div>
+    <div className="note-setting" data-adjusted={value !== initial}>
       <div className="mb-2 flex items-center justify-between">
         <label className="text-label font-medium text-muted-foreground">{label}</label>
-        <span className="text-meta text-muted-foreground">{display}</span>
+        <div className="note-setting-value">
+          <output>{display}</output>
+          {value !== initial && <button type="button" aria-label={`${reset} ${label}`} onClick={() => onChange(initial)}>{reset}</button>}
+        </div>
       </div>
       <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(event) => onChange(parseFloat(event.target.value))} className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-accent accent-foreground" />
     </div>

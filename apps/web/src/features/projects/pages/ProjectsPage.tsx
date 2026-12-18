@@ -46,6 +46,7 @@ const readStoredView = (): ViewMode => {
 const ProjectsPage = () => {
   const navigate = useNavigate()
   const i18n = useProjectsI18n()
+  const [showFilters, setShowFilters] = useState(false)
   const [projects, setProjects] = useState<ProjectItem[]>(() => projectsListCache?.projects ?? [])
   const [people, setPeople] = useState<ProjectPerson[]>(() => projectsListCache?.people ?? [])
   const [loading, setLoading] = useState(() => !projectsListCache)
@@ -153,7 +154,10 @@ const ProjectsPage = () => {
               placeholder={i18n.page.searchPlaceholder}
             />
           </div>
-          <div className="pj-secondary-filters">
+          <div className="pj-secondary-filters" data-open={showFilters}>
+            <button className="pj-filter-toggle" type="button" aria-expanded={showFilters} onClick={() => setShowFilters(v => !v)}>
+              {i18n.page.filters} · {Number(priorityFilter !== 'all') + Number(healthFilter !== 'all')} ▾
+            </button>
             <select
               className="pj-select"
               aria-label={i18n.filter.priorityLabel}
@@ -269,9 +273,13 @@ const ProjectsPage = () => {
         initial={shouldAnimateIn ? 'hidden' : false}
         animate="show"
       >
+        {viewMode === 'list' && filtered.length > 0 && <div className="pj-row pj-row--legend" aria-hidden>
+          <span /><span>{i18n.page.title}</span><span>{i18n.dialog.pillPriority}</span><span>{i18n.dialog.pillStatus}</span>
+          <span>{i18n.dialog.pillOwner}</span><span>{i18n.page.cardTimeline}</span><span>{i18n.page.progressCaption}</span><span />
+        </div>}
         {filtered.map((project, index) => {
           const ownerName = project.ownerId ? (ownerMap.get(project.ownerId) ?? i18n.page.cardUnassigned) : i18n.page.cardUnassigned
-          const timeline = `${project.startDate ?? i18n.page.cardTBD} – ${project.dueDate ?? i18n.page.cardTBD}`
+          const timeline = !project.startDate && !project.dueDate ? i18n.page.unscheduled : `${project.startDate ?? i18n.page.cardTBD} – ${project.dueDate ?? i18n.page.cardTBD}`
           const healthSlug = project.health === 'on-track' ? 'track' : project.health === 'at-risk' ? 'risk' : 'blocked'
           const projectColor = resolveProjectColor(project)
           const goNav = () => navigate(`/projects/${project.id}`)
@@ -294,7 +302,7 @@ const ProjectsPage = () => {
                 <span className={`pj-row__health-dot pj-row__health-dot--${healthSlug}`} aria-label={labelHealth(project.health)} />
                 <h3 className="pj-row__title">{project.title}</h3>
                 {project.priority ? (
-                  <span className={`pj-row__pri pj-row__pri--${project.priority}`}>{project.priority}</span>
+                  <span className={`pj-row__pri pj-row__pri--${project.priority}`}>{i18n.filter[project.priority]}</span>
                 ) : <span />}
                 <span className={`pj-row__status pj-row__status--${project.status}`}>{labelStatus(project.status)}</span>
                 <span className="pj-row__owner">{ownerName}</span>
@@ -322,12 +330,12 @@ const ProjectsPage = () => {
                 tabIndex={0}
                 onKeyDown={onKey}
               >
+                <h3 className="pj-tile__title">{project.title}</h3>
                 <div className="pj-tile__topbar">
                   <span className="pj-project-dot" style={{ background: projectColor }} aria-hidden />
                   <span className={`pj-badge pj-badge--${healthSlug}`}>{labelHealth(project.health)}</span>
                   <span className="pj-tile__pct">{project.progress}%</span>
                 </div>
-                <h3 className="pj-tile__title">{project.title}</h3>
                 {(project.goal || project.description) ? (
                   <p className="pj-tile__goal">{project.goal || project.description}</p>
                 ) : null}

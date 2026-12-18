@@ -1,3 +1,5 @@
+import { LayoutPreview } from './LayoutPreview'
+import { widgetTitle } from './widgetCatalog'
 import AdaptiveDashboardGrid from './AdaptiveDashboardGrid'
 import { reflowDashboardLayout } from './responsiveLayout'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -380,9 +382,9 @@ const DashboardPage = () => {
           onCancel={() => { setNewView(null); setPage('main'); setCustomDirty(false) }} /></Suspense>}
         <ViewDialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent><DialogTitle>{zh ? '新建视图' : 'New view'}</DialogTitle><DialogDescription>{zh ? '按自己的节奏组合组件。每个视图拥有独立布局。' : 'Combine widgets your way. Each view has its own layout.'}</DialogDescription>
           <form className="custom-view__create" onSubmit={event => { event.preventDefault(); createView() }}>
-            <label htmlFor="new-view-name">{zh ? '视图名字' : 'View name'}</label><Input id="new-view-name" autoFocus maxLength={40} value={createName} onChange={event => setCreateName(event.target.value)} />
-            <label htmlFor="view-template">{zh ? '从哪里开始' : 'Start from'}</label><select id="view-template" value={createTemplate} onChange={event => setCreateTemplate(event.target.value)}><option value="blank">{zh ? '空白视图' : 'Blank view'}</option><option value="main">{zh ? '复制当前 Focus 布局' : 'Current Focus layout'}</option><option value="life">Life</option></select>
-            {createError && <p role="alert" className="custom-view__error">{createError}</p>}<Button type="submit">{zh ? '创建并添加组件' : 'Create and add widgets'}</Button>
+            <label className="widget-view-field" htmlFor="new-view-name">{zh ? '视图名字' : 'View name'}</label><Input id="new-view-name" autoFocus maxLength={40} value={createName} onChange={event => setCreateName(event.target.value)} />
+            <label className="widget-view-field" htmlFor="view-template">{zh ? '从哪里开始' : 'Start from'}</label><select id="view-template" value={createTemplate} onChange={event => setCreateTemplate(event.target.value)}><option value="blank">{zh ? '空白视图' : 'Blank view'}</option><option value="main">{zh ? '复制当前 Focus 布局' : 'Current Focus layout'}</option><option value="life">Life</option></select>
+            {createError && <p role="alert" className="custom-view__error">{createError}</p>}<div className="widget-view-footer"><small>{zh ? '下一步可添加组件' : 'Add widgets in the next step'}</small><Button type="submit">{zh ? '创建视图' : 'Create view'}</Button></div>
           </form>
         </DialogContent></ViewDialog>
         <ViewDialog open={Boolean(pendingSwitch)} onOpenChange={open => { if (!open) setPendingSwitch(null) }}><DialogContent><DialogTitle>{zh ? '放弃未保存的修改？' : 'Discard unsaved changes?'}</DialogTitle><DialogDescription>{zh ? '保存后的视图会保留。当前修改尚未保存。' : 'Your saved view will be kept. Current edits have not been saved.'}</DialogDescription><Button variant="outline" onClick={() => setPendingSwitch(null)}>{zh ? '继续编辑' : 'Keep editing'}</Button><Button onClick={() => { pendingSwitch?.(); setPendingSwitch(null); setCustomDirty(false) }}>{zh ? '放弃修改' : 'Discard changes'}</Button></DialogContent></ViewDialog>
@@ -403,14 +405,14 @@ const DashboardPage = () => {
               return (
                 <div key={card.id} className="dashboard-widgets__row">
                   <Label htmlFor={switchId} className="dashboard-widgets__title">
-                    {zh ? ({bazi:'八字 · 今日',astrology:'星座 · 今日',tarot:'塔罗 · 每日一张'} as Record<string,string>)[card.id] || card.title : card.title}
+                    {widgetTitle(card, zh)}
                   </Label>
                   <Switch
                     id={switchId}
                     checked={visible}
                     disabled={disableHide}
                     onCheckedChange={(checked) => handleWidgetToggle(card.id, checked)}
-                    aria-label={t('dashboard.toggleVisibility', { name: card.title })}
+                    aria-label={t('dashboard.toggleVisibility', { name: widgetTitle(card, zh) })}
                   />
                 </div>
               )
@@ -458,17 +460,15 @@ const DashboardPage = () => {
                     className={`dashboard__item${layoutEdit ? ' is-layout-edit' : ''}${gridEdit.activeId === card.id ? ' is-dragging' : ''}`}
                     onPointerDownCapture={() => { if (discoveryTarget) markDiscoveryNewTargetSeen(discoveryTarget) }}
                   >
-                    <div className="dashboard-layout-preview"><strong>{card.title}</strong><span>{zh ? '拖动排列 · 拖动右下角调整大小' : 'Drag to arrange · Resize from the corner'}</span></div>
+                    <LayoutPreview card={card} rect={responsiveLayout.find(item => item.key === card.id)} />
                     {discoveryTarget ? <DiscoveryNewBadge target={discoveryTarget} className="discovery-new-badge--card" /> : null}
                 {layoutEdit && (
                   <>
                     <div
                       className="dashboard__edit-overlay"
                       {...gridEdit.dragProps(card.id)}
-                      aria-label={t('dashboard.layoutEdit')}
-                    >
-                      <span>{t('dashboard.layoutEdit')}</span>
-                    </div>
+                      aria-label={widgetTitle(card, zh)}
+                    />
                     <div
                       className="dashboard__resize-handle"
                       {...gridEdit.resizeProps(card.id)}

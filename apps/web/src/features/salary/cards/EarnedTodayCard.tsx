@@ -1,5 +1,5 @@
-import { useWidgetSummary } from '../../dashboard/widgetPresentation'
-import { useMemo, useState } from 'react'
+import { WidgetExpandedContext, useWidgetSummary } from '../../dashboard/widgetPresentation'
+import { useContext, useMemo, useState } from 'react'
 import Card from '../../../shared/ui/Card'
 import { AppNumber } from '../../../shared/ui/AppNumber'
 import { useI18n } from '../../../shared/i18n/useI18n'
@@ -41,6 +41,7 @@ const EarnedTodayCard = () => {
 
   // Today as five-minute cells: worked in ink, now in the pen, lunch crossed out.
   const colors = useGridColors()
+  const expanded = useContext(WidgetExpandedContext)
   const gridParams = useMemo<TimeGridParams | null>(() => {
     const grid = settings ? dayGrid(settings, now) : null
     return grid ? { kind: 'day', grid, colors } : null
@@ -116,6 +117,7 @@ const EarnedTodayCard = () => {
               </span>
               <AppNumber value={status.earned} format={MONEY_FORMAT} trend={1} aria-hidden />
             </p>
+            {expanded && <p className="salary-meta salary-expected">{t('salary.earned.expected', { amount: money(status.expected) })}</p>}
             <p className="salary-meta">{meta}</p>
             {status.phase !== 'before' && (
               <p className="salary-meta">
@@ -124,13 +126,13 @@ const EarnedTodayCard = () => {
               </p>
             )}
           </div>
-          {gridParams ? <GridCanvas params={gridParams} className="salary-grid--day" /> : null}
+          {expanded && gridParams ? <GridCanvas params={gridParams} className="salary-grid--day" /> : null}
         </div>
         <p className="salary-meta salary-meta--split salary-earned__foot">
           <span className="salary-earned__progress">{t('salary.earned.progress', { percent })}</span>
           <span className="salary-earned__percent" aria-hidden="true">{percent}%</span>
           <span className="salary-earned__meter" aria-hidden="true"><i style={{ width: percent + '%' }} /></span>
-          <span>{t('salary.earned.expected', { amount: money(status.expected) })}</span>
+          {!expanded && <span>{t('salary.earned.expected', { amount: money(status.expected) })}</span>}
         </p>
         {countdownLine}
       </div>

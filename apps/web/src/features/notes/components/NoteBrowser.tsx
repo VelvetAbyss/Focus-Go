@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CheckSquare2, ChevronDown, Pin, PinOff, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react'
+import { CheckSquare2, ChevronDown, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import { formatRelativeTime } from '../../../shared/i18n/format'
@@ -12,6 +12,8 @@ export type NoteBrowserMode = 'notes' | 'trash'
 type NotePreview = { title: string; excerpt: string }
 
 type Props = {
+  collectionsHidden?: boolean
+  onToggleCollections?: () => void
   notes: NoteItem[]
   totalCount: number
   previews: Map<string, NotePreview>
@@ -41,6 +43,8 @@ type NoteBrowserRow =
   | { type: 'note'; key: string; note: NoteItem }
 
 export default function NoteBrowser({
+  collectionsHidden,
+  onToggleCollections,
   notes,
   totalCount,
   previews,
@@ -201,7 +205,14 @@ export default function NoteBrowser({
       )}
     >
       <div className="flex items-center gap-2 px-4 pb-2 pt-4">
-        <div className="flex flex-1 items-center gap-2">
+        <button type="button" className="note-toggle-collections" aria-expanded={!collectionsHidden}
+          aria-label={language === 'zh'
+            ? (collectionsHidden ? '展开标签与分类' : '收起标签与分类')
+            : (collectionsHidden ? 'Show collections' : 'Hide collections')}
+          onClick={onToggleCollections}>
+          {collectionsHidden ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </button>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="rounded-md bg-[color-mix(in_srgb,var(--ink-1)_5.5%,transparent)] px-2.5 py-[3px] text-label font-[500] tracking-[-0.01em] text-ink-1 dark:bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] dark:text-[var(--text-primary)]">{collectionLabel}</span>
           <span aria-live="polite" className="text-meta tabular-nums text-[var(--text-tertiary)] dark:text-[var(--text-tertiary)]">{searching ? `${notes.length} / ${totalCount}` : totalCount}</span>
         </div>

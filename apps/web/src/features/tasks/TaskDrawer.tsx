@@ -813,10 +813,6 @@ const TaskDrawer = ({
                   priority === 'low' ? 'ring-rule-strong' : 'ring-transparent',
                 )}
               />
-              <Badge variant="outline" className={cn('task-detail-status-badge rounded-full border px-2.5 py-0.5 text-meta font-semibold', statusConfig.badge)}>
-                <span className={cn('mr-1.5 h-1.5 w-1.5 rounded-full', statusConfig.dot)} />
-                {t(statusConfig.labelKey)}
-              </Badge>
               <span className="inline-flex items-center gap-1 text-meta font-medium text-[color:var(--text-secondary)]">
                 {isSaving
                   ? <LoaderCircle className="h-3 w-3 animate-spin" />
@@ -855,7 +851,7 @@ const TaskDrawer = ({
                 {currentTask.status === 'todo' ? (
                   <Button variant="outline" size="sm" className={OUTLINE_PILL} onClick={() => void handleStatusChange('doing')} disabled={isSaving}>
                     <Target className="mr-1.5 h-3.5 w-3.5" />
-                    {t('tasks.action.start')}
+                    {language === 'zh' ? '移至进行中' : 'Move to in progress'}
                   </Button>
                 ) : null}
                 {currentTask.status === 'waiting' ? (
@@ -1255,11 +1251,7 @@ const TaskDrawer = ({
                             </div>
                           </div>
                         ))
-                      ) : (
-                        <div className="rounded-[var(--radius-md)] border border-dashed border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color:var(--bg-muted)] px-4 py-5 text-center text-label text-[color:var(--text-secondary)]">
-                          {subtasks.length === 0 ? t('tasks.drawer.noSubtasks') : t('tasks.drawer.noSubtasksInFilter')}
-                        </div>
-                      )}
+                      ) : subtasks.length > 0 ? <p>{t('tasks.drawer.noSubtasksInFilter')}</p> : null}
                     </div>
 
                     {/* Add subtask composer — aligned with the main task add composer */}

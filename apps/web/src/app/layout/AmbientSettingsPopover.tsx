@@ -16,7 +16,7 @@ import {
  * onto <html>.
  */
 const AmbientSettingsPopover = () => {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const prefs = useAmbientPreferences()
 
   return (
@@ -48,7 +48,7 @@ const AmbientSettingsPopover = () => {
               aria-label={t('ambient.popover.reset')}
               title={t('ambient.popover.reset')}
             >
-              <RotateCcw size={12} aria-hidden="true" />
+              <RotateCcw size={14} aria-hidden="true" />{language === 'zh' ? '重置' : 'Reset'}
             </button>
           </header>
 
@@ -62,7 +62,7 @@ const AmbientSettingsPopover = () => {
           </div>
 
           <label className="ambient-prefs-popover__row">
-            <span className="ambient-prefs-popover__label">{t('ambient.popover.opacity')}</span>
+            <span className="ambient-prefs-popover__label">{t('ambient.popover.opacity')} <small>88–100%</small></span>
             <input
               type="range"
               min={88}

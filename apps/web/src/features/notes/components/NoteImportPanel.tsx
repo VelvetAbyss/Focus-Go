@@ -82,7 +82,6 @@ export default function NoteImportPanel({ open, items, importing, notice, onClos
       <div className="note-page__panel-header">
         <div>
           <h2>{t('notes.importModal.title')}</h2>
-          <p className="note-import-panel__subtitle">{t('notes.importModal.description')}</p>
         </div>
         <button type="button" onClick={onClose} className="note-page__panel-close" aria-label={t('common.close')}>
           <X size={16} />
@@ -109,7 +108,7 @@ export default function NoteImportPanel({ open, items, importing, notice, onClos
         />
         <Upload size={18} />
         <span>{t('notes.importModal.dropzone')}</span>
-        <small>{t('notes.importModal.limits', { count: MAX_NOTE_IMPORT_FILES, size: formatBytes(MAX_NOTE_IMPORT_FILE_SIZE) })}</small>
+        <small>MD / TXT / DOCX · {t('notes.importModal.limits', { count: MAX_NOTE_IMPORT_FILES, size: formatBytes(MAX_NOTE_IMPORT_FILE_SIZE) })}</small>
       </label>
 
       {notice && <div className="note-import-panel__notice">{notice}</div>}
@@ -136,14 +135,14 @@ export default function NoteImportPanel({ open, items, importing, notice, onClos
         </div>
       )}
 
-      <div className="note-import-panel__actions">
+      {items.length > 0 && <div className="note-import-panel__actions">
         <button type="button" className="note-import-panel__secondary" onClick={onClear} disabled={importing || items.length === 0}>
           {t('notes.importModal.clear')}
         </button>
         <button type="button" className="note-import-panel__primary" onClick={onImport} disabled={!canImport}>
           {importing ? t('notes.importModal.importing') : t('notes.importModal.import', { count: importableCount })}
         </button>
-      </div>
+      </div>}
     </div>
   )
 }

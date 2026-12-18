@@ -1,3 +1,4 @@
+import { LayoutPreview } from '../dashboard/LayoutPreview'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GridLayout, useContainerWidth } from 'react-grid-layout'
 import { absoluteStrategy } from 'react-grid-layout/core'
@@ -196,13 +197,11 @@ const LifeDashboard = ({ layoutEdit, widgetsPanelOpen }: LifeDashboardProps) => 
               className={`dashboard__item${layoutEdit ? ' is-layout-edit' : ''}${gridEdit.activeId === card.id ? ' is-dragging' : ''}`}
               onPointerDownCapture={() => { if (discoveryTarget) markDiscoveryNewTargetSeen(discoveryTarget) }}
             >
-              <div className="dashboard-layout-preview"><strong>{card.title}</strong></div>
+              <LayoutPreview card={card} rect={responsiveLayout.find(item => item.key === card.id)} />
               {discoveryTarget ? <DiscoveryNewBadge target={discoveryTarget} className="discovery-new-badge--card" /> : null}
               {layoutEdit ? (
                 <>
-                  <div className="dashboard__edit-overlay" {...gridEdit.dragProps(card.id)} aria-label={t('life.dashboard.editLayout')}>
-                    <span>{t('life.dashboard.editLayout')}</span>
-                  </div>
+                  <div className="dashboard__edit-overlay" {...gridEdit.dragProps(card.id)} aria-label={card.title} />
                   <div className="dashboard__resize-handle" {...gridEdit.resizeProps(card.id)} />
                 </>
               ) : null}

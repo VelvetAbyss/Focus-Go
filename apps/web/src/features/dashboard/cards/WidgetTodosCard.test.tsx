@@ -205,7 +205,7 @@ describe('WidgetTodosCard', () => {
 
     render(<WidgetTodosCard />)
 
-    await user.type(screen.getByPlaceholderText('Add a new habit...'), 'Read 10 pages')
+    await user.type(screen.getByPlaceholderText('Add a daily task'), 'Read 10 pages')
     await user.click(screen.getByRole('button', { name: 'Add' }))
 
     expect(createHabitMock).toHaveBeenCalledWith(

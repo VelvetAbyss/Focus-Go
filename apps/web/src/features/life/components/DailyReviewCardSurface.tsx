@@ -1,3 +1,5 @@
+import { WidgetExpandedContext } from '../../dashboard/widgetPresentation'
+import { useContext } from 'react'
 import { CheckSquare, ChevronDown, ChevronRight, ChevronUp, Flame, List, PenLine, Timer, Type, X } from 'lucide-react'
 import { useState } from 'react'
 import Dialog from '../../../shared/ui/Dialog'
@@ -27,7 +29,10 @@ const iconMap = {
 } as const
 
 export const DailyReviewCardSurface = ({ model, open, activeRange, onOpen, onClose, onRangeChange }: Props) => {
-  const { t } = useLifeI18n()
+  const { t, language } = useLifeI18n()
+  const expanded = useContext(WidgetExpandedContext)
+  const zh = language === 'zh'
+  const peak = Math.max(1, ...model.trend)
   const detail = model.detailRanges[activeRange]
   const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({})
 
@@ -79,35 +84,33 @@ export const DailyReviewCardSurface = ({ model, open, activeRange, onOpen, onClo
               )
             })}
           </div>
-          <div style={{ height: 1, background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)', marginBottom: 12 }} />
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <p style={{ ...inter(11, 400, 'var(--text-tertiary)'), letterSpacing: '0.02em' }}>
-              {activeRange === 'week' ? t('life.daily.last7Days') : t('life.daily.last30Days')}
-            </p>
-            <p style={{ ...inter(10, 500, 'var(--text-tertiary)'), letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-              {t('life.daily.viewReview')}
-            </p>
-          </div>
+          <button type="button" className="life-inline-link" onClick={event => { event.stopPropagation(); onRangeChange('week'); onOpen() }}>
+            {zh ? '查看近 7 天复盘' : 'Review the last 7 days'} ›
+          </button>
+          {expanded && <figure className="life-week-bars">
+            <figcaption>{zh ? '每天完成的任务（项）' : 'Tasks completed each day'}</figcaption>
+            {model.trend.map((count, index) => {
+              const day = new Date()
+              day.setDate(day.getDate() + index - 6)
+              return <span key={index}>
+                {count}
+                <i style={{ height: 2 + count / peak * 56 }} />
+                {day.toLocaleDateString(zh ? 'zh-CN' : 'en-US', { weekday: 'short' })}
+              </span>
+            })}
+          </figure>}
         </div>
       </div>
 
       {open ? <Dialog open={open} onClose={onClose} panelClassName="life-modal__panel" contentClassName="life-modal__content">
         <div style={modalLayoutStyle}>
           <div style={modalHeaderStyle}>
-            <div>
-              <p style={{ ...inter(10, 600, 'var(--text-tertiary)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 4 }}>{t('life.daily.review')}</p>
-              <h2 style={playfair(26, 500)}>{model.header.title}</h2>
-            </div>
-            <button type="button" onClick={onClose} aria-label="Close" style={iconButtonStyle}>
-              <X size={16} />
-            </button>
-          </div>
-
-          <div style={{ padding: '16px 24px 0' }}>
+            <h2 style={playfair(22, 500)}>{model.header.title}</h2>
             <div style={{ display: 'inline-flex', padding: 4, borderRadius: 14, background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
               {(['week', 'month'] as const).map((range) => (
                 <button
                   key={range}
+                  aria-pressed={activeRange === range}
                   type="button"
                   onClick={() => onRangeChange(range)}
                   style={{
@@ -123,9 +126,12 @@ export const DailyReviewCardSurface = ({ model, open, activeRange, onOpen, onClo
                 </button>
               ))}
             </div>
+            <button type="button" onClick={onClose} aria-label={zh ? '关闭' : 'Close'} style={iconButtonStyle}>
+              <X size={16} />
+            </button>
           </div>
 
-          <div className="life-detail-split" style={{ display: 'grid', gridTemplateColumns: '360px 1fr', minHeight: 0, flex: 1, marginTop: 16, borderTop: `1px solid ${sectionBorder}` }}>
+          <div className="life-detail-split" style={{ display: 'grid', gridTemplateColumns: '360px 1fr', minHeight: 0, flex: 1, marginTop: 0, borderTop: `1px solid ${sectionBorder}` }}>
             <div style={{ borderRight: `1px solid ${sectionBorder}`, padding: 24, overflowY: 'auto' }}>
               <p style={{ ...inter(10, 500, 'var(--text-tertiary)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 16 }}>
                 {activeRange === 'week' ? t('life.daily.summary7days') : t('life.daily.summary30days')}

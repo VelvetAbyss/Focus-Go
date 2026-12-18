@@ -789,6 +789,7 @@ describe('CalendarPage', () => {
     const scoped = within(view.container)
     await user.click(scoped.getByRole('button', { name: 'Add subscription' }))
 
+    await user.click(screen.getByRole('button', { name: 'Custom subscription' }))
     expect(screen.queryByRole('button', { name: /Google/ })).not.toBeInTheDocument()
     expect(screen.getByLabelText('ICS guide')).toBeInTheDocument()
     expect(screen.getByText('How to get an ICS subscription URL')).toBeInTheDocument()
@@ -811,7 +812,9 @@ describe('CalendarPage', () => {
     expect(within(presetSection).getByText(/Moon Phases/)).toBeInTheDocument()
     expect(within(presetSection).getByText(/24 Solar Terms/)).toBeInTheDocument()
 
-    const addButtons = within(presetSection).getAllByRole('button', { name: 'Add' })
+    const addButtons = within(presetSection).getAllByRole('button', { name: /^(Add|Subscribed)$/ })
+    expect(addButtons[0]).toHaveAccessibleName('Subscribed')
+    expect(addButtons[2]).toHaveAccessibleName('Subscribed')
     expect(addButtons.length).toBeGreaterThanOrEqual(8)
     expect(addButtons[0]).toBeDisabled()
     expect(addButtons[2]).toBeDisabled()
@@ -822,7 +825,13 @@ describe('CalendarPage', () => {
 
     await user.click(addButtons[0])
     expect(scoped.getByText('China Public Holidays')).toBeInTheDocument()
-    expect(within(presetSection).getAllByRole('button', { name: 'Add' })[0]).toBeDisabled()
+    expect(within(presetSection).getAllByRole('button', { name: 'Subscribed' })[0]).toBeDisabled()
+    const query = within(presetSection).getByRole('searchbox', { name: 'Search presets' })
+    await user.type(query, 'Japan')
+    expect(within(presetSection).queryByText(/China Public Holidays/)).not.toBeInTheDocument()
+    await user.click(within(presetSection).getByRole('button', { name: 'Add' }))
+    expect(within(presetSection).getByRole('button', { name: 'Subscribed' })).toBeDisabled()
+    expect(scoped.getAllByText('Japan Public Holidays')).toHaveLength(1)
   })
 
   it('drag handle reorders unified list and persists order', async () => {
@@ -858,6 +867,8 @@ describe('CalendarPage', () => {
     const view = renderCalendar()
     const scoped = within(view.container)
 
+    expect(scoped.queryByRole('button', { name: 'Reorder Alpha' })).not.toBeInTheDocument()
+    await user.click(scoped.getByRole('button', { name: 'Edit subscriptions' }))
     const alphaHandle = scoped.getByRole('button', { name: 'Reorder Alpha' })
     alphaHandle.focus()
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
@@ -893,6 +904,7 @@ describe('CalendarPage', () => {
     await user.click(accountSwatch)
 
     await user.click(scoped.getByRole('button', { name: 'Add subscription' }))
+    await user.click(screen.getByRole('button', { name: 'Custom subscription' }))
     await user.type(screen.getByLabelText('Name'), 'Team Public Calendar')
     await user.type(screen.getByLabelText('ICS URL'), 'https://example.com/team.ics')
     await user.click(screen.getByRole('button', { name: 'Add ICS subscription' }))
@@ -919,7 +931,7 @@ describe('CalendarPage', () => {
     expect(row).toHaveClass('is-disabled')
   })
 
-  it('renders syncing status below the subscription title', () => {
+  it('keeps syncing status in the subscription content', () => {
     window.localStorage.setItem(
       'focusgo.calendar.subscriptions.v1',
       JSON.stringify([
@@ -956,6 +968,7 @@ describe('CalendarPage', () => {
     const scoped = within(view.container)
 
     await user.click(scoped.getByRole('button', { name: 'Add subscription' }))
+    await user.click(screen.getByRole('button', { name: 'Custom subscription' }))
     await user.type(screen.getByLabelText('Name'), 'Flow test calendar')
     await user.type(screen.getByLabelText('ICS URL'), 'https://example.com/flow.ics')
     await user.click(screen.getByRole('button', { name: 'Add ICS subscription' }))
@@ -967,14 +980,34 @@ describe('CalendarPage', () => {
     const user = userEvent.setup()
     const view = renderCalendar()
     const scoped = within(view.container)
+    const list = within(view.container.querySelector<HTMLElement>('.calendar-subscriptions')!)
 
-    await user.click(scoped.getByRole('button', { name: 'Remove China Public Holidays' }))
+    expect(list.queryByRole('button', { name: 'Remove China Public Holidays' })).not.toBeInTheDocument()
+    await user.click(list.getByRole('button', { name: 'Edit subscriptions' }))
+    await user.click(list.getByRole('button', { name: 'Remove China Public Holidays' }))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
 
     expect(scoped.queryByText('China Public Holidays')).not.toBeInTheDocument()
     expect(scoped.queryByText(/Manage deleted/i)).not.toBeInTheDocument()
     expect(scoped.queryByRole('button', { name: /Restore/i })).not.toBeInTheDocument()
+  })
+
+  it('opens a full day summary when a phone date count is tapped', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }))
+    tasksDb = [createTask({ title: 'Tokyo station to Kyoto', dueDate: toDateKey(new Date()) })]
+    const view = renderCalendar()
+    const cell = view.container.querySelector('.calendar-month-grid__cell.is-today') as HTMLButtonElement
+    await waitFor(() => expect(cell).toHaveAccessibleName(/Tokyo station to Kyoto/))
+    expect(cell.querySelector('.calendar-day-count')).not.toBeNull()
+    fireEvent.click(cell)
+    expect(view.container.querySelector('.calendar-v2')).toHaveClass('is-right-open')
+    const panel = view.container.querySelector('#calendar-day-panel') as HTMLElement
+    expect(within(panel).getByText('Tokyo station to Kyoto')).toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Next day' }))
+    expect(cell).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('selected cell keeps stable visual class on click', async () => {

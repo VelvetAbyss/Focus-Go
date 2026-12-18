@@ -53,12 +53,21 @@ const statusConfig = {
   'want-to-read': { label: 'Want to Read', color: 'var(--ink-3)', bg: 'var(--paper-sunken)' },
 } as const
 
+const Cover = ({ title, src, large = false }: { title: string; src?: string; large?: boolean }) => (
+  <span className="life-book-cover" data-large={large || undefined} aria-hidden="true">
+    <span>{large ? title : Array.from(title.trim())[0]}</span>
+    {src && <img key={src} src={src} alt="" onError={event => { event.currentTarget.hidden = true }} />}
+  </span>
+)
+
 const StatusPill = ({ status }: { status: BookItem['status'] }) => {
+  const { t } = useLifeI18n()
   const cfg = statusConfig[status]
   return (
     <span
       style={{
         ...inter(10, 500, cfg.color),
+        alignSelf: 'flex-start',
         display: 'inline-flex',
         alignItems: 'center',
         padding: '2px 8px',
@@ -68,7 +77,7 @@ const StatusPill = ({ status }: { status: BookItem['status'] }) => {
         textTransform: 'uppercase',
       }}
     >
-      {cfg.label}
+      {t(status === 'want-to-read' ? 'life.library.wantToRead' : status === 'finished' ? 'life.library.finished' : 'life.library.reading')}
     </span>
   )
 }
@@ -86,17 +95,18 @@ const CardRow = ({ book }: { book: LibraryPresentationModel['previewRows'][numbe
         background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)',
       }}
     >
-      {book.coverUrl ? <img src={book.coverUrl} alt={book.title} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} /> : null}
+      <Cover title={book.title} src={book.coverUrl} />
     </div>
     <div style={{ flex: 1, minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', maxWidth: 240, justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
         <p style={{ ...playfair(13, 500), lineHeight: 'var(--type-ui-leading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{book.title}</p>
+        <span style={{ ...inter(12, 600, ink), flexShrink: 0 }}>{book.progress}%</span>
       </div>
       <p style={{ ...inter(11, 400, 'var(--text-tertiary)'), lineHeight: 1, marginBottom: 8, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {book.authorLine}
       </p>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <div style={{ flex: 1, height: 2, overflow: 'hidden', borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 10%, transparent)' }}>
+        <div style={{ flex: 1, maxWidth: 240, height: 5, overflow: 'hidden', borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 10%, transparent)' }}>
           <div style={{ width: `${book.progress}%`, height: '100%', borderRadius: 999, background: book.statusColor }} />
         </div>
       </div>
@@ -134,7 +144,7 @@ const SidebarBookItem = ({ book, selected, onClick, onRemove }: { book: BookItem
           background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)',
         }}
       >
-        {book.coverUrl ? <img src={book.coverUrl} alt={book.title} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} /> : null}
+        <Cover title={book.title} src={book.coverUrl} />
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <p style={{ ...playfair(13, 500), marginBottom: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{book.title}</p>
@@ -179,7 +189,7 @@ export const LibraryCardSurface = ({
   onPatchBook,
   onRemoveBook,
 }: Props) => {
-  const { t } = useLifeI18n()
+  const { t, language } = useLifeI18n()
   const sidebarRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -196,7 +206,7 @@ export const LibraryCardSurface = ({
   const readingCount = books.filter((book) => book.status === 'reading').length
   const finishedCount = books.filter((book) => book.status === 'finished').length
   const wantToReadCount = books.filter((book) => book.status === 'want-to-read').length
-  const previewBooks = model.previewRows.slice(0, 3)
+  const previewBooks = model.previewRows
 
   const filteredBooks = useMemo(() => books, [books])
 
@@ -269,9 +279,9 @@ export const LibraryCardSurface = ({
                   {index < previewBooks.length - 1 ? <div style={{ height: 1, background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)' }} /> : null}
                 </div>
               ))}
-              {books.length > 3 ? (
+              {books.length > previewBooks.length ? (
                 <div style={{ ...inter(11, 400, 'var(--text-tertiary)'), padding: '8px 0', textAlign: 'center', borderTop: '1px solid color-mix(in srgb, var(--text-primary) 6%, transparent)' }}>
-                  {t('life.library.moreBooks', { count: books.length - 3 })}
+                  {t('life.library.moreBooks', { count: books.length - previewBooks.length })}
                 </div>
               ) : null}
             </div>
@@ -327,7 +337,7 @@ export const LibraryCardSurface = ({
                 {t('life.library.bookCount', { count: books.length })}
               </span>
             </div>
-            <button type="button" onClick={onClose} aria-label="Close" style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', borderRadius: 999, background: 'transparent', color: 'var(--text-tertiary)', cursor: 'pointer' }}>
+            <button type="button" onClick={onClose} aria-label={language === 'zh' ? '关闭' : 'Close'} style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', borderRadius: 999, background: 'transparent', color: 'var(--text-tertiary)', cursor: 'pointer' }}>
               <X size={16} />
             </button>
           </div>
@@ -361,7 +371,7 @@ export const LibraryCardSurface = ({
                     {results.map((book) => (
                       <div key={book.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, background: cardBg, border: `1px solid ${subtleBorder}` }}>
                         <div style={{ width: 32, height: 44, flexShrink: 0, overflow: 'hidden', borderRadius: 3, background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}>
-                          {book.coverUrl ? <img src={book.coverUrl} alt={book.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
+                          <Cover title={book.title} src={book.coverUrl} />
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <p style={{ ...playfair(13, 500), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{book.title}</p>
@@ -449,8 +459,8 @@ export const LibraryCardSurface = ({
                     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', opacity: 0.07 }}>
                       {selectedBook.coverUrl ? <img src={selectedBook.coverUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(24px)', transform: 'scale(1.1)' }} /> : null}
                     </div>
-                    <div style={{ position: 'relative', width: 110, height: 158, flexShrink: 0, overflow: 'hidden', borderRadius: 5, boxShadow: '4px 6px 20px rgba(0, 0, 0, 0.22), 2px 2px 6px rgba(0, 0, 0, 0.10), inset -2px 0 0 rgba(0,0,0,0.08)' }}>
-                      {selectedBook.coverUrl ? <img src={selectedBook.coverUrl} alt={selectedBook.title} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} /> : null}
+                    <div style={{ position: 'relative', width: 110, height: 158, flexShrink: 0, overflow: 'hidden', borderRadius: 5, boxShadow: '0 3px 10px rgb(0 0 0 / 12%)' }}>
+                      <Cover title={selectedBook.title} src={selectedBook.coverUrl} large />
                     </div>
                     <div style={{ position: 'relative', display: 'flex', minWidth: 0, flex: 1, flexDirection: 'column', justifyContent: 'flex-end' }}>
                       <StatusPill status={selectedBook.status} />
@@ -483,6 +493,7 @@ export const LibraryCardSurface = ({
                         return (
                           <button
                             key={status}
+                            aria-pressed={active}
                             type="button"
                             onClick={() => onPatchBook({ status, progress: status === 'finished' ? 100 : selectedBook.progress })}
                             style={{
@@ -497,8 +508,8 @@ export const LibraryCardSurface = ({
                               cursor: 'pointer',
                             }}
                           >
-                            <Icon size={12} />
-                            <span>{cfg.label}</span>
+                            {active ? <CheckCheck size={14} /> : <Icon size={12} />}
+                            <span>{t(status === 'want-to-read' ? 'life.library.wantToRead' : status === 'finished' ? 'life.library.finished' : 'life.library.reading')}</span>
                           </button>
                         )
                       })}
@@ -512,7 +523,7 @@ export const LibraryCardSurface = ({
                       <ProgressTrack
                         value={selectedBook.progress}
                         onChange={(progress) => onPatchBook({ progress })}
-                        label="Reading Progress"
+                        label={t('life.library.readingProgress')}
                         showLabel={false}
                         color={statusConfig[selectedBook.status].color}
                       />
@@ -532,7 +543,7 @@ export const LibraryCardSurface = ({
                     <ImeTextarea
                       value={selectedBook.reflection ?? ''}
                       onChange={(val) => onPatchBook({ reflection: val })}
-                      placeholder="What stayed with you? A passage, a thought, a question this book left open..."
+                      placeholder={language === 'zh' ? '记下打动你的一句话，或读完后想继续探索的问题…' : 'A passage, a thought, a question this book left open…'}
                       rows={5}
                       style={{
                         width: '100%',

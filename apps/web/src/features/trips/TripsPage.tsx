@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Calendar as CalendarIcon,
   Circle,
+  MapPin,
   Globe as GlobeIcon,
   LayoutGrid,
   List as ListIcon,
@@ -19,20 +20,21 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { buildTripDetailRoute, ROUTES } from '../../app/routes/routes'
-import type { TripRecord, TripStatus } from '../../data/models/types'
+import type { TripRecord } from '../../data/models/types'
 import { useSyncDataRefresh } from '../../data/sync/service'
 import {
   bookingReadiness,
   budgetActualOverrun,
   checklistProgress,
   daysUntilStart,
-  fmtUSD,
+  tripMoney,
   readinessTone,
-  statusColor,
+  tripStage,
+  tripStageColor,
   tripDuration,
   tripHighlights,
   tripPhase,
-  type TripPhase,
+  type TripStage,
 } from './tripData'
 import { tripsRepo } from './tripsRepo'
 import { useLifeI18n } from '../life/lifeI18n'
@@ -46,7 +48,7 @@ import './trips.css'
 import Doodle from '../../shared/ui/Doodle'
 
 type ViewMode = 'grid' | 'timeline' | 'calendar' | 'atlas'
-type FilterKey = 'all' | 'planning' | 'booked' | 'ongoing' | 'done'
+type FilterKey = 'all' | TripStage
 
 const STORAGE_VIEW_KEY = 'trips_view_mode'
 const isViewMode = (value: string | null): value is ViewMode =>
@@ -56,6 +58,7 @@ const TripsPage = () => {
   const navigate = useNavigate()
   const { t } = useLifeI18n()
   const [trips, setTrips] = useState<TripRecord[]>([])
+  const [atlasSummary, setAtlasSummary] = useState<HTMLDivElement | null>(null)
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [filter, setFilter] = useState<FilterKey>('all')
@@ -69,17 +72,6 @@ const TripsPage = () => {
   const switchView = (next: ViewMode) => {
     setViewMode(next)
     if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_VIEW_KEY, next)
-  }
-
-  const statusLabel = (s: TripStatus) => {
-    const map: Record<TripStatus, string> = {
-      Planning: t('life.trips.status.planning'),
-      Booked: t('life.trips.status.booked'),
-      Ready: t('life.trips.status.booked'),
-      Ongoing: t('life.trips.status.active'),
-      Done: t('life.trips.status.completed'),
-    }
-    return map[s] ?? s
   }
 
   const loadTrips = async () => {
@@ -137,48 +129,22 @@ const TripsPage = () => {
     await loadTrips()
   }
 
-  const summary = useMemo(() => {
-    let upcoming = 0
-    let ongoing = 0
-    let past = 0
-    trips.forEach((trip) => {
-      const phase = tripPhase(trip)
-      if (phase === 'ongoing') ongoing += 1
-      else if (phase === 'past') past += 1
-      else upcoming += 1
-    })
-    return { total: trips.length, upcoming, ongoing, past }
-  }, [trips])
-
   const filterCounts = useMemo(() => {
     const counts: Record<FilterKey, number> = { all: trips.length, planning: 0, booked: 0, ongoing: 0, done: 0 }
-    trips.forEach((trip) => {
-      const phase = tripPhase(trip)
-      if (phase === 'ongoing') counts.ongoing += 1
-      else if (phase === 'past') counts.done += 1
-      else if (trip.status === 'Booked' || trip.status === 'Ready') counts.booked += 1
-      else counts.planning += 1
-    })
+    trips.forEach((trip) => { counts[tripStage(trip)] += 1 })
     return counts
   }, [trips])
 
-  const filteredTrips = useMemo(() => {
-    if (filter === 'all') return trips
-    return trips.filter((trip) => {
-      const phase = tripPhase(trip)
-      if (filter === 'ongoing') return phase === 'ongoing'
-      if (filter === 'done') return phase === 'past'
-      if (filter === 'booked') return phase !== 'ongoing' && phase !== 'past' && (trip.status === 'Booked' || trip.status === 'Ready')
-      // planning
-      return phase !== 'ongoing' && phase !== 'past' && trip.status !== 'Booked' && trip.status !== 'Ready'
-    })
-  }, [trips, filter])
+  const filteredTrips = useMemo(
+    () => filter === 'all' ? trips : trips.filter((trip) => tripStage(trip) === filter),
+    [trips, filter],
+  )
 
   const heroTrip = useMemo(() => {
     const upcoming = trips
       .filter((trip) => {
         const phase = tripPhase(trip)
-        return phase === 'upcoming' || phase === 'imminent'
+        return (phase === 'upcoming' || phase === 'imminent') && Number.isFinite(daysUntilStart(trip))
       })
       .sort((a, b) => daysUntilStart(a) - daysUntilStart(b))
     return upcoming[0] ?? null
@@ -198,6 +164,7 @@ const TripsPage = () => {
               <p className="trips-journal__subtitle">{t('life.trips.description')}</p>
             </div>
             <div className="trips-journal__header-actions">
+              {viewMode === 'atlas' && <div ref={setAtlasSummary} className="trips-atlas-summary" />}
               <div className="trips-journal__view-switch" role="tablist" onKeyDown={navigateTabs} aria-label={t('life.trips.title')}>
                 <ActiveIndicator selector={SELECTED_TAB} />
                 <button
@@ -253,19 +220,6 @@ const TripsPage = () => {
             </div>
           </header>
 
-          {/* Summary strip */}
-          {!loading && trips.length > 0 ? (
-            <div className="trips-journal__summary">
-              <SummaryCell label={t('life.trips.summary.total')} value={summary.total} />
-              <SummaryCell label={t('life.trips.summary.upcoming')} value={summary.upcoming} />
-              <SummaryCell label={t('life.trips.summary.ongoing')} value={summary.ongoing} />
-              <SummaryCell label={t('life.trips.summary.past')} value={summary.past} />
-            </div>
-          ) : null}
-
-          {/* Hero — Next departure */}
-          {!loading && heroTrip ? <HeroBanner trip={heroTrip} onOpen={() => navigate(buildTripDetailRoute(heroTrip.id))} /> : null}
-
           {/* Filters */}
           {!loading && trips.length > 0 ? (
             <div className="trips-journal__filters" role="toolbar">
@@ -282,6 +236,14 @@ const TripsPage = () => {
                 </button>
               ))}
             </div>
+          ) : null}
+
+          {!loading && heroTrip && viewMode === 'grid' && filter === 'all' && trips.length > 1 ? (
+            <HeroBanner trip={heroTrip} onOpen={() => navigate(buildTripDetailRoute(heroTrip.id))} />
+          ) : null}
+
+          {!loading && trips.length > 0 && !filteredTrips.length && (viewMode === 'grid' || viewMode === 'timeline') ? (
+            <p className="trips-journal__empty-desc" role="status">{t('life.trips.emptyFilter')}</p>
           ) : null}
 
           {/* Loading skeleton */}
@@ -314,7 +276,6 @@ const TripsPage = () => {
                   key={trip.id}
                   trip={trip}
                   index={i}
-                  statusLabel={statusLabel}
                   onOpen={() => navigate(buildTripDetailRoute(trip.id))}
                   onDelete={() => handleDelete(trip.id)}
                   t={t}
@@ -335,7 +296,7 @@ const TripsPage = () => {
 
           {/* Atlas */}
           {!loading && trips.length > 0 && viewMode === 'atlas' ? (
-            <TripsAtlasView trips={filteredTrips} t={t} onOpen={(id) => navigate(buildTripDetailRoute(id))} />
+            <TripsAtlasView summaryHost={atlasSummary} trips={filteredTrips} t={t} onOpen={(id) => navigate(buildTripDetailRoute(id))} />
           ) : null}
         </div>
       </AuthInteractionGate>
@@ -344,17 +305,9 @@ const TripsPage = () => {
   )
 }
 
-const SummaryCell = ({ label, value }: { label: string; value: number }) => (
-  <div className="trips-journal__summary-cell">
-    <span className="trips-journal__summary-label">{label}</span>
-    <span className="trips-journal__summary-value">{value}</span>
-  </div>
-)
-
 const HeroBanner = ({ trip, onOpen }: { trip: TripRecord; onOpen: () => void }) => {
   const { t } = useLifeI18n()
   const days = daysUntilStart(trip)
-  const phase = tripPhase(trip)
   const checklist = checklistProgress(trip)
   // Top 3 unfinished checklist items
   const todoItems: { label: string }[] = []
@@ -375,7 +328,7 @@ const HeroBanner = ({ trip, onOpen }: { trip: TripRecord; onOpen: () => void }) 
     <div role="button" tabIndex={0} className="trips-journal__hero" onClick={onOpen} onKeyDown={onKey} aria-label={trip.title}>
       <div
         className="trips-journal__hero-image"
-        style={{ backgroundImage: `url(${trip.heroImage})` } as CSSProperties}
+        style={{ backgroundColor: '#63786e', backgroundImage: trip.heroImage ? `url(${trip.heroImage})` : undefined }}
         aria-hidden="true"
       />
       <div className="trips-journal__hero-countdown">
@@ -391,7 +344,7 @@ const HeroBanner = ({ trip, onOpen }: { trip: TripRecord; onOpen: () => void }) 
           )}
         </span>
         <span className="trips-journal__hero-dlabel">
-          {phase === 'imminent' ? t('life.trips.status.booked') : t('life.trips.status.planning')}
+          {t(`life.trips.filter.${tripStage(trip)}`)}
         </span>
       </div>
       <div className="trips-journal__hero-body">
@@ -430,32 +383,28 @@ const HeroBanner = ({ trip, onOpen }: { trip: TripRecord; onOpen: () => void }) 
 
 type Translator = ReturnType<typeof useLifeI18n>['t']
 
-const phaseToCountdown = (phase: TripPhase, days: number, t: Translator) => {
-  if (phase === 'ongoing') return { label: t('life.trips.countdown.ongoing'), pulse: true }
-  if (phase === 'past') return { label: t('life.trips.countdown.ended'), pulse: false }
-  if (days <= 0) return { label: t('life.trips.countdown.today'), pulse: false }
-  return { label: t('life.trips.countdown.dminus', { count: days }), pulse: false }
-}
-
 interface TripCardProps {
   trip: TripRecord
   index: number
-  statusLabel: (s: TripStatus) => string
   onOpen: () => void
   onDelete: () => void
   t: Translator
 }
 
-const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardProps) => {
+const TripCard = ({ trip, index, onOpen, onDelete, t }: TripCardProps) => {
   const phase = tripPhase(trip)
   const days = daysUntilStart(trip)
-  const status = statusColor(trip.status)
+  const { language } = useLifeI18n()
+  const money = tripMoney(trip, language)
+  const status = tripStageColor(trip)
+  const dayLabel = (day: number) => language === 'zh' ? `第${day}天` : `Day ${day}`
+  const [failedCover, setFailedCover] = useState<string | null>(null)
+  const cover = trip.heroImage && trip.heroImage !== failedCover ? trip.heroImage : null
   const readiness = bookingReadiness(trip)
   const budget = budgetActualOverrun(trip)
   const checklist = checklistProgress(trip)
   const checklistPct = checklist.total > 0 ? Math.round((checklist.done / checklist.total) * 100) : 0
   const highlights = tripHighlights(trip, 2)
-  const countdown = phaseToCountdown(phase, days, t)
   const duration = tripDuration(trip)
 
   const handleKey = (e: React.KeyboardEvent) => {
@@ -475,11 +424,11 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
       onKeyDown={handleKey}
     >
       {/* Hero strip */}
-      <div className="trips-journal__card-hero">
-        {trip.heroImage ? (
-          <img className="trips-journal__card-image" src={trip.heroImage} alt={trip.destination || trip.title} />
+      <div className="trips-journal__card-hero" data-cover={Boolean(cover)}>
+        {cover ? (
+          <img className="trips-journal__card-image" src={cover} alt="" onError={() => setFailedCover(cover)} />
         ) : (
-          <div className="trips-journal__card-image" style={{ background: 'linear-gradient(135deg, #6E7F73, #3A4A42)' }} />
+          <MapPin className="trips-journal__card-pin" strokeWidth={1.2} aria-hidden="true" />
         )}
         <div className="trips-journal__card-hero-row">
           <span
@@ -487,12 +436,13 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
             style={{ color: status.text, borderColor: status.border, background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)' }}
           >
             <span className="trips-journal__card-status-dot" />
-            {statusLabel(trip.status)}
+            {t(`life.trips.filter.${tripStage(trip)}`)}
           </span>
-          <span className="trips-journal__card-countdown" data-phase={phase}>
-            {countdown.pulse ? <span className="trips-journal__card-countdown-pulse" aria-hidden="true" /> : null}
-            {countdown.label}
-          </span>
+          {Number.isFinite(days) && days > 0 ? (
+            <span className="trips-journal__card-countdown" data-phase={phase}>
+              {t('life.trips.countdown.dminus', { count: days })}
+            </span>
+          ) : null}
         </div>
         <button
           type="button"
@@ -523,7 +473,7 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
             {trip.startDate} → {trip.endDate}
           </span>
           <span className="trips-journal__row-meta">
-            <Users size={11} /> {trip.travelers} · {duration}d
+            <Users size={11} /> {trip.travelers} · {t('life.trips.daysCount', { count: duration })}
           </span>
         </div>
 
@@ -537,7 +487,7 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
                   key={day.day}
                   className="trips-journal__shape-bar"
                   data-density={density}
-                  title={`Day ${day.day} · ${day.label} (${day.items.length})`}
+                  title={`${dayLabel(day.day)} · ${day.label} (${day.items.length})`}
                 />
               )
             })}
@@ -573,11 +523,11 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
         ) : null}
 
         {/* Budget */}
-        {budget.planned > 0 ? (
+        {budget.planned > 0 || budget.actual > 0 ? (
           <div className="trips-journal__module">
             <div className="trips-journal__module-head">
-              <span>{t('life.trips.budgetTitle')}</span>
-              <span className="trips-journal__module-head-value">{fmtUSD(budget.planned)}</span>
+              <span>{t('life.trips.detail.estimated')}</span>
+              <span className="trips-journal__module-head-value">{money.format(budget.planned)}</span>
             </div>
             <div className="trips-journal__bar">
               <div
@@ -588,11 +538,8 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
             </div>
             <div className="trips-journal__bar-foot" data-tone={budget.overrun ? 'overrun' : 'neutral'}>
               <span>
-                {budget.overrun
-                  ? t('life.trips.budgetOverrun', { amount: fmtUSD(budget.actual - budget.planned).replace('$', '') })
-                  : budget.actual > 0
-                    ? t('life.trips.budgetUsed', { pct: budget.percent, used: fmtUSD(budget.actual).replace('$', '') })
-                    : t('life.trips.budgetUntracked')}
+                {t('life.trips.detail.actual')} {money.format(budget.actual)}
+                {budget.planned > 0 ? ` · ${budget.percent}%` : null}
               </span>
             </div>
           </div>
@@ -626,7 +573,7 @@ const TripCard = ({ trip, index, statusLabel, onOpen, onDelete, t }: TripCardPro
             <div className="trips-journal__highlights">
               {highlights.map((day) => (
                 <div className="trips-journal__highlight-row" key={day.day}>
-                  <span className="trips-journal__highlight-day">Day {day.day}</span>
+                  <span className="trips-journal__highlight-day">{dayLabel(day.day)}</span>
                   <span className="trips-journal__highlight-label">{day.label}</span>
                 </div>
               ))}

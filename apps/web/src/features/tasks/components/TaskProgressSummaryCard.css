@@ -112,14 +112,9 @@
   padding: 0 7px;
 }
 
-.recap-card__current-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
+.recap-card__current-label { white-space:nowrap; font-size:12px; color:var(--ink-2); }
+.recap-card .recap-card__current-btn:disabled { opacity:1; }
+.recap-card .recap-card__current-btn:disabled svg { display:none; }
 
 @container (max-width: 340px) {
   .recap-card__controls {

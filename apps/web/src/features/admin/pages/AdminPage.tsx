@@ -737,13 +737,15 @@ const GrowthTab = ({
 // ── Feedback Inbox ────────────────────────────────────────────────────────────
 
 const FeedbackTab = ({
-  adminFetch, lang, t,
+  adminFetch, lang, t, tick,
 }: {
+  tick: number
   adminFetch: (path: string, init?: RequestInit) => Promise<Response>
   lang: 'en' | 'zh'
   t: ReturnType<typeof useAdminI18n>['t']
 }) => {
   const [items, setItems] = useState<FeedbackItem[]>([])
+  const [failed, setFailed] = useState(false)
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('all')
@@ -754,15 +756,16 @@ const FeedbackTab = ({
   const load = useCallback(() => {
     setLoading(true)
     const params = new URLSearchParams()
+    setFailed(false)
     if (statusFilter !== 'all') params.set('status', statusFilter)
     if (typeFilter !== 'all') params.set('type', typeFilter)
     adminFetch(`/admin/feedback?${params.toString()}`)
       .then((r) => r.json() as Promise<{ total: number; feedback: FeedbackItem[] }>)
       .then((d) => { setItems(d.feedback); setTotal(d.total); setLoading(false) })
-      .catch(() => setLoading(false))
+      .catch(() => { setFailed(true); setLoading(false) })
   }, [adminFetch, statusFilter, typeFilter])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load() }, [load, tick])
 
   const updateFeedback = async (id: string, patch: Record<string, string>) => {
     setActionInFlight(id)
@@ -801,13 +804,17 @@ const FeedbackTab = ({
             <option key={s} value={s}>{typeLabels[s]}</option>
           ))}
         </select>
-        <span className="admin-deck__updated">{total} items</span>
+        <span className="admin-deck__updated admin-feedback-count">{loading || failed ? (lang === 'zh' ? '待获取' : 'Pending') : lang === 'zh' ? `共 ${total} 条` : `${total} ${total === 1 ? 'item' : 'items'}`}</span>
       </div>
 
       {loading && <div className="admin-banner">{t.loading}</div>}
-      {!loading && items.length === 0 && <p className="admin-empty">{t.noFeedback}</p>}
+      {failed && <div className="admin-banner admin-banner--error" role="alert">
+        {lang === 'zh' ? '反馈数据未加载' : 'Feedback could not be loaded'}
+        <button className="admin-btn" type="button" onClick={load}>{lang === 'zh' ? '重试' : 'Retry'}</button>
+      </div>}
+      {!loading && !failed && items.length === 0 && <p className="admin-empty">{t.noFeedback}</p>}
 
-      {items.length > 0 && (
+      {!failed && items.length > 0 && (
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>
@@ -905,6 +912,8 @@ const AdminPage = () => {
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
   const [ordersData, setOrdersData] = useState<AdminOrdersResponse | null>(null)
   const [ordersLoading, setOrdersLoading] = useState(false)
+  const [ordersFailed, setOrdersFailed] = useState(false)
+  const [analyticsFailed, setAnalyticsFailed] = useState(false)
   const [orderQuery, setOrderQuery] = useState('')
   const [orderStatus, setOrderStatus] = useState('all')
   const [orderChannel, setOrderChannel] = useState('all')
@@ -940,6 +949,7 @@ const AdminPage = () => {
     const headers: HeadersInit = auth?.accessToken ? { Authorization: `Bearer ${auth.accessToken}` } : {}
     const params = new URLSearchParams({ limit: '100', status: orderStatus, channel: orderChannel })
     if (orderQuery.trim()) params.set('q', orderQuery.trim())
+    setOrdersFailed(false)
     setOrdersLoading(true)
     fetchApi(`/admin/orders?${params.toString()}`, { headers })
       .then(async (res) => {
@@ -947,13 +957,14 @@ const AdminPage = () => {
         return res.json() as Promise<AdminOrdersResponse>
       })
       .then((next) => { setOrdersData(next); setOrdersLoading(false) })
-      .catch(() => { setOrdersLoading(false) })
+      .catch(() => { setOrdersFailed(true); setOrdersLoading(false) })
   }, [isAdmin, orderChannel, orderQuery, orderStatus, tick, view])
 
   useEffect(() => {
     if (!isAdmin || view !== 'growth') return
     const auth = getAuth()
     const headers: HeadersInit = auth?.accessToken ? { Authorization: `Bearer ${auth.accessToken}` } : {}
+    setAnalyticsFailed(false)
     setAnalyticsLoading(true)
     fetchApi('/admin/analytics', { headers })
       .then(async (res) => {
@@ -961,7 +972,7 @@ const AdminPage = () => {
         return res.json() as Promise<AdminAnalytics>
       })
       .then((next) => { setAnalytics(next); setAnalyticsLoading(false) })
-      .catch(() => { setAnalyticsLoading(false) })
+      .catch(() => { setAnalyticsFailed(true); setAnalyticsLoading(false) })
   }, [isAdmin, tick, view])
 
   const adminFetch = useCallback(async (path: string, init?: RequestInit) => {
@@ -1036,6 +1047,15 @@ const AdminPage = () => {
   }
 
   const kpis = data ? kpiItems(data, t) : []
+  const overviewView = view === 'overview' || view === 'server' || view === 'users'
+  const panelFailed = overviewView ? !!error : view === 'orders' ? ordersFailed : view === 'growth' && analyticsFailed
+  const refreshing = overviewView ? loading : view === 'orders' ? ordersLoading : view === 'growth' && analyticsLoading
+  const failureTitle = view === 'overview' ? t.loadFailed
+    : view === 'users' ? (lang === 'zh' ? '用户数据未加载' : 'User data unavailable')
+    : view === 'server' ? (lang === 'zh' ? '服务状态未加载' : 'Server status unavailable')
+    : view === 'growth' ? (lang === 'zh' ? '增长数据未加载' : 'Growth data unavailable')
+    : (lang === 'zh' ? '订单数据未加载' : 'Order data unavailable')
+  const retry = () => setTick(n => n + 1)
 
   return (
     <div className="admin-deck">
@@ -1050,25 +1070,29 @@ const AdminPage = () => {
             <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} />
             <span>{t.autoRefresh}</span>
           </label>
-          <button type="button" className="admin-btn" disabled={loading} onClick={() => setTick((n) => n + 1)}>
-            {loading ? t.refreshing : t.refresh}
-          </button>
-          <span className="admin-deck__updated">
-            {t.updatedAt}: {updatedAt ? updatedAt.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US') : '—'}
-          </span>
+          {(!panelFailed || view === 'server') && <button type="button" className="admin-btn" disabled={refreshing} onClick={retry}>
+            {refreshing ? t.refreshing : t.refresh}
+          </button>}
+          {overviewView && updatedAt && <span className="admin-deck__updated">
+            {t.updatedAt}: {updatedAt.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US')}
+          </span>}
+          {view === 'server' && !updatedAt && <span className="admin-deck__updated">{lang === 'zh' ? '尚未读取服务状态' : 'No server status has been loaded'}</span>}
         </div>
       </header>
 
       <nav className="admin-tabs" aria-label={t.tabAria}>
         {(Object.keys(viewLabels) as View[]).map((key) => (
-          <button key={key} type="button" className={`admin-tab ${view === key ? 'is-active' : ''}`} onClick={() => setView(key)}>
+          <button key={key} type="button" aria-pressed={view === key} className={`admin-tab ${view === key ? 'is-active' : ''}`} onClick={() => setView(key)}>
             {viewLabels[key]}
           </button>
         ))}
       </nav>
 
-      {error && <div role="alert" className="admin-banner admin-banner--error">{t.loadFailed} · {error}</div>}
-      {!data && loading && <div className="admin-banner">{t.loading}</div>}
+      {panelFailed && <div role="alert" className="admin-banner admin-banner--error">
+        <div><strong>{failureTitle}</strong>{overviewView && error && (view === 'overview' || error !== t.invalidResponse) && <span> · {error}</span>}</div>
+        <button type="button" className="admin-btn" onClick={retry}>{lang === 'zh' ? '重试' : 'Retry'}</button>
+      </div>}
+      {overviewView && !data && loading && <div className="admin-banner">{t.loading}</div>}
 
       {/* ── Overview ── */}
       {data && view === 'overview' && (
@@ -1085,7 +1109,7 @@ const AdminPage = () => {
       )}
 
       {/* ── Growth ── */}
-      {view === 'growth' && (
+      {view === 'growth' && !analyticsFailed && (
         <GrowthTab analytics={analytics} loading={analyticsLoading} lang={lang} t={t} />
       )}
 
@@ -1203,7 +1227,7 @@ const AdminPage = () => {
 
       {/* ── Feedback ── */}
       {view === 'feedback' && (
-        <FeedbackTab adminFetch={adminFetch} lang={lang} t={t} />
+        <FeedbackTab adminFetch={adminFetch} lang={lang} t={t} tick={tick} />
       )}
 
       {/* ── Orders ── */}
@@ -1211,11 +1235,11 @@ const AdminPage = () => {
         <section className="admin-panel admin-panel--enter">
           <div className="admin-filters admin-filters--orders">
             <input value={orderQuery} onChange={(e) => setOrderQuery(e.target.value)} className="admin-field" type="search" placeholder={t.searchOrders} />
-            <select className="admin-field" value={orderStatus} onChange={(e) => setOrderStatus(e.target.value)}>
+            <select aria-label={t.allStatuses} className="admin-field" value={orderStatus} onChange={(e) => setOrderStatus(e.target.value)}>
               <option value="all">{t.allStatuses}</option>
               {['pending', 'paid', 'failed', 'expired', 'abnormal', 'refunded'].map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
-            <select className="admin-field" value={orderChannel} onChange={(e) => setOrderChannel(e.target.value)}>
+            <select aria-label={t.allChannels} className="admin-field" value={orderChannel} onChange={(e) => setOrderChannel(e.target.value)}>
               <option value="all">{t.allChannels}</option>
               <option value="zpay_alipay">zpay_alipay</option>
               <option value="paypal_checkout">paypal_checkout</option>
@@ -1236,7 +1260,7 @@ const AdminPage = () => {
           ) : null}
 
           {ordersLoading && <div className="admin-banner">{t.loading}</div>}
-          {ordersData && ordersData.orders.length === 0 ? <p className="admin-empty">{t.noOrders}</p> : null}
+          {!ordersFailed && !ordersLoading && ordersData && ordersData.orders.length === 0 ? <p className="admin-empty">{t.noOrders}</p> : null}
           {ordersData && ordersData.orders.length > 0 ? (
             <div className="admin-table-wrap admin-table-wrap--orders">
               <table className="admin-table admin-table--orders">

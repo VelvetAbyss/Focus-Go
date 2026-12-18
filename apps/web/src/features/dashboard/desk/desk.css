@@ -303,3 +303,10 @@
 .desk-light--screen {
   mix-blend-mode: screen;
 }
+
+
+.desk-picker .desk-picker__option { display:inline-flex; flex-direction:column; min-width:60px; border-radius:10px; gap:5px; padding:9px; position:relative; }
+.desk-picker .desk-picker__option svg:first-child { width:22px; height:22px; color:var(--accent); }
+.desk-picker .desk-picker__mark { position:absolute; right:3px; top:3px; }
+.desk-picker .desk-picker__clear { flex-basis:100%; margin-top:8px; text-align:start; }
+.desk-picker .desk-picker__hint { color:var(--ink-2); font-size:13px; }

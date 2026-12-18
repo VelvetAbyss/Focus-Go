@@ -1091,3 +1091,20 @@ html[data-theme='dark'] .habits-page-design__empty p {
 .habits-page-design__container { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .habit-card-design__calendar-toggle,
 .habits-page-design__archived-item { scroll-margin-bottom: 96px; }
+
+
+.habit-first { display:grid; justify-items:center; align-content:center; gap:14px; }
+.habit-card-design [hidden] { display:none; }
+.habit-card-menu { position:relative; z-index:3; }
+.habit-card-menu summary { cursor:pointer; list-style:none; padding:8px; color:var(--ink-2); }
+.habit-card-menu > div { right:0; position:absolute; display:grid; align-items:stretch; min-width:130px; background:var(--paper-raised); padding:6px; border:1px solid var(--rule); border-radius:10px; box-shadow:var(--elev-2); }
+.habit-card-menu button { text-align:left; padding:6px; font-size:14px; }
+.habit-card-menu .habit-card-design__delete { width:auto; height:auto; gap:6px; justify-content:flex-start; }
+.habit-dialog__content .habit-dialog__preview { padding:8px 12px; margin-bottom:12px; }
+.habit-dialog__content .habit-dialog__preview-label { display:none; }
+.habit-extra { color:var(--ink-2); font-size:13px; padding:6px 0; }
+@media(max-width:760px) {
+ .habits-page-design .hb-stats__card { padding:12px; }
+ .habits-page-design .hb-stats__card:first-child { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+ .hb-stats__card:first-child svg { max-height:60px; max-width:60px; }
+}

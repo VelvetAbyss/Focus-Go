@@ -5,20 +5,37 @@
       "title": "Free Pomodoro timer with tasks | Focus&go",
       "h1": "A Pomodoro timer connected to your tasks",
       "description": "Use Focus&go for task-linked Pomodoro sessions, focus modes and session history. All current features are free; protected official Web interactions require sign-in.",
-      "summary": "Focus&go combines tasks, a focus timer and session history. Select a task from its details, open Focus and choose a session. Current features are free; the official Web app requires sign-in for protected interactions.",
+      "summary": "Choose a task, open “Focus” from its details, then press “Start Focus”. Selecting a task alone leaves the timer ready to start.",
       "sections": [
         {
           "title": "Choose a session that fits the next action",
           "paragraphs": [
-            "The focus page offers four named modes: Pomodoro (25 minutes), Deep Work (50), Sprint (15) and Flow (90). You can pause, resume or reset the timer.",
+            "You can pause, resume or reset the timer.",
             "A running timer is a work aid, not a guarantee of productivity. Browser suspension, notification permission and device settings can affect alerts."
+          ],
+          "rows": [
+            [
+              "Pomodoro",
+              "25 min"
+            ],
+            [
+              "Deep Work",
+              "50 min"
+            ],
+            [
+              "Sprint",
+              "15 min"
+            ],
+            [
+              "Flow",
+              "90 min"
+            ]
           ]
         },
         {
           "title": "Keep the task connected to the session",
           "paragraphs": [
-            "Open a task and use its Focus action. The selected task appears on the focus page; sessions started with it selected record the task association.",
-            "Selecting a task does not start a timer automatically. Check the task shown on the timer, then start the session."
+            "Open a task and use its Focus action. The selected task appears on the focus page; sessions started with it selected record the task association."
           ]
         },
         {
@@ -42,26 +59,45 @@
           "q": "Does it guarantee background notifications?",
           "a": "No. Delivery depends on browser and operating-system behavior, notification permission and whether resources remain available."
         }
-      ]
+      ],
+      "crumb": "Pomodoro timer",
+      "access": "Sign in to use protected actions in the official Web app."
     },
     "zh": {
       "title": "免费番茄钟与任务管理 | Focus&go",
       "h1": "让番茄钟与正在做的任务保持关联",
       "description": "了解 Focus&go 的任务关联、四种专注模式和会话记录。所有当前功能免费；官方 Web 版的受保护交互需要登录。",
-      "summary": "Focus&go 将任务、专注计时和会话记录放在同一个工作台。打开任务详情，选择“专注”，再启动计时器。所有当前功能免费；官方 Web 版的受保护交互需要登录。",
+      "summary": "选择任务 → 在详情中点“专注” → 点“开始专注”启动计时。",
       "sections": [
         {
           "title": "为下一步选择一次专注",
           "paragraphs": [
-            "专注页有四种具名模式：番茄钟 25 分钟、深度工作 50 分钟、冲刺 15 分钟、心流 90 分钟；可以暂停、继续和重置。",
+            "计时过程中可以暂停、继续或重置。",
             "计时器是一种工作辅助，不保证效率提升。浏览器休眠、通知权限和设备设置会影响提醒。"
+          ],
+          "rows": [
+            [
+              "番茄钟",
+              "25 分钟"
+            ],
+            [
+              "深度工作",
+              "50 分钟"
+            ],
+            [
+              "冲刺",
+              "15 分钟"
+            ],
+            [
+              "心流",
+              "90 分钟"
+            ]
           ]
         },
         {
           "title": "让会话对应一项具体任务",
           "paragraphs": [
-            "打开任务详情并选择“专注”，任务会显示在专注页中；在选中状态下开始的会话会记录这项任务的关联。",
-            "选择任务不会自动启动计时。先确认计时器显示的任务，再开始专注。"
+            "打开任务详情并选择“专注”，任务会显示在专注页中；在选中状态下开始的会话会记录这项任务的关联。"
           ]
         },
         {
@@ -85,24 +121,35 @@
           "q": "可以保证后台通知吗？",
           "a": "不能。提醒受浏览器、系统、权限和资源可用性影响。"
         }
-      ]
+      ],
+      "crumb": "番茄钟",
+      "access": "官方 Web 版的受保护操作需要登录。"
     }
   },
   {
     "path": "features/local-first",
     "en": {
       "title": "Local-first saving and cloud-sync defaults | Focus&go",
-      "h1": "Local saving first. Know the sync default.",
+      "h1": "Local saving and cloud sync",
       "description": "Understand Focus&go local storage, official Web sign-in, configurable cloud sync, export and offline limits before choosing a workflow.",
-      "summary": "Focus&go saves supported content on the device first. On the official Web app, protected interactions require sign-in and cloud sync is enabled by default unless disabled in Settings. Local saving and confirmed cloud upload are separate states.",
+      "summary": "Your device saves content locally first. Cloud sync is on by default on new devices. You can turn it off in Settings after signing in.",
       "sections": [
         {
           "title": "Where your content lives",
           "paragraphs": [
-            "Tasks, notes, diary entries and supported workspace content are stored on the device first. Cloud sync is enabled by default on a new device; once signed in, the app attempts to sync supported copies unless you turn sync off in Settings.",
-            "Clearing browser site data or losing a device can remove local content. A local save message does not prove that a cloud upload completed.",
             "Turning content sync off is a device setting. It does not disable sign-in, account-profile requests or online features you request."
-          ]
+          ],
+          "rows": [
+            [
+              "Saved on device",
+              "Changes are stored locally. They may still be waiting to upload."
+            ],
+            [
+              "Last synced",
+              "Check the time and any sync errors in Settings. Confirm your latest changes have uploaded before switching devices."
+            ]
+          ],
+          "warning": "Clearing browser site data or losing your device can erase local content."
         },
         {
           "title": "When you need an account and a connection",
@@ -136,21 +183,31 @@
           "q": "Is cloud sync off until I separately enable it?",
           "a": "No. It defaults to enabled on a new device. After sign-in, supported content sync is attempted unless you disable it in Settings."
         }
-      ]
+      ],
+      "crumb": "Saving and sync"
     },
     "zh": {
       "title": "本地优先保存与云同步默认设置 | Focus&go",
-      "h1": "先在本机保存，了解同步默认设置。",
+      "h1": "本地保存与云同步",
       "description": "了解 Focus&go 的本地保存、官方网页登录、云同步额度、导出与离线边界，再选择适合自己的使用方式。",
-      "summary": "Focus&go 优先在设备上保存受支持的内容。官方 Web 版的受保护交互需要登录；新设备的云同步默认开启，可在设置中关闭。本地保存与云端上传完成是不同状态。",
+      "summary": "内容优先保存在本机。新设备默认开启云同步，登录后可在设置中关闭。",
       "sections": [
         {
           "title": "内容保存在哪里",
           "paragraphs": [
-            "任务、笔记、日记和受支持的工作台内容先保存在设备上。新设备的云同步默认开启；登录后会尝试同步受支持的副本，除非你已在设置中关闭。",
-            "清理站点数据、设备损坏或丢失可能造成本地内容丢失。“已保存到设备”不证明云端上传已经完成。",
             "关闭内容同步是设备设置，不会关闭登录、账号资料请求或你主动使用的在线功能。"
-          ]
+          ],
+          "rows": [
+            [
+              "已保存到设备",
+              "修改已写入本机，云端可能仍在等待上传。"
+            ],
+            [
+              "上次同步",
+              "在设置中核对最近同步时间和异常提示，确认最新修改已上传后再换设备。"
+            ]
+          ],
+          "warning": "清理浏览器站点数据、设备损坏或丢失都可能使本地内容丢失。"
         },
         {
           "title": "何时需要账号与网络",
@@ -184,7 +241,8 @@
           "q": "云同步会等我另行开启后才上传吗？",
           "a": "不会。新设备默认开启，登录后会尝试同步；登录后可在设置中关闭。是否完成上传仍要看同步状态。"
         }
-      ]
+      ],
+      "crumb": "保存与同步"
     }
   },
   {
@@ -193,21 +251,37 @@
       "title": "From a task to a focus session: a practical guide | Focus&go",
       "h1": "Turn one task into the next focus session",
       "description": "A concrete Focus&go workflow: capture a task, write its next action, use the task Focus shortcut, start a timer and record the outcome.",
-      "summary": "Capture one task, make its next action concrete, open Focus from the task details and start a session. Afterward, update the task and leave a short outcome. The official Web app requires sign-in for protected interactions.",
+      "summary": "Start a focused session from a task and leave a short record of where you stopped.",
       "sections": [
         {
           "title": "1. Capture one task",
           "paragraphs": [
-            "Open Tasks and add a short title. Use the task details for context, a project, due date or subtasks when they help. You do not need to organize the entire backlog first.",
-            "For example, replace “finish the launch” with “write the first paragraph of the launch note”. This is a suggested workflow, not a special automatic planning feature."
+            "Open Tasks and add a short title. Use the task details for context, a project, due date or subtasks when they help. You do not need to organize the entire backlog first."
+          ],
+          "example": [
+            [
+              "Before",
+              "Finish the launch"
+            ],
+            [
+              "After",
+              "Write the first paragraph of the launch note"
+            ]
           ]
         },
         {
           "title": "2. Open Focus from the task",
           "paragraphs": [
-            "Use the Focus action in the task details. Check that the focus page displays the intended task, choose a session and start the timer.",
             "The action opens the focus page with task context. It does not automatically start work or mark the task complete."
-          ]
+          ],
+          "figure": {
+            "alt": "Focus timer with a selected task",
+            "labels": [
+              "Check the task",
+              "Choose a duration",
+              "Press “Start Focus”"
+            ]
+          }
         },
         {
           "title": "3. Close the session with an outcome",
@@ -230,27 +304,50 @@
           "q": "Will this method prevent procrastination?",
           "a": "No outcome is guaranteed. The workflow makes a next action explicit; it is not a clinical intervention or treatment."
         }
-      ]
+      ],
+      "crumb": "Task to focus",
+      "steps": [
+        "Add a task",
+        "Open Focus",
+        "Record the outcome"
+      ],
+      "access": "Sign in to use protected actions in the official Web app."
     },
     "zh": {
       "title": "从一项任务到一次专注：操作指南 | Focus&go",
       "h1": "把一项任务，变成下一次专注。",
       "description": "用 Focus&go 完成一条具体流程：记下任务、写清下一步、从任务详情进入专注、启动计时并记录结果。",
-      "summary": "先记下一项任务，写清下一步动作；从任务详情进入专注并启动计时。结束后单独更新任务状态，留下一句结果。官方 Web 版的受保护交互需要登录。",
+      "summary": "从任务详情进入专注，把本次进展留给下一次。",
       "sections": [
         {
           "title": "1. 先记下一项任务",
           "paragraphs": [
-            "打开任务页，输入一个短标题。需要时再在详情中补充上下文、项目、日期或子任务，不必先整理完整待办系统。",
-            "例如，将“完成发布”缩成“写发布说明的第一段”。这是使用建议，不是自动规划功能。"
+            "打开任务页，输入一个短标题。需要时再在详情中补充上下文、项目、日期或子任务，不必先整理完整待办系统。"
+          ],
+          "example": [
+            [
+              "修改前",
+              "完成发布"
+            ],
+            [
+              "修改后",
+              "写发布说明的第一段"
+            ]
           ]
         },
         {
           "title": "2. 从任务进入专注",
           "paragraphs": [
-            "在任务详情中选择“专注”，核对专注页显示的任务，选择时长，再启动计时器。",
             "这个操作会带着任务上下文打开专注页，不会自动开始计时，也不会自动完成任务。"
-          ]
+          ],
+          "figure": {
+            "alt": "已选任务的专注计时器",
+            "labels": [
+              "核对任务",
+              "选时长",
+              "点“开始专注”"
+            ]
+          }
         },
         {
           "title": "3. 用一句结果结束会话",
@@ -273,7 +370,14 @@
           "q": "这个流程保证不再拖延吗？",
           "a": "不保证。它帮助明确下一步，不是临床干预或治疗。"
         }
-      ]
+      ],
+      "crumb": "从任务到专注",
+      "steps": [
+        "新建任务",
+        "进入专注",
+        "记录结果"
+      ],
+      "access": "官方 Web 版的受保护操作需要登录。"
     }
   },
   {
@@ -285,17 +389,16 @@
       "title": "About Focus&go | Official website, app and open-source project",
       "h1": "About Focus&go",
       "description": "Focus&go is a local-first workspace for tasks, a Pomodoro timer, notes and a diary, maintained by Dylan Feng. Find its official website, Web app and MIT-licensed source project.",
-      "summary": "Focus&go is an open-source personal workspace for tasks, a Pomodoro timer, notes and a diary, maintained personally by Dylan Feng. Its official website is nestflow.art; the Web app is app.nestflow.art. Open the app, sign in and add a task.",
+      "summary": "Focus&go is an open-source personal workspace for tasks, a Pomodoro timer, notes and a diary, maintained personally by Dylan Feng.",
       "sections": [
         {
-          "title": "The product and its official home",
+          "title": "Get started",
           "paragraphs": [
-            "Focus&go is the product name. Nestflow is retained in the official domain nestflow.art. The website explains the product; app.nestflow.art is the official Web app.",
-            "Use the official domain and the source repository together to identify this project when a similar name appears in search results. The repository is VelvetAbyss/Focus-Go on GitHub."
+            "Open the Web app and sign in. Add a task in Tasks, then open Focus from its details."
           ]
         },
         {
-          "title": "What you can do",
+          "title": "Workspace and license",
           "paragraphs": [
             "Add a task, connect it to a focus session and keep notes alongside the next action. The workspace also includes a diary. The guides below explain the task and timer workflow.",
             "All current features are free. Optional sponsorship does not unlock features or change account access. The source code is available under the MIT license."
@@ -317,19 +420,19 @@
       ],
       "links": [
         {
-          "label": "Official website",
+          "label": "Website · Explore features and guides",
           "href": "https://nestflow.art/"
         },
         {
-          "label": "Official Web app",
+          "label": "Web app · Open your workspace",
           "href": "https://app.nestflow.art/"
         },
         {
-          "label": "Source project on GitHub",
+          "label": "GitHub · VelvetAbyss/Focus-Go",
           "href": "https://github.com/VelvetAbyss/Focus-Go"
         },
         {
-          "label": "MIT license at the checked source version",
+          "label": "MIT license · Checked source version",
           "href": "https://github.com/VelvetAbyss/Focus-Go/blob/a3bec9f9a1fded2ed167f36098dcb07a79cc5a42/LICENSE"
         }
       ],
@@ -356,17 +459,16 @@
       "title": "关于 Focus&go｜官方网站、在线应用与开源项目",
       "h1": "关于 Focus&go",
       "description": "Focus&go 是整合任务、番茄钟、笔记和日记的本地优先个人工作台，由 Dylan Feng 以个人身份维护。本页列出官网、在线应用、MIT 开源项目及联系信息。",
-      "summary": "Focus&go 是整合任务、番茄钟、笔记和日记的开源个人工作台，由 Dylan Feng 以个人身份维护。官网是 nestflow.art，在线应用是 app.nestflow.art。打开应用，登录后添加任务，再开始专注。",
+      "summary": "Focus&go 是整合任务、番茄钟、笔记和日记的开源个人工作台，由 Dylan Feng 以个人身份维护。",
       "sections": [
         {
-          "title": "产品名称与官方归属",
+          "title": "第一次使用",
           "paragraphs": [
-            "Focus&go 是产品主名称，Nestflow 保留在官网域名 nestflow.art 中。官网用于了解产品，app.nestflow.art 是官方在线应用。",
-            "搜索结果出现相似名称时，可以同时核对官网域名与开源仓库。此项目的 GitHub 仓库为 VelvetAbyss/Focus-Go。"
+            "打开在线应用并登录。进入任务页，添加一件准备动手的事，再从任务详情进入专注。"
           ]
         },
         {
-          "title": "从一项任务开始",
+          "title": "工作台与许可",
           "paragraphs": [
             "添加任务，将任务关联到一次专注，再用笔记留下结果或下一步。工作台也提供日记；下方指南说明任务与番茄钟的具体操作。",
             "所有当前功能免费，源代码使用 MIT 许可证。可选赞助不会解锁功能，也不会改变账户访问权限。"
@@ -388,19 +490,19 @@
       ],
       "links": [
         {
-          "label": "官方网站",
+          "label": "官方网站 · 查看功能和指南",
           "href": "https://nestflow.art/"
         },
         {
-          "label": "官方在线应用",
+          "label": "在线应用 · 打开工作台",
           "href": "https://app.nestflow.art/"
         },
         {
-          "label": "GitHub 开源项目",
+          "label": "GitHub · VelvetAbyss/Focus-Go",
           "href": "https://github.com/VelvetAbyss/Focus-Go"
         },
         {
-          "label": "核对版本的 MIT 许可证",
+          "label": "MIT 许可 · 查看核对版本",
           "href": "https://github.com/VelvetAbyss/Focus-Go/blob/a3bec9f9a1fded2ed167f36098dcb07a79cc5a42/LICENSE"
         }
       ],

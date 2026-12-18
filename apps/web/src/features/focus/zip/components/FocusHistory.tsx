@@ -313,11 +313,12 @@ export function FocusHistory({ externalSessions, goalMinutes = 120 }: { external
         >
           {t("focus.history")}
         </h2>
-        <p className="text-meta text-[var(--text-secondary)] mt-0.5 tracking-wide">
+        {allSessions.length > 0 && <p className="text-meta text-[var(--text-secondary)] mt-0.5 tracking-wide">
           {language === "zh" ? `${completedToday} 次 · 今日 ${totalMinutesToday} 分钟` : `${completedToday} sessions today · ${totalMinutesToday} min`}
-        </p>
+        </p>}
       </div>
 
+      {allSessions.length > 0 && <>
       {/* Stats card */}
       <StatsCard sessions={allSessions} />
 
@@ -388,6 +389,7 @@ export function FocusHistory({ externalSessions, goalMinutes = 120 }: { external
         />
       </div>
 
+      </>}
       {/* Session List */}
       <div
         className="flex-1 overflow-y-auto pr-1 -mr-1"

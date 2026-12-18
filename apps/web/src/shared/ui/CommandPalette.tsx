@@ -467,7 +467,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                 >
                   <Plus className="size-4" />
                   <span>{t('commandPalette.createTask')}</span>
-                  <strong>{trimmed}</strong>
+                  <strong>“{trimmed}”</strong>
                 </Command.Item>
               )}
             </Command.List>

@@ -13,7 +13,7 @@ export const EmailLoginPanel = ({ email }: { email: string }) => {
   const copy = useAccountCopy(), { details, error, load } = useAccountDetails()
   return <div className="acct-subpanel-body">
     <p>{email}</p>
-    {error ? <p role="alert">{copy('failed')} <button type="button" onClick={load}>{copy('retry')}</button></p> : !details ? <p role="status">{copy('loading')}</p> : <>
+    {error ? <p className="acct-load-error" role="alert">{copy('emailUnavailable')} <button type="button" onClick={load}>{copy('retry')}</button></p> : !details ? <p role="status">{copy('loading')}</p> : <>
       <p>{details.emailVerified ? copy('verified') : copy('unverified')}</p>
       <h3>{copy('loginMethods')}</h3><ul>{details.providers.map(provider => <li key={provider}>{provider === 'credential' ? copy('credential') : provider}</li>)}</ul>
       <p className="acct-subpanel-hint">{copy('emailHint')}</p>
@@ -28,7 +28,7 @@ export const SecurityPanel = () => {
     if (busy) return; setBusy(true); setFailed(''); setNotice('')
     try { await action(); setNotice(success); await load() } catch (error) { setFailed(accountError(error, copy)) } finally { setBusy(false) }
   }
-  if (error) return <div className="acct-subpanel-body"><p role="alert">{copy('failed')}</p><button type="button" onClick={load}>{copy('retry')}</button></div>
+  if (error) return <div className="acct-subpanel-body"><p className="acct-load-error" role="alert">{copy('securityUnavailable')} <button type="button" onClick={load}>{copy('retry')}</button></p></div>
   if (!details) return <p className="acct-subpanel-body" role="status">{copy('loading')}</p>
   return <div className="acct-subpanel-body">
     <h3>{copy('password')}</h3>
@@ -55,7 +55,7 @@ export const DeleteAccountPanel = ({ email, onDeleted, beforeDelete }: { email: 
     try { await onDeleted() } catch { setFailure(copy('actionFailed')); setBusy(false) }
   }}>
     <p className="acct-delete-warning">{copy('deleteWarning')}</p>
-    {error ? <p role="alert">{copy('failed')} <button type="button" onClick={load}>{copy('retry')}</button></p> : !details ? <p role="status">{copy('loading')}</p> : <>
+    {error ? <p className="acct-load-error" role="alert">{copy('failed')} <button type="button" onClick={load}>{copy('retry')}</button></p> : !details ? <p role="status">{copy('loading')}</p> : <>
       <label>{copy('deleteConfirm')}<input className="acct-field-input" type="email" value={confirmEmail} onChange={event => setConfirmEmail(event.target.value)} autoComplete="off" required /></label>
       {details.hasPassword && <label>{copy('currentPassword')}<input className="acct-field-input" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} maxLength={128} required /></label>}
       <button type="submit" className="acct-delete-btn" disabled={busy || confirmEmail.trim().toLowerCase() !== email.toLowerCase()}>{copy('deleteSubmit')}</button>

@@ -278,12 +278,12 @@ const TimelinePage = () => {
         </div>
         <div className="timeline-item__body">
           <div className="timeline-item__title-row">
-            <h2>{heading}</h2>
+            <h2>{item.route ? <Link to={item.route}>{heading}</Link> : heading}</h2>
             <time>{formatTime(item.occurredAt)}</time>
           </div>
           {meta ? <p className="timeline-item__meta">{meta}</p> : null}
         </div>
-        <div className="timeline-item__actions">
+        <details className="timeline-more"><summary aria-label={t('tasks.status.more')}>•••</summary><div className="timeline-item__actions">
           <button type="button" onClick={() => void togglePin(item)} aria-label={item.pinned ? t('timeline.item.unpin') : t('timeline.item.pin')}>
             {item.pinned ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
           </button>
@@ -291,7 +291,7 @@ const TimelinePage = () => {
             <Trash2 size={15} aria-hidden="true" />
           </button>
           {item.route ? <Link to={item.route}>{t('timeline.item.open')}</Link> : null}
-        </div>
+        </div></details>
       </article>
     )
   }

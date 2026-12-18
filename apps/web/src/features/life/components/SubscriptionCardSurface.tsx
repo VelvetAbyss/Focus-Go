@@ -5,7 +5,7 @@ import Dialog from '../../../shared/ui/Dialog'
 import { Bell, BellOff, CalendarDays, CheckCheck, ChevronRight, CreditCard, LayoutGrid, Plus, Trash2, X } from 'lucide-react'
 import type { LifeSubscription } from '../../../data/models/types'
 import type { SubscriptionDraft } from '../cards/SubscriptionsCard'
-import { getBillingNotice, type SubscriptionPresentationModel } from '../cards/lifeDesignAdapters'
+import { getNextBilling, getBillingNotice, type SubscriptionPresentationModel } from '../cards/lifeDesignAdapters'
 import { LifeCardLoader, LifePanelLoader, inter, playfair } from './lifeDesignPrimitives'
 import { useLifeI18n, type LifeTranslate } from '../lifeI18n'
 import { appIntlLocale } from '../../../shared/i18n/format'
@@ -60,9 +60,6 @@ const CATEGORIES: Category[] = [
   { id: 'news', label: 'News & Media', emoji: '📰' },
   { id: 'other', label: 'Other', emoji: '📦' },
 ]
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const TODAY = new Date(2026, 3, 8)
-const CURRENT_MONTH = TODAY.getMonth()
 const categoryLabel = (id: string, t: LifeTranslate) =>
   ({
     entertainment: t('life.subscriptions.entertainment'),
@@ -253,25 +250,25 @@ function CategoryPicker({ value, onChange }: { value: string; onChange: (value: 
 
 const MonthlyChart = memo(function MonthlyChart({ data, color, label }: { data: number[]; color: string; label: string }) {
   const max = Math.max(...data, 0.01)
+  const [month, setMonth] = useState(() => new Date().getMonth())
+  const { language } = useLifeI18n()
+  const labelFor = (index: number) => new Date(2000, index, 1).toLocaleDateString(language === 'zh' ? 'zh-CN' : 'en-US', { month: 'short' })
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <div style={{ width: 8, height: 8, borderRadius: 999, background: color }} />
-        <span style={{ ...inter(10, 500, mutedInk), textTransform: 'uppercase', letterSpacing: '0.07em' }}>{label}</span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 92 }}>
+    <figure style={{ margin: 0 }}>
+      <figcaption aria-live="polite" style={inter(13, 600, ink)}>
+        {labelFor(month)} · {label} {formatAmount(data[month])}
+      </figcaption>
+      <div className="life-months">
         {data.map((value, index) => (
-          <div key={`${label}-${index}`} style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
-            <div title={value > 0 ? formatAmount(value) : ''} style={{ width: '100%', height: value > 0 ? `${Math.max((value / max) * 90, 6)}px` : '4px', borderRadius: 2, background: index === CURRENT_MONTH ? color : index < CURRENT_MONTH ? (value > 0 ? 'color-mix(in srgb, var(--ink-1) 32%, transparent)' : 'color-mix(in srgb, var(--text-primary) 6%, transparent)') : (value > 0 ? 'color-mix(in srgb, var(--ink-1) 14%, transparent)' : 'color-mix(in srgb, var(--text-primary) 4%, transparent)') }} />
-          </div>
+          <button key={index} type="button" aria-pressed={month === index}
+            aria-label={`${labelFor(index)} · ${label} ${formatAmount(value)}`}
+            onClick={() => setMonth(index)}>
+            <span style={{ height: Math.max((value / max) * 84, 3), background: month === index ? color : 'var(--ink-3)' }} />
+            {index + 1}
+          </button>
         ))}
       </div>
-      <div style={{ display: 'flex', gap: 3, marginTop: 6 }}>
-        {MONTHS.map((month, index) => (
-          <div key={month} style={{ flex: 1, textAlign: 'center', ...inter(8, index === CURRENT_MONTH ? 600 : 400, index === CURRENT_MONTH ? ink : 'color-mix(in srgb, var(--text-primary) 28%, transparent)') }}>{month[0]}</div>
-        ))}
-      </div>
-    </div>
+    </figure>
   )
 })
 
@@ -314,32 +311,31 @@ const AnnualOverviewPanel = memo(function AnnualOverviewPanel({ subs, usdToCny, 
   return (
     <div style={{ display: 'flex', flex: 1, minHeight: 0, flexDirection: 'column', overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}>
       <div style={{ padding: '36px 40px 28px', borderBottom: `1px solid ${subtleBorder}` }}>
-        <p style={{ ...inter(10, 600, 'var(--text-tertiary)'), marginBottom: 4, textTransform: 'uppercase', letterSpacing: 'var(--tracking-caps)' }}>{t('life.subscriptions.annualOverview', { year: 2026 })}</p>
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 48, flexWrap: 'wrap' }}>
-          {annuals.USD > 0 ? <div><p style={{ ...inter(28, 600, ink), letterSpacing: '-0.02em', lineHeight: 1 }}>${formatAmount(annuals.USD)}<span style={{ ...inter(13, 400, mutedInk), marginLeft: 4 }}>/yr</span></p><p style={{ ...inter(11, 400, 'var(--text-tertiary)'), marginTop: 8 }}>USD · annual</p></div> : null}
-          {annuals.CNY > 0 ? <div><p style={{ ...inter(28, 600, ink), letterSpacing: '-0.02em', lineHeight: 1 }}>¥{formatAmount(annuals.CNY)}<span style={{ ...inter(13, 400, mutedInk), marginLeft: 4 }}>/yr</span></p><p style={{ ...inter(11, 400, 'var(--text-tertiary)'), marginTop: 8 }}>CNY · annual</p></div> : null}
-        </div>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap', padding: '24px 40px', borderBottom: `1px solid ${subtleBorder}`, background: 'color-mix(in srgb, var(--text-primary) 1.8%, transparent)' }}>
-        <div>
-          <p style={{ ...inter(10, 500, mutedInk), marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t('life.subscriptions.exchangeRate')}</p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <p style={{ ...inter(10, 600, 'var(--text-tertiary)'), marginBottom: 4, textTransform: 'uppercase', letterSpacing: 'var(--tracking-caps)' }}>{t('life.subscriptions.annualOverview', { year: new Date().getFullYear() })}</p>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 20, flexWrap: 'wrap' }}>
+          {annuals.USD > 0 ? <div><p style={{ ...inter(28, 600, ink), letterSpacing: '-0.02em', lineHeight: 1 }}>${formatAmount(annuals.USD)}<span style={{ ...inter(13, 400, mutedInk), marginLeft: 4 }}>{t('life.subscriptions.yearUnit')}</span></p><p style={{ ...inter(11, 400, 'var(--text-tertiary)'), marginTop: 8 }}>USD</p></div> : null}
+          {annuals.CNY > 0 ? <div><p style={{ ...inter(28, 600, ink), letterSpacing: '-0.02em', lineHeight: 1 }}>¥{formatAmount(annuals.CNY)}<span style={{ ...inter(13, 400, mutedInk), marginLeft: 4 }}>{t('life.subscriptions.yearUnit')}</span></p><p style={{ ...inter(11, 400, 'var(--text-tertiary)'), marginTop: 8 }}>CNY</p></div> : null}
+          {annuals.USD > 0 && annuals.CNY > 0 && <details>
+            <summary className="life-inline-link">{t('life.subscriptions.exchangeRate')}</summary>
+            <p style={inter(12, 400, mutedInk)}>{t('life.subscriptions.rateHelp')}</p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
             <span style={inter(13, 400, ink)}>1 USD =</span>
-            <div style={{ width: 140 }}><StyledInput type="number" min="0" step="0.01" value={usdToCny} onChange={(event) => onUsdToCnyChange(parseFloat(event.target.value) || 7.25)} style={{ textAlign: 'center', padding: '8px 10px' }} /></div>
+            <div style={{ width: 140 }}><StyledInput aria-label={t('life.subscriptions.exchangeRate')} type="number" min="0.01" step="0.01" value={usdToCny} onChange={(event) => onUsdToCnyChange(parseFloat(event.target.value) || 7.25)} style={{ textAlign: 'center', padding: '8px 10px' }} /></div>
             <span style={inter(13, 400, ink)}>CNY</span>
-          </div>
+            </div>
+          </details>}
         </div>
-        {annuals.USD > 0 && annuals.CNY > 0 ? <div style={{ textAlign: 'right' }}><p style={{ ...inter(10, 500, mutedInk), marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t('life.subscriptions.unifiedEstimate')}</p><p style={{ ...inter(18, 600, ink), letterSpacing: '-0.01em' }}>≈ ¥{formatAmount(annuals.USD * usdToCny + annuals.CNY)}<span style={{ ...inter(11, 400, mutedInk), marginLeft: 3 }}>/yr</span></p><p style={{ ...inter(10, 400, 'var(--text-tertiary)'), marginTop: 4 }}>≈ ¥{formatAmount((annuals.USD * usdToCny + annuals.CNY) / 12)}/mo</p></div> : null}
+        {annuals.USD > 0 && annuals.CNY > 0 ? <div style={{ textAlign: 'right' }}><p style={{ ...inter(10, 500, mutedInk), marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t('life.subscriptions.unifiedEstimate')}</p><p style={{ ...inter(18, 600, ink), letterSpacing: '-0.01em' }}>≈ ¥{formatAmount(annuals.USD * usdToCny + annuals.CNY)}<span style={{ ...inter(11, 400, mutedInk), marginLeft: 3 }}>{t('life.subscriptions.yearUnit')}</span></p><p style={{ ...inter(10, 400, 'var(--text-tertiary)'), marginTop: 4 }}>≈ ¥{formatAmount((annuals.USD * usdToCny + annuals.CNY) / 12)}{t('life.subscriptions.monthUnit')}</p></div> : null}
       </div>
       <div style={{ padding: '28px 40px', borderBottom: `1px solid ${subtleBorder}` }}>
         <p style={{ ...inter(11, 500, mutedInk), marginBottom: 20, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t('life.subscriptions.monthlyBurden')}</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          {annuals.USD > 0 ? <MonthlyChart data={breakdown.USD} color="var(--text-primary)" label="USD (monthly spend)" /> : null}
-          {annuals.CNY > 0 ? <MonthlyChart data={breakdown.CNY} color="var(--accent)" label="CNY (monthly spend)" /> : null}
+          {annuals.USD > 0 ? <MonthlyChart data={breakdown.USD} color="var(--text-primary)" label="USD" /> : null}
+          {annuals.CNY > 0 ? <MonthlyChart data={breakdown.CNY} color="var(--accent)" label="CNY" /> : null}
         </div>
       </div>
-      {categoryRows.length ? <div style={{ padding: '28px 40px', borderBottom: `1px solid ${subtleBorder}` }}><p style={{ ...inter(11, 500, mutedInk), marginBottom: 20, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t('life.subscriptions.byCategoryAnnual')}</p><div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{categoryRows.map((row) => <div key={row.category.id}><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span style={{ fontSize: 'var(--fs-body)' }}>{row.category.emoji}</span><span style={inter(12, 400, ink)}>{categoryLabel(row.category.id, t)}</span></div><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{row.byCurrency.USD ? <span style={inter(11, 500, 'color-mix(in srgb, var(--text-primary) 60%, transparent)')}>${formatAmount(row.byCurrency.USD)}/yr</span> : null}{row.byCurrency.CNY ? <span style={inter(11, 500, 'color-mix(in srgb, var(--text-primary) 60%, transparent)')}>¥{formatAmount(row.byCurrency.CNY)}/yr</span> : null}</div></div><div style={{ height: 4, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 7%, transparent)' }}><div style={{ width: `${(row.unified / maxCategory) * 100}%`, height: '100%', borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 35%, transparent)' }} /></div></div>)}</div></div> : null}
-      {upcoming.length ? <div style={{ padding: '28px 40px' }}><div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}><Bell size={13} color="#B87830" /><p style={{ ...inter(11, 500, '#B87830'), textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t('life.subscriptions.dueWithinDays', { count: 7 })}</p></div><div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{upcoming.map(({ item, notice }) => <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 16, background: 'rgba(232,168,95,0.08)', border: '1px solid rgba(232,168,95,0.20)' }}>{item.emoji ? <SubIcon icon={item.emoji} size={16} /> : null}<div style={{ flex: 1, minWidth: 0 }}><p style={{ ...inter(13, 500, ink), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</p><p style={inter(11, 400, 'var(--text-tertiary)')}>{CURRENCY_SYMBOL[item.currency]}{formatAmount(item.amount)}/{item.cycle === 'monthly' ? 'mo' : 'yr'} · {notice ? formatBillingDate(notice.date) : ''}</p></div><span style={{ padding: '2px 8px', borderRadius: 999, border: '1px solid rgba(232,168,95,0.30)', background: 'rgba(232,168,95,0.18)', ...inter(10, 600, '#B87830') }}>{notice?.days === 0 ? t('life.subscriptions.today') : t('life.subscriptions.inDays', { count: notice?.days ?? 0 })}</span></div>)}</div></div> : null}
+      {categoryRows.length ? <div style={{ padding: '28px 40px', borderBottom: `1px solid ${subtleBorder}` }}><p style={{ ...inter(11, 500, mutedInk), marginBottom: 20, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t('life.subscriptions.byCategoryAnnual')}</p><div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{categoryRows.map((row) => <div key={row.category.id}><div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span style={{ fontSize: 'var(--fs-body)' }}>{row.category.emoji}</span><span style={inter(12, 400, ink)}>{categoryLabel(row.category.id, t)}</span></div><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{row.byCurrency.USD ? <span style={inter(11, 500, 'color-mix(in srgb, var(--text-primary) 60%, transparent)')}>${formatAmount(row.byCurrency.USD)}{t('life.subscriptions.yearUnit')}</span> : null}{row.byCurrency.CNY ? <span style={inter(11, 500, 'color-mix(in srgb, var(--text-primary) 60%, transparent)')}>¥{formatAmount(row.byCurrency.CNY)}{t('life.subscriptions.yearUnit')}</span> : null}</div></div><div style={{ height: 4, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 7%, transparent)' }}><div style={{ width: `${(row.unified / maxCategory) * 100}%`, height: '100%', borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 35%, transparent)' }} /></div></div>)}</div></div> : null}
+      {upcoming.length ? <div style={{ padding: '28px 40px' }}><div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}><Bell size={13} color="#B87830" /><p style={{ ...inter(11, 500, '#B87830'), textTransform: 'uppercase', letterSpacing: '0.07em' }}>{t('life.subscriptions.dueWithinDays', { count: 7 })}</p></div><div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>{upcoming.map(({ item, notice }) => <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 16, background: 'rgba(232,168,95,0.08)', border: '1px solid rgba(232,168,95,0.20)' }}>{item.emoji ? <SubIcon icon={item.emoji} size={16} /> : null}<div style={{ flex: 1, minWidth: 0 }}><p style={{ ...inter(13, 500, ink), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</p><p style={inter(11, 400, 'var(--text-tertiary)')}>{CURRENCY_SYMBOL[item.currency]}{formatAmount(item.amount)}{t(item.cycle === 'monthly' ? 'life.subscriptions.monthUnit' : 'life.subscriptions.yearUnit')} · {notice ? formatBillingDate(notice.date) : ''}</p></div><span style={{ padding: '2px 8px', borderRadius: 999, border: '1px solid rgba(232,168,95,0.30)', background: 'rgba(232,168,95,0.18)', ...inter(10, 600, '#B87830') }}>{notice?.days === 0 ? t('life.subscriptions.today') : t('life.subscriptions.inDays', { count: notice?.days ?? 0 })}</span></div>)}</div></div> : null}
     </div>
   )
 })
@@ -353,14 +349,14 @@ const SubListItem = memo(function SubListItem({ sub, selected, onClick }: { sub:
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
           <p style={{ ...inter(13, 400, ink), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub.name}</p>
-          {notice ? <span style={{ padding: '1px 4px', borderRadius: 4, background: 'var(--tone-warn-wash)', ...inter(8, 600, 'var(--tone-warn)') }}>{notice.days}d</span> : null}
+          {notice ? <span style={{ padding: '1px 4px', borderRadius: 4, background: 'var(--tone-warn-wash)', ...inter(11, 600, 'var(--tone-warn)') }}>{notice.days === 0 ? t('life.subscriptions.today') : t('life.subscriptions.inDays', { count: notice.days })}</span> : null}
         </div>
-        <p style={{ ...inter(11, 400, mutedInk), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{CURRENCY_SYMBOL[sub.currency]}{formatAmount(sub.amount)}/{sub.cycle === 'monthly' ? 'mo' : 'yr'}{sub.category ? ` · ${CATEGORIES.find((item) => item.id === sub.category)?.emoji ?? ''} ${categoryLabel(sub.category, t)}` : ''}</p>
+        <p style={{ ...inter(11, 400, mutedInk), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{CURRENCY_SYMBOL[sub.currency]}{formatAmount(sub.amount)}{t(sub.cycle === 'monthly' ? 'life.subscriptions.monthUnit' : 'life.subscriptions.yearUnit')}{sub.category ? ` · ${CATEGORIES.find((item) => item.id === sub.category)?.emoji ?? ''} ${categoryLabel(sub.category, t)}` : ''}</p>
       </div>
       <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
         <div style={{ width: 6, height: 6, borderRadius: 999, background: sub.paymentStatus === 'paid' ? 'var(--tone-done)' : 'color-mix(in srgb, var(--text-primary) 18%, transparent)' }} />
         <p style={inter(11, 500, 'var(--text-tertiary)')}>{CURRENCY_SYMBOL[sub.currency]}{formatAmount(monthlyAmount(sub))}</p>
-        <p style={inter(9, 400, 'var(--text-tertiary)')}>{sub.cycle === 'yearly' ? '/mo est.' : '/mo'}</p>
+        <p style={inter(9, 400, 'var(--text-tertiary)')}>{t('life.subscriptions.perMonth')}</p>
       </div>
     </button>
   )
@@ -375,8 +371,8 @@ const SummaryBar = memo(function SummaryBar({ subs, onOverview, showingOverview 
     [totals],
   )
   const annualLabel = useMemo(
-    () => (['USD', 'CNY'] as const).filter((currency) => annuals[currency] > 0).map((currency) => `${CURRENCY_SYMBOL[currency]}${formatAmount(annuals[currency])}/yr`).join(' + '),
-    [annuals],
+    () => (['USD', 'CNY'] as const).filter((currency) => annuals[currency] > 0).map((currency) => `${CURRENCY_SYMBOL[currency]}${formatAmount(annuals[currency])}${t('life.subscriptions.yearUnit')}`).join(' + '),
+    [annuals, t],
   )
   return (
     <div style={{ padding: '16px 20px', borderBottom: `1px solid ${subtleBorder}` }}>
@@ -387,7 +383,7 @@ const SummaryBar = memo(function SummaryBar({ subs, onOverview, showingOverview 
           <span>{t('life.subscriptions.overview')}</span>
         </button>
       </div>
-      {subs.length ? <><p style={{ ...inter(22, 600, ink), letterSpacing: '-0.02em', lineHeight: 1 }}>{totalLabel}<span style={{ ...inter(12, 400, mutedInk), marginLeft: 4 }}>/mo</span></p><p style={{ ...inter(10, 400, 'var(--text-tertiary)'), marginTop: 8 }}>{annualLabel} total</p></> : <p style={inter(13, 400, 'var(--text-tertiary)')}>{t('life.subscriptions.noTrackedYet')}</p>}
+      {subs.length ? <><p style={{ ...inter(22, 600, ink), letterSpacing: '-0.02em', lineHeight: 1 }}>{totalLabel}<span style={{ ...inter(12, 400, mutedInk), marginLeft: 4 }}>{t('life.subscriptions.monthUnit')}</span></p><p style={{ ...inter(10, 400, 'var(--text-tertiary)'), marginTop: 8 }}>{annualLabel}</p></> : <p style={inter(13, 400, 'var(--text-tertiary)')}>{t('life.subscriptions.noTrackedYet')}</p>}
     </div>
   )
 })
@@ -440,7 +436,7 @@ function SubForm({ initial, isNew, onSave, onRemove, onCancel }: { initial: Form
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56, borderRadius: 14, flexShrink: 0, background: `${form.color}1A`, border: `1.5px solid ${form.color}44` }}>{isIconifyIcon(form.emoji) ? <SubIcon icon={form.emoji} size={28} /> : <div style={{ width: 20, height: 20, borderRadius: 999, background: form.color }} />}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <p style={{ ...playfair(19, 500), lineHeight: 'var(--type-ui-leading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{form.name || (isNew ? t('life.subscriptions.newSubscription') : '—')}</p>
-          {parsedAmount > 0 ? <p style={{ ...inter(13, 400, mutedInk), marginTop: 4 }}>{CURRENCY_SYMBOL[form.currency]}{formatAmount(monthly)}/mo{form.cycle === 'yearly' ? <span style={{ ...inter(11, 400, 'var(--text-tertiary)'), marginLeft: 6 }}>{t('life.subscriptions.estFromYearly', { amount: `${CURRENCY_SYMBOL[form.currency]}${formatAmount(parsedAmount)}` })}</span> : null}</p> : null}
+          {parsedAmount > 0 ? <p style={{ ...inter(13, 400, mutedInk), marginTop: 4 }}>{CURRENCY_SYMBOL[form.currency]}{formatAmount(monthly)}{t('life.subscriptions.monthUnit')}{form.cycle === 'yearly' ? <span style={{ ...inter(11, 400, 'var(--text-tertiary)'), marginLeft: 6 }}>{t('life.subscriptions.estFromYearly', { amount: `${CURRENCY_SYMBOL[form.currency]}${formatAmount(parsedAmount)}` })}</span> : null}</p> : null}
           {categoryInfo ? <p style={{ ...inter(11, 400, 'var(--text-tertiary)'), marginTop: 4 }}>{categoryInfo.emoji} {categoryLabel(categoryInfo.id, t)}</p> : null}
         </div>
       </div>
@@ -493,6 +489,10 @@ export const SubscriptionCardSurface = ({ model, subscriptions, open, loading, o
     [statusFilter, subscriptions],
   )
   const paidCount = useMemo(() => subscriptions.filter((item) => item.paymentStatus === 'paid').length, [subscriptions])
+  const nextBilling = subscriptions.flatMap(item => {
+    const next = getNextBilling(item)
+    return next ? [next.date] : []
+  }).sort((a, b) => a.getTime() - b.getTime())[0]
   const unpaidCount = subscriptions.length - paidCount
   const handleOverview = useCallback(() => {
     setShowingOverview(true)
@@ -519,11 +519,34 @@ export const SubscriptionCardSurface = ({ model, subscriptions, open, loading, o
   return (
     <>
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: model.previewRows.length === 0 ? 280 : 0, overflow: 'hidden', borderRadius: 24, cursor: 'pointer', background: 'var(--bg-elevated)', border: '1px solid transparent', boxShadow: 'var(--shadow-card)' }} className="life-tile" onClick={onOpen} aria-label={`${model.stats.activeServices} active subscriptions`}>
-        <div className="life-tile__header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '20px 20px 16px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}><div><div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CreditCard size={13} color="color-mix(in srgb, var(--text-primary) 38%, transparent)" /><span style={{ ...inter(10, 600, 'var(--text-tertiary)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase' }}>{model.header.eyebrow}</span>{model.stats.reminders > 0 ? <Bell size={10} color="color-mix(in srgb, var(--text-primary) 28%, transparent)" /> : null}</div><h3 style={{ ...playfair(18, 500), lineHeight: 'var(--type-ui-leading)', marginTop: 2 }}>{model.header.title}</h3>{subscriptions.length > 0 ? <p style={{ ...inter(20, 600), letterSpacing: '-0.02em', lineHeight: 1, marginTop: 8 }}>{model.monthlyTotalLabel.replace(' /mo', '')}<span style={{ ...inter(12, 400, 'var(--text-tertiary)'), marginLeft: 3 }}>/mo</span></p> : null}</div><div style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 999, color: 'color-mix(in srgb, var(--text-primary) 38%, transparent)', marginTop: 2 }}><ChevronRight size={15} /></div></div>
+        <div className="life-tile__header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', padding: '20px 20px 16px', borderBottom: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}><div><div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CreditCard size={13} color="color-mix(in srgb, var(--text-primary) 38%, transparent)" /><span style={{ ...inter(10, 600, 'var(--text-tertiary)'), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase' }}>{model.header.eyebrow}</span>{model.stats.reminders > 0 ? <Bell size={10} color="color-mix(in srgb, var(--text-primary) 28%, transparent)" /> : null}</div><h3 style={{ ...playfair(18, 500), lineHeight: 'var(--type-ui-leading)', marginTop: 2 }}>{model.header.title}</h3>{subscriptions.length > 0 ? <p style={{ ...inter(20, 600), letterSpacing: '-0.02em', lineHeight: 1, marginTop: 0, fontSize: 'var(--fs-ui)' }}>{model.monthlyTotalLabel}</p> : null}</div><div style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 999, color: 'color-mix(in srgb, var(--text-primary) 38%, transparent)', marginTop: 2 }}><ChevronRight size={15} /></div></div>
         <div className="life-tile__content" style={{ flex: 1, padding: '0 20px' }}>
-          {loading ? <LifeCardLoader compact /> : model.previewRows.length === 0 ? <div className="life-card-empty" style={{ display: 'flex', minHeight: 172, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', padding: '16px 0', textAlign: 'left' }}><p style={{ ...playfair(18, 600), marginBottom: 6 }}>{t('life.subscriptions.trackRecurring')}</p><p style={{ ...inter(12, 400, mutedInk), lineHeight: 1.65, maxWidth: 220, marginBottom: 18 }}>{t('life.subscriptions.emptyDescription')}</p><button type="button" onClick={(event) => { event.stopPropagation(); onOpen() }} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 999, border: '1px solid color-mix(in srgb, var(--text-primary) 12%, transparent)', background: 'color-mix(in srgb, var(--text-primary) 7%, transparent)', color: 'var(--text-primary)', padding: '6px 12px', cursor: 'pointer', ...inter(11, 500), letterSpacing: '0.03em' }}><Plus size={11} /><span>{t('life.subscriptions.addSubscription')}</span></button></div> : <div className="life-tile__subscriptions">{model.previewRows.map((sub, index) => <div key={sub.id}><div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0' }}><div style={{ width: 8, height: 8, borderRadius: 999, flexShrink: 0, background: sub.color, boxShadow: `0 0 0 2px ${sub.color}22` }} /><div style={{ display: 'flex', flex: 1, minWidth: 0, alignItems: 'center', gap: 8 }}>{sub.emoji ? <SubIcon icon={sub.emoji} size={14} /> : null}<p style={{ ...inter(13, 400), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub.name}</p>{sub.dueSoonLabel ? <span style={{ flexShrink: 0, borderRadius: 4, border: '1px solid rgba(232,168,95,0.30)', background: 'rgba(232,168,95,0.18)', padding: '1px 5px', ...inter(9, 600, '#B87830'), letterSpacing: '0.04em' }}>{sub.dueSoonLabel}</span> : null}</div><div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}><div style={{ width: 6, height: 6, borderRadius: 999, background: sub.isPaid ? '#6EAB7A' : 'color-mix(in srgb, var(--text-primary) 18%, transparent)' }} /><p style={{ ...inter(12, 400, 'var(--text-tertiary)'), letterSpacing: '0.02em' }}>{sub.priceLabel}</p></div></div>{index < model.previewRows.length - 1 ? <div style={{ height: 1, background: 'color-mix(in srgb, var(--text-primary) 5%, transparent)' }} /> : null}</div>)}{subscriptions.length > 3 ? <div style={{ padding: '8px 0', borderTop: '1px solid color-mix(in srgb, var(--text-primary) 5%, transparent)', textAlign: 'center', ...inter(11, 400, 'var(--text-tertiary)') }}>{t('life.subscriptions.moreServices', { count: subscriptions.length - 3 })}</div> : null}</div>}
+          {loading ? <LifeCardLoader compact /> : model.previewRows.length === 0 ? <div className="life-card-empty" style={{ display: 'flex', minHeight: 172, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', padding: '16px 0', textAlign: 'left' }}><p style={{ ...playfair(18, 600), marginBottom: 6 }}>{t('life.subscriptions.trackRecurring')}</p><p style={{ ...inter(12, 400, mutedInk), lineHeight: 1.65, maxWidth: 220, marginBottom: 18 }}>{t('life.subscriptions.emptyDescription')}</p><button type="button" onClick={(event) => { event.stopPropagation(); onOpen() }} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 999, border: '1px solid color-mix(in srgb, var(--text-primary) 12%, transparent)', background: 'color-mix(in srgb, var(--text-primary) 7%, transparent)', color: 'var(--text-primary)', padding: '6px 12px', cursor: 'pointer', ...inter(11, 500), letterSpacing: '0.03em' }}><Plus size={11} /><span>{t('life.subscriptions.addSubscription')}</span></button></div> : <div className="life-tile__subscriptions">
+            {model.previewRows.map(sub => <div key={sub.id}>
+              <div className="life-billing-line">
+                <span className="life-billing-icon" aria-hidden>
+                  {isIconifyIcon(sub.emoji) ? <SubIcon icon={sub.emoji} size={15} /> : <i style={{ background: sub.color }} />}
+                </span>
+                <strong>{sub.name}</strong>
+                <span>{sub.dueSoonLabel}</span>
+                <span>{sub.monthlyLabel}</span>
+              </div>
+            </div>)}
+            {subscriptions.length > model.previewRows.length && (
+              <button type="button" className="life-inline-link" onClick={onOpen}>
+                {t('life.subscriptions.moreServices', { count: subscriptions.length - model.previewRows.length })}
+              </button>
+            )}
+          </div>}
         </div>
-        {model.previewRows.length > 0 ? <div className="life-tile__footer life-tile__billing" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', marginTop: 'auto', borderTop: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>{subscriptions.slice(0, 7).map((item) => <div key={item.id} style={{ width: 7, height: 7, borderRadius: 999, background: item.color ?? '#D4A06A' }} />)}{subscriptions.length > 7 ? <span style={inter(9, 400, 'var(--text-tertiary)')}>+{subscriptions.length - 7}</span> : null}</div><span style={inter(11, 400, 'var(--text-tertiary)')}>{t('life.subscriptions.paidSummary', { paid: paidCount, total: subscriptions.length })}</span></div><div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>{model.stats.dueSoon > 0 ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, borderRadius: 999, border: '1px solid rgba(232,168,95,0.25)', background: 'rgba(232,168,95,0.15)', padding: '3px 8px', ...inter(10, 500, '#B87830') }}><Bell size={9} />{t('life.subscriptions.dueSoon', { count: model.stats.dueSoon })}</span> : null}<button type="button" onClick={(event) => { event.stopPropagation(); onOpen() }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: 'none', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', padding: 0, ...inter(11, 400) }}><Plus size={11} /><span>{t('life.subscriptions.manage')}</span></button></div></div> : null}
+        {subscriptions.length > 0 && (
+          <div className="life-tile__footer life-tile__billing">
+            <span>{t('life.subscriptions.paidSummary', { paid: paidCount, total: subscriptions.length })}</span>
+            <progress value={paidCount} max={subscriptions.length} aria-label={t('life.subscriptions.paidSummary', { paid: paidCount, total: subscriptions.length })} />
+            {nextBilling && <span>{t('life.subscriptions.next')} {formatBillingDate(nextBilling)}</span>}
+            <button type="button" className="life-inline-link" onClick={onOpen}>{t('life.subscriptions.manage')}</button>
+          </div>
+        )}
       </div>
 
       {open ? <Dialog

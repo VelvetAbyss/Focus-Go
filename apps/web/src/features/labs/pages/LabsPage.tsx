@@ -53,7 +53,8 @@ const LabsPage = () => {
     return <div className="module-page-shell">{i18n.labs.loading}</div>
   }
 
-  const available = catalog.filter((item) => item.state === 'available')
+  const available = catalog.filter((item) => item.state === 'available' && !item.comingSoon)
+  const previews = catalog.filter((item) => item.state === 'available' && item.comingSoon)
   const installed = catalog.filter((item) => item.state === 'installed')
   const removed = catalog.filter((item) => item.state === 'removed')
 
@@ -87,52 +88,13 @@ const LabsPage = () => {
               <span className="labs-page__stat-value">{removed.length}</span>
               <span className="labs-page__stat-label">{i18n.labs.removed}</span>
             </div>
+            {previews.length > 0 && <div className="labs-page__stat">
+              <span className="labs-page__stat-value">{previews.length}</span>
+              <span className="labs-page__stat-label">{i18n.labs.comingSoon}</span>
+            </div>}
           </div>
         </div>
       </header>
-
-      {available.length > 0 && (
-        <section className="labs-page__section" aria-label={i18n.labs.available}>
-          <div className="labs-page__section-label">
-            <span>{i18n.labs.available}</span>
-            <span className="labs-page__section-count">{available.length}</span>
-          </div>
-          <div className="labs-page__grid--available">
-            {available.map((feature, i) => {
-              const Icon = FEATURE_ICONS[feature.featureKey] ?? Sparkles
-              return (
-                <div
-                  key={feature.featureKey}
-                  className="labs-card"
-                  style={{ '--card-index': i } as React.CSSProperties}
-                >
-                  <div className="labs-card__icon-zone">
-                    <div className="labs-card__icon-wrap">
-                      <Icon size={22} strokeWidth={1.5} />
-                    </div>
-                    {feature.comingSoon && (
-                      <span className="labs-card__chip labs-card__chip--soon">{i18n.labs.comingSoon}</span>
-                    )}
-                  </div>
-                  <div className="labs-card__body">
-                    <h3 className="labs-card__title">{i18n.featureTitles[feature.featureKey] ?? feature.title}</h3>
-                    <p className="labs-card__desc">{i18n.featureDescriptions[feature.featureKey] ?? feature.description}</p>
-                  </div>
-                  <div className="labs-card__foot">
-                    <Button
-                      size="sm"
-                      disabled={feature.comingSoon || !!pending}
-                      onClick={event => void updateFeature(feature, 'install', event.detail === 0)}
-                    >
-                      {feature.comingSoon ? i18n.labs.comingSoon : i18n.labs.install}
-                    </Button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      )}
 
       {installed.length > 0 && (
         <section className="labs-page__section" aria-label={i18n.labs.installed}>
@@ -178,11 +140,52 @@ const LabsPage = () => {
                     ) : (
                       <Button size="sm" disabled>{i18n.labs.comingSoon}</Button>
                     )}
+                    <details className="labs-row-menu"><summary aria-label={i18n.labs.remove}>•••</summary>
                     <Button size="sm" variant="outline" disabled={!!pending} onClick={() => {
                       setRemovingFeature(feature)
                       setConfirmOpen(true)
                     }}>
                       {i18n.labs.remove}
+                    </Button></details>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      {available.length > 0 && (
+        <section className="labs-page__section" aria-label={i18n.labs.available}>
+          <div className="labs-page__section-label">
+            <span>{i18n.labs.available}</span>
+            <span className="labs-page__section-count">{available.length}</span>
+          </div>
+          <div className="labs-page__grid--available">
+            {available.map((feature, i) => {
+              const Icon = FEATURE_ICONS[feature.featureKey] ?? Sparkles
+              return (
+                <div
+                  key={feature.featureKey}
+                  className="labs-card"
+                  style={{ '--card-index': i } as React.CSSProperties}
+                >
+                  <div className="labs-card__icon-zone">
+                    <div className="labs-card__icon-wrap">
+                      <Icon size={22} strokeWidth={1.5} />
+                    </div>
+                  </div>
+                  <div className="labs-card__body">
+                    <h3 className="labs-card__title">{i18n.featureTitles[feature.featureKey] ?? feature.title}</h3>
+                    <p className="labs-card__desc">{i18n.featureDescriptions[feature.featureKey] ?? feature.description}</p>
+                  </div>
+                  <div className="labs-card__foot">
+                    <Button
+                      size="sm"
+                      disabled={!!pending}
+                      onClick={event => void updateFeature(feature, 'install', event.detail === 0)}
+                    >
+                      {i18n.labs.install}
                     </Button>
                   </div>
                 </div>
@@ -191,6 +194,11 @@ const LabsPage = () => {
           </div>
         </section>
       )}
+
+      {previews.length > 0 && <details className="labs-previews">
+        <summary>{i18n.labs.comingSoon} · {previews.length}</summary>
+        {previews.map(item => <p key={item.featureKey}><strong>{i18n.featureTitles[item.featureKey] ?? item.title}</strong> · {i18n.featureDescriptions[item.featureKey] ?? item.description}</p>)}
+      </details>}
 
       {removed.length > 0 && (
         <section className="labs-page__section" aria-label={i18n.labs.removed}>

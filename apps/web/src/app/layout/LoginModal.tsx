@@ -45,7 +45,9 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
       : mode === 'signup' ? (language === 'zh' ? '创建你的账号' : 'Create your account') : (language === 'zh' ? '登录你的账号' : 'Sign in to your account'),
     subtitle: reason === 'expired'
       ? (language === 'zh' ? '重新登录后继续同步，这台设备上的数据都还在。' : 'Sign in again to keep syncing. Everything on this device is still here.')
-      : (language === 'zh' ? '使用邮箱、用户名或 Google 继续。' : 'Continue with email, username, or Google.'),
+      : mode === 'signup'
+        ? (language === 'zh' ? '注册时填写邮箱和用户名，登录时任选其一。' : 'Register with an email and a username. Use either to sign in.')
+        : (language === 'zh' ? '使用邮箱、用户名或 Google 继续。' : 'Continue with email, username, or Google.'),
     account: language === 'zh' ? '邮箱或用户名' : 'Email or username',
     email: language === 'zh' ? '邮箱' : 'Email',
     username: language === 'zh' ? '用户名' : 'Username',
@@ -54,8 +56,6 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
     login: language === 'zh' ? '登录' : 'Sign in',
     signup: language === 'zh' ? '创建账号' : 'Create account',
     google: language === 'zh' ? '使用 Google 继续' : 'Continue with Google',
-    switchToSignup: language === 'zh' ? '还没有账号？创建一个' : 'No account yet? Create one',
-    switchToLogin: language === 'zh' ? '已有账号？登录' : 'Already have an account? Sign in',
     passwordHint: language === 'zh' ? '至少 8 个字符。' : 'At least 8 characters.',
     rememberMe: language === 'zh' ? '记住我' : 'Remember me',
     showPassword: language === 'zh' ? '显示密码' : 'Show password',
@@ -213,7 +213,10 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
             )}
 
             <label className="login-modal__field">
-              <span>{copy.password}</span>
+              <span className="login-modal__password-label">
+                {copy.password}
+                {mode === 'signup' && <small>{copy.passwordHint}</small>}
+              </span>
               <div>
                 <KeyRound size={14} />
                 <input
@@ -235,7 +238,6 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
                   {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
-              {mode === 'signup' && <small>{copy.passwordHint}</small>}
             </label>
 
             {mode === 'login' && (
@@ -271,10 +273,6 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
           <button type="button" className="login-modal__google" onClick={() => void handleGoogle()} disabled={loading}>
             <GoogleIcon />
             {copy.google}
-          </button>
-
-          <button type="button" className="login-modal__switch" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
-            {mode === 'login' ? copy.switchToSignup : copy.switchToLogin}
           </button>
         </div>
           </Dialog.Content>

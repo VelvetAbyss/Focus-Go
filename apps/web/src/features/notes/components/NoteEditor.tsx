@@ -17,7 +17,7 @@ import Collaboration from '@tiptap/extension-collaboration'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
 import { applyNoteCrdt, createNoteCrdt, hasSameNoteCrdtEpoch, isNoteCrdtSnapshot, noteCrdtProjection } from '../../../data/sync/noteCrdt'
 import { EditorContent, EditorContext, useEditor } from '@tiptap/react'
-import { ArrowLeft, Download, Expand, FileUp, Info, ListTodo, Minimize2, Palette } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, Ellipsis, Expand, ListTree, FileUp, Info, ListTodo, Minimize2, Palette } from 'lucide-react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { HorizontalRule } from '@/components/tiptap-node/horizontal-rule-node/horizontal-rule-node-extension'
@@ -42,7 +42,6 @@ import { MAX_FILE_SIZE } from '@/lib/tiptap-utils'
 import type { NoteFontFamily } from '../../../data/models/types'
 import { ensureRichDoc, richDocToMarkdown } from '../model/richTextCodec'
 import { ResizableImage } from '../model/resizableImage'
-import { DiscoveryNewBadge } from '../../../shared/ui/DiscoveryNewBadge'
 import { markDiscoveryNewTargetSeen, type DiscoveryNewTargetId } from '../../../shared/discovery/discoveryNewTargetActions'
 import { matchNoteCommands, NoteCommands, type NoteCommandContext, type NoteCommandId, type NoteTaskIntent } from '../model/noteCommands'
 import { NoteCommandMenu } from './NoteCommandMenu'
@@ -102,16 +101,6 @@ type HeadingNavItem = {
   top: number
 }
 
-const fontFamilyMap = {
-  uiSans: 'var(--font-body)',
-  humanistSans: '"Avenir Next", "Nunito", "Trebuchet MS", "Gill Sans", "Segoe UI", sans-serif',
-  cnSans: '"PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif',
-  // The app's reading serif (DESIGN.md › Serif where you write), bundled offline.
-  serif: '"Source Serif 4", "Noto Serif SC", "Iowan Old Style", Georgia, serif',
-  cnSerif: '"Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif',
-  mono: '"SF Mono", "JetBrains Mono", "Fira Code", Consolas, monospace',
-} as const
-
 const PANEL_DISCOVERY_TARGETS = {
   info: 'notes-info-panel',
   appearance: 'notes-appearance-panel',
@@ -134,7 +123,6 @@ const ActionButton = ({ icon, label, onClick, panelId }: { icon: ReactNode; labe
   >
     {icon}
     <span>{label}</span>
-    <DiscoveryNewBadge target={PANEL_DISCOVERY_TARGETS[panelId]} />
   </button>
 )
 
@@ -175,7 +163,7 @@ const NoteEditor = ({
   const initialDoc = useMemo(() => ensureRichDoc(value.contentJson, value.contentMd), [value.contentJson, value.contentMd])
   // NotePage keys the editor by note ID. One Y.Doc lives for one editor session.
   const [collaborationDoc] = useState(() => noteId && !readOnly ? createNoteCrdt(initialDoc, isNoteCrdtSnapshot(value) ? value.crdtState : null) : null)
-  const fontFamily = fontFamilyMap[appearance?.font ?? 'uiSans']
+  const fontFamily = `var(--note-family-${appearance?.font ?? 'uiSans'})`
   const widthScale = Math.max(0, Math.min(100, appearance?.contentWidth ?? 60)) / 100
   const contentMeasureRem = 64 - widthScale * 30
   const zoomLevel = Math.max(50, Math.min(200, appearance?.zoom ?? 100)) / 100
@@ -198,6 +186,31 @@ const NoteEditor = ({
   }, [navCollapsed, activeHeadingId, headings, navItems, topLevel])
   const [tocVersion, setTocVersion] = useState(0)
   const editorRootRef = useRef<HTMLDivElement | null>(null)
+  const [tools, setTools] = useState<'files' | 'format' | null>(null)
+  const filesLabel = language === 'zh' ? '文件操作' : 'File actions'
+  useEffect(() => {
+    if (!tools) return
+    const root = editorRootRef.current
+    const closeOutside = (event: Event) => {
+      if (!(event.target instanceof Element) || event.target.closest('.note-file-menu, .note-editor__file-toggle, .note-format-extra, .note-format-toggle')) return
+      setTools(null)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      setTools(null)
+      root?.querySelector<HTMLButtonElement>(tools === 'files' ? '.note-editor__file-toggle' : '.note-format-toggle')?.focus()
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('focusin', closeOutside)
+    document.addEventListener('keydown', escape, true)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('focusin', closeOutside)
+      document.removeEventListener('keydown', escape, true)
+    }
+  }, [tools])
   const commandMenuId = useId()
   const [commandContext, setCommandContext] = useState<NoteCommandContext | null>(null)
   const [commandIndex, setCommandIndex] = useState(0)
@@ -617,43 +630,44 @@ const NoteEditor = ({
           {readOnly ? <span className="px-3 text-meta text-ink-2">{language === 'zh' ? '回收站 · 只读' : 'Trash · Read only'}</span> : <EditorContext.Provider value={{ editor }}>
             <NoteToolbar editor={editor}>
               <ToolbarGroup>
-                <UndoRedoButton action="undo" />
-                <UndoRedoButton action="redo" />
-              </ToolbarGroup>
-              <ToolbarSeparator />
-              <ToolbarGroup>
                 <NoteHeadingDropdownMenu editor={editor ?? undefined} modal={false} levels={[1, 2, 3]} />
                 <NoteListDropdownMenu editor={editor ?? undefined} modal={false} types={['bulletList', 'orderedList', 'taskList']} />
-                <BlockquoteButton />
-                <CodeBlockButton />
               </ToolbarGroup>
               <ToolbarSeparator />
               <ToolbarGroup>
                 <MarkButton editor={editor} type="bold" />
-                <MarkButton editor={editor} type="italic" />
-                <MarkButton editor={editor} type="strike" />
-                <MarkButton editor={editor} type="code" />
-                <MarkButton editor={editor} type="underline" />
                 {editor ? <NoteHighlightMenu editor={editor} /> : null}
                 {editor ? <NoteTextColorMenu editor={editor} /> : null}
                 <NoteLinkPopover editor={editor} />
               </ToolbarGroup>
-              <ToolbarSeparator />
-              <ToolbarGroup>
-                <MarkButton editor={editor} type="superscript" />
-                <MarkButton editor={editor} type="subscript" />
-              </ToolbarGroup>
-              <ToolbarSeparator />
-              <ToolbarGroup>
-                <TextAlignButton align="left" />
-                <TextAlignButton align="center" />
-                <TextAlignButton align="right" />
-                <TextAlignButton align="justify" />
-              </ToolbarGroup>
-              <ToolbarSeparator />
-              <ToolbarGroup>
-                <ImageUploadButton text={t('notes.add')} />
-              </ToolbarGroup>
+              <button type="button" className="note-format-toggle tiptap-button" aria-label={t('notes.selection.more')}
+                title={t('notes.selection.more')} aria-expanded={tools === 'format'}
+                onClick={() => setTools(tools === 'format' ? null : 'format')}><Ellipsis size={16} /></button>
+              {tools === 'format' && (
+                <div className="note-format-extra" role="group" aria-label={t('notes.selection.more')}
+                  onClick={(event) => { if ((event.target as Element).closest('button:enabled')) setTools(null) }}>
+                  <ToolbarGroup>
+                    <UndoRedoButton action="undo" />
+                    <UndoRedoButton action="redo" />
+                  </ToolbarGroup>
+                  <ToolbarGroup>
+                    <MarkButton editor={editor} type="italic" />
+                    <MarkButton editor={editor} type="underline" />
+                    <MarkButton editor={editor} type="strike" />
+                    <MarkButton editor={editor} type="code" />
+                    <MarkButton editor={editor} type="superscript" />
+                    <MarkButton editor={editor} type="subscript" />
+                  </ToolbarGroup>
+                  <ToolbarGroup><BlockquoteButton /><CodeBlockButton /></ToolbarGroup>
+                  <ToolbarGroup>
+                    <TextAlignButton align="left" />
+                    <TextAlignButton align="center" />
+                    <TextAlignButton align="right" />
+                    <TextAlignButton align="justify" />
+                  </ToolbarGroup>
+                </div>
+              )}
+              <ToolbarGroup><ImageUploadButton text={t('notes.add')} /></ToolbarGroup>
             </NoteToolbar>
           </EditorContext.Provider>}
         </div>
@@ -682,9 +696,21 @@ const NoteEditor = ({
           </button>
           <ActionButton icon={<Info size={14} />} label={t('notes.info')} panelId="info" onClick={onOpenInfo} />
           <ActionButton icon={<Palette size={14} />} label={t('notes.appearance')} panelId="appearance" onClick={onOpenAppearance} />
-          {!readOnly && <ActionButton icon={<FileUp size={14} />} label={t('notes.import')} panelId="import" onClick={onImport} />}
-          <ActionButton icon={<Download size={14} />} label={t('notes.export')} panelId="export" onClick={() => { flushEmitChange(); onExport?.() }} />
+          <button type="button" className="note-editor__action-button note-editor__file-toggle"
+            aria-label={filesLabel} title={filesLabel} aria-expanded={tools === 'files'}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setTools(tools === 'files' ? null : 'files')}>
+            <Download size={14} /><span>{language === 'zh' ? '文件' : 'File'}</span><ChevronDown size={12} />
+          </button>
         </div>
+        {tools === 'files' && (
+          <div className="note-file-menu" role="group" aria-label={filesLabel}>
+            {!readOnly && <ActionButton icon={<FileUp size={14} />} label={t('notes.import')} panelId="import"
+              onClick={() => { setTools(null); onImport?.() }} />}
+            <ActionButton icon={<Download size={14} />} label={t('notes.export')} panelId="export"
+              onClick={() => { setTools(null); flushEmitChange(); onExport?.() }} />
+          </div>
+        )}
       </div>
 
       <div
@@ -722,8 +748,9 @@ const NoteEditor = ({
           <div className="note-editor__bottom-spacer" aria-hidden="true" />
         </div>
       </div>
-      {headings.length > 0 && (
+      {headings.length > 1 && (
         <aside className="note-editor__heading-nav" aria-label={t('notes.tableOfContents')}>
+          <ListTree size={16} aria-hidden="true" />
           {navItems.map((heading) => (
             <button
               key={heading.id}

@@ -13,3 +13,25 @@
 @container symbolic-widget (max-width:240px){.symbolic-widget__content h4{font-size:17px}.symbolic-widget__pillars{gap:9px;font-size:14px}.symbolic-widget__summary{-webkit-line-clamp:2;font-size:12px}.symbolic-widget__bottom>span{display:none}.symbolic-widget__note{font-size:11px}.symbolic-widget__content{gap:8px}}
 @container symbolic-widget (max-height:230px){.symbolic-widget__summary,.symbolic-widget__pillars{display:none}.symbolic-widget__content{gap:5px}.symbolic-widget__content h4{font-size:16px}.symbolic-widget__bottom{padding-top:4px}}
 @container symbolic-widget (max-height:160px){.symbolic-widget__note,.symbolic-widget__bottom{display:none}.symbolic-widget__draw{padding:3px 8px}}
+
+.symbolic-widget__empty:is(.birth-prompt, .sign-picker) { justify-content: flex-start; height: auto; padding-top: 6px; font-size: 14px; }
+.birth-prompt>div { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.birth-prompt .birth-prompt__add { display: inline-flex; align-items: center; background: var(--accent); color: var(--bg-elevated); padding: 8px 16px; border-radius: 20px; font-size: 14px; min-height: 40px; }
+.sign-picker-grid { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 6px; }
+.sign-picker-grid button { padding: 6px 0; border-radius: 8px; color: var(--text-primary); background: var(--paper-sunken); font-size: 12px; line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; }
+.sign-picker-grid span { display: block; color: var(--accent); font-size: 20px; font-variant-emoji: text; }
+.sign-picker-grid button:hover, .sign-picker-grid button[aria-pressed=true] { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent); }
+.widget-detail--astrology .symbolic-widget .card__header, .widget-detail--bazi .symbolic-widget .card__header, .widget-detail--tarot .symbolic-widget .card__header { display: none; }
+.widget-detail--astrology .sign-picker { width: min(450px,100%); margin: 12px auto; text-align: center; }
+.widget-detail--astrology .sign-picker-grid button { font-size: 14px; background: var(--accent-wash); padding-block: 12px; }
+.widget-detail--bazi:has(.birth-prompt) :is(.widget-detail__body, .adaptive-widget__host, .symbolic-widget) { flex: none; height: auto; min-height: 0; container-type: inline-size; }
+.widget-detail--bazi:has(.birth-prompt) { height: auto; min-height: 0; }
+@container symbolic-widget (max-width:300px) {
+ .sign-picker-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+.widget-detail--astrology .sign-picker-grid { width: 100%; }
+@media(min-width:761px) {
+ .dialog__panel.widget-detail--astrology:has(.sign-picker), .dialog__panel.widget-detail--bazi:has(.birth-prompt) { max-width: 540px; }
+ .dialog__panel.widget-detail--tarot:has(.tarot-widget-back) { max-width: 560px; }
+ .widget-detail--tarot .tarot-widget-content:has(.tarot-widget-back) { padding-top: 14px; }
+}

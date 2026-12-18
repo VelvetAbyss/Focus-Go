@@ -126,7 +126,7 @@ const messages: Record<HabitsLang, HabitsMessages> = {
     total: '总计',
     archived: '已归档',
     restore: '恢复',
-    remove: '移除',
+    remove: '归档',
     undo: '撤销',
     toastCompleted: '已完成今日打卡。',
     toastUndone: '已撤销本次打卡。',

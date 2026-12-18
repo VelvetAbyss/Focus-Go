@@ -102,7 +102,7 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
   }, [expanded, restoreTriggerFocus])
   const showWeek = summary.week && rect.width >= 420 && rect.height >= 138
   const showRoutineArt = card.id === 'widget-todos' && !summary.value && summary.detail && rect.height >= 174 && rect.width >= 172
-  const detailVariant = card.id === 'spend' || card.id === 'weather' ? ` widget-detail--${card.id}` : ''
+  const detailVariant = ' widget-detail--' + card.id
   const content = useMemo(() => card.render(), [card])
   const openLabel = zh ? `展开${title}` : `Open ${title}`
   return (
@@ -111,14 +111,15 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
       <div ref={inlineRef} className="adaptive-widget__inline" hidden={compact || expanded} />
       {compact ? (
         <button ref={triggerRef} type="button" className="widget-glance" data-task-list={showTaskList || undefined} title={title} onClick={() => setExpanded(true)} aria-label={openLabel} aria-description={[summary.value, summary.detail, ...(summary.items ?? [])].filter(Boolean).join(' · ')} data-auth-preview-allowed="true">
-          <span className="widget-glance__heading"><Icon size={17} aria-hidden="true" /><span>{title}</span><ArrowUpRight size={15} className="widget-glance__arrow" aria-hidden="true" /></span>
+          <span className="widget-glance__heading"><Icon size={17} aria-hidden="true" /><span>{title}</span>{card.id === 'translation' && rect.width >= 230 ? <span className="translation-open">{zh ? '展开翻译' : 'Open translator'} <Maximize2 size={14} aria-hidden="true" /></span> : <ArrowUpRight size={15} className="widget-glance__arrow" aria-hidden="true" />}</span>
           {showRoutineArt && <Doodle name="sitting" height={60} className="widget-glance__art" />}
           <span className="widget-glance__body">
+            {card.id === 'translation' && !summary.value && rect.height >= 154 && <span className="translation-entry">{zh ? '输入或粘贴原文…' : 'Type or paste text…'}</span>}
             {summary.value ? <strong className="widget-glance__value">{summary.value}</strong> : null}
             <span className="widget-glance__detail">{summary.detail || hint}</span>
           </span>
           {showWeek && summary.week && <WeekGlance week={summary.week} zh={zh} />}
-          {!showWeek && summaryRows > 0 && summary.items?.length ? <span className="widget-glance__list">{summary.items.slice(0, summaryRows).map((item, index) => <span key={index}>{item}</span>)}</span> : null}
+          {!showWeek && summaryRows > 0 && summary.items?.length ? <span className="widget-glance__list">{summary.items.slice(0, summaryRows).map((item, index) => <span key={index}>{item}{showTaskList && index === summaryRows - 1 && summary.items && summary.items.length > summaryRows && <small> · {zh ? '另 ' + (summary.items.length - summaryRows) + ' 项' : '+' + (summary.items.length - summaryRows) + ' more'}</small>}</span>)}</span> : null}
           {typeof summary.progress === 'number' ? <span className="widget-glance__progress" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, summary.progress))}%` }} /></span> : null}
         </button>
       ) : <button ref={triggerRef} type="button" className="adaptive-widget__expand" aria-label={openLabel} title={openLabel} onClick={() => setExpanded(true)} data-auth-preview-allowed="true"><Maximize2 size={16} /></button>}
@@ -126,7 +127,7 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
         <WidgetExpandedContext.Provider value={expanded}>{createPortal(content, host)}</WidgetExpandedContext.Provider>
       </WidgetPresentationContext.Provider>
       <Dialog open={expanded} onClose={() => setExpanded(false)} panelClassName={`widget-detail${detailVariant}`} contentClassName="widget-detail__content">
-        <header className="widget-detail__heading"><h2>{title}</h2>{!detailVariant && <p>{zh ? '完成后关闭，回到工作台。' : 'Close when you’re ready to return to your desk.'}</p>}
+        <header className="widget-detail__heading"><h2>{title}</h2>
           <button type="button" data-widget-close data-auth-preview-allowed="true" className="widget-detail__close" aria-label={zh ? '关闭' : 'Close'} onClick={() => setExpanded(false)}><X size={20} /></button>
         </header>
         <div ref={attachDetail} className="widget-detail__body" />

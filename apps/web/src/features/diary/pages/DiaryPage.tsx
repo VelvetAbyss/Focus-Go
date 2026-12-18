@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { diaryRepo } from '../../../data/repositories/diaryRepo'
 import type { DiaryEntry, WeatherSnapshot as DiaryWeatherSnapshot } from '../../../data/models/types'
@@ -9,8 +9,9 @@ import { getWeatherCodeMeta } from '../../weather/weatherCodeMeta'
 import { getWeatherIconMeta } from '../../weather/weatherIcons'
 import DiaryEditor from '../components/DiaryEditor'
 import type { DiaryEditorValue } from '../components/DiaryEditor'
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Ellipsis, Plus, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { readDiaryFont } from '../../../shared/prefs/preferences'
 import ActiveIndicator from '../../../shared/motion/ActiveIndicator'
 import { SELECTED_TAB } from '../../../shared/motion/indicatorSelectors'
@@ -567,6 +568,58 @@ const DiaryPage = () => {
     [allEntries, selectedDateKey, today, view],
   )
 
+  const periodDays = useMemo(() => {
+    const days = new Map<string, DiaryEntry[]>()
+    for (const entry of entries) {
+      const list = days.get(entry.dateKey) ?? []
+      list.push(entry)
+      days.set(entry.dateKey, list)
+    }
+    return days
+  }, [entries])
+  const periodTitle = () => {
+    const region = language === 'zh' ? 'zh-CN' : 'en-US'
+    if (view === 'week') {
+      const format = new Intl.DateTimeFormat(region, { month: 'short', day: 'numeric' })
+      return format.formatRange(
+        new Date(`${startOfWeek(selectedDateKey)}T12:00:00`),
+        new Date(`${endOfWeek(selectedDateKey)}T12:00:00`),
+      )
+    }
+    return new Date(`${selectedDateKey}T12:00:00`).toLocaleDateString(region, { year: 'numeric', month: 'long' })
+  }
+  const periodSummary = view === 'day' ? null : (
+    <section className="diary-period-overview">
+      <h3>{periodTitle()}</h3>
+      <p>{language === 'zh' ? `${entries.length} 篇日记 · 记录了 ${periodDays.size} 天`
+        : `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} · ${periodDays.size} ${periodDays.size === 1 ? 'day' : 'days'} of writing`}</p>
+      <div className="diary-period-calendar">
+        {Array.from({ length: 7 }, (_, index) => (
+          <span key={index}>{new Date(2024, 0, index + 1).toLocaleDateString(language === 'zh' ? 'zh-CN' : 'en-US', { weekday: 'short' })}</span>
+        ))}
+        {Array.from({ length: view === 'week' ? 7 : Number(endOfMonth(selectedDateKey).slice(-2)) }, (_, index) => {
+          const key = addDays(view === 'week' ? startOfWeek(selectedDateKey) : startOfMonth(selectedDateKey), index)
+          const date = new Date(`${key}T12:00:00`)
+          const day = periodDays.get(key)
+          const label = formatHeadlineDate(key, locale)
+          return (
+            <button key={key} type="button" disabled={!day} aria-current={key === today ? 'date' : undefined}
+              style={index === 0 ? { gridColumnStart: (date.getDay() + 6) % 7 + 1 } : undefined}
+              aria-label={day ? `${label} · ${day.length} ${language === 'zh' ? '篇日记' : day.length === 1 ? 'entry' : 'entries'}` : label}
+              onClick={() => { if (day) void selectEntry(day[0]) }}>
+              {date.getDate()}
+            </button>
+          )
+        })}
+      </div>
+      {entries.length > 0 && (
+        <button className="diary-period-recent" type="button" onClick={() => void selectEntry(entries[0])}>
+          {language === 'zh' ? '打开最近一篇' : 'Open latest entry'} <ChevronRight size={15} />
+        </button>
+      )}
+    </section>
+  )
+
   const topStats = [
     { label: t('diary.streak'), value: language === 'zh' ? `${stats.streak} 天` : `${stats.streak}d` },
     { label: t('diary.entriesLabel'), value: `${stats.total}` },
@@ -612,11 +665,11 @@ const DiaryPage = () => {
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between xl:justify-end">
-            <div className="diary-page__stats grid grid-cols-3 gap-2 rounded-2xl bg-background/75 p-2 sm:min-w-[18rem]">
+            <div className="diary-page__stats">
               {topStats.map((item) => (
-                <div key={item.label} className="rounded-xl bg-paper-sunken px-3 py-2">
+                <div key={item.label} className="diary-stat">
                   <p className="diary-page__microcopy text-meta font-semibold uppercase tracking-[var(--tracking-caps)] text-muted-foreground">{item.label}</p>
-                  <p className="diary-page__numeric mt-1 text-sm font-semibold leading-none text-[color:var(--text-primary)]">{item.value}</p>
+                  <p className="diary-page__numeric text-sm font-semibold leading-none text-[color:var(--text-primary)]">{item.value}</p>
                 </div>
               ))}
             </div>
@@ -679,6 +732,7 @@ const DiaryPage = () => {
 
           {/* Timeline */}
           <div className="flex-1 overflow-y-auto px-3 py-4 md:px-4">
+            {periodSummary && <div className="diary-period-mobile">{periodSummary}</div>}
             {entries.length === 0 ? (
               // The workspace beside it carries the one action; the rail just says so.
               <div className="px-2 py-6 text-left">
@@ -701,7 +755,11 @@ const DiaryPage = () => {
                     : ''
                   const preview = markdownToPreview(entry.contentMd).slice(0, 100)
                   return (
-                    <div key={entry.id} className="group flex gap-3">
+                    <Fragment key={entry.id}>
+                    {view !== 'day' && entries[idx - 1]?.dateKey !== entry.dateKey && (
+                      <h3 className="diary-period-day">{formatHeadlineDate(entry.dateKey, locale)}</h3>
+                    )}
+                    <div className="group flex gap-3">
                       {/* Timeline indicator */}
                       <div className="diary-page__timeline-node flex w-5 shrink-0 flex-col items-center pt-3">
                         {/* Written entries are ink nodes; the open one is the pen with a
@@ -728,7 +786,7 @@ const DiaryPage = () => {
                       )}>
                         <button
                           type="button"
-                          className="w-full px-4 py-3.5 text-left"
+                          className="diary-entry-preview w-full px-4 py-3.5 text-left"
                           data-entry-id={entry.id}
                           onClick={() => void selectEntry(entry)}
                         >
@@ -739,9 +797,7 @@ const DiaryPage = () => {
                             )}>
                               {formatTime(entry.entryAt)}
                             </span>
-                            {view !== 'day' && (
-                              <span className="diary-page__microcopy diary-page__numeric text-meta font-semibold uppercase tracking-[var(--tracking-caps)] text-muted-foreground/70">{entry.dateKey}</span>
-                            )}
+                            <span className="diary-page__numeric text-meta text-muted-foreground">{wordCount} {t('diary.wordsShort')}</span>
                             {entry.weatherSnapshot && (
                               <span className="diary-page__timeline-weather max-w-[140px] truncate text-meta text-muted-foreground">
                                 {weatherIconMeta && (
@@ -768,11 +824,10 @@ const DiaryPage = () => {
                           ) : (
                             <p className="diary-page__timeline-preview text-sm italic text-muted-foreground/75">{t('diary.emptyEntry')}</p>
                           )}
-                          <p className="diary-page__microcopy diary-page__numeric mt-2 text-meta uppercase tracking-[var(--tracking-caps)] text-muted-foreground/80">{wordCount}{t('diary.wordsShort')}</p>
                         </button>
                         <button
                           type="button"
-                          className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground opacity-0 transition-all hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                          className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground opacity-0 transition-all hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
                           onClick={(e) => { e.stopPropagation(); void handleDeleteEntry(entry.id) }}
                           aria-label={t('diary.deleteEntry')}
                         >
@@ -780,6 +835,7 @@ const DiaryPage = () => {
                         </button>
                       </div>
                     </div>
+                    </Fragment>
                   )
                 })}
               </div>
@@ -813,9 +869,11 @@ const DiaryPage = () => {
                 </button>
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="flex flex-wrap items-start gap-3 md:gap-4">
-                    <div className="diary-page__meta-hero rounded-2xl bg-background/72 px-4 py-3">
+                    <div className="diary-page__meta-hero">
                       <p className="diary-page__meta-date text-foreground">{formatHeadlineDate(selectedEntry.dateKey, locale)}</p>
                       <div className="diary-page__meta-subline">
+                        <span className="diary-page__meta-time diary-page__numeric">{formatTime(selectedEntry.entryAt)}</span>
+                        <span className="diary-page__word-count diary-page__numeric">{calcWordCount(editorValue.contentMd)} {t('diary.words')}</span>
                         {selectedEntry.weatherSnapshot?.locationName ? (
                           <span className="diary-page__meta-location">
                             <span className="diary-page__meta-location-dot" aria-hidden="true" />
@@ -846,24 +904,24 @@ const DiaryPage = () => {
                               )
                             })()}
                           </span>
-                        ) : (
-                          <span className="diary-page__meta-time diary-page__numeric">{formatTime(selectedEntry.entryAt)}</span>
-                        )}
+                        ) : null}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-3 lg:justify-end">
-                    <div className="diary-page__word-count diary-page__microcopy diary-page__numeric text-xs uppercase tracking-[var(--tracking-caps)] text-muted-foreground">
-                      {calcWordCount(editorValue.contentMd)} {t('diary.words')}
-                    </div>
-                    <button
-                      type="button"
-                      className="rounded-full p-2 text-muted-foreground transition-all hover:bg-destructive/5 hover:text-destructive"
-                      onClick={() => void handleDeleteEntry(selectedEntry.id)}
-                      aria-label={t('diary.deleteEntry')}
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                  <div className="diary-entry-actions">
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button type="button" aria-label={language === 'zh' ? '更多操作' : 'More actions'}>
+                          <Ellipsis size={18} />
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-auto p-1">
+                        <button type="button" className="flex items-center gap-2 rounded-md px-3 py-2 text-destructive hover:bg-destructive/10"
+                          onClick={() => void handleDeleteEntry(selectedEntry.id)}>
+                          <Trash2 size={15} />{t('diary.deleteEntry')}
+                        </button>
+                      </PopoverContent>
+                    </Popover>
                   </div>
                 </div>
               </div>
@@ -877,6 +935,8 @@ const DiaryPage = () => {
                 autoFocusKey={selectedId === focusEntryId ? focusEntryId : null}
               />
             </>
+          ) : periodSummary ? (
+            <div className="diary-period-desktop">{periodSummary}</div>
           ) : (
             // Centred: one drawing, one serif line, one sentence, one action (DESIGN.md › Empty states).
             <div className="diary-page__empty-state flex flex-1 flex-col items-center justify-center gap-2 px-12 pb-16 text-center">

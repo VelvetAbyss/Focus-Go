@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, CalendarDays, Mail, MessageSquare, Phone, Plus, Users, X } from 'lucide-react'
+import { ArrowRight, CalendarDays, Check, Mail, MessageSquare, Phone, Plus, Users, X } from 'lucide-react'
 import type { CrmCustomer, CrmDeal, CrmMode } from '../../data/models/crm'
 import type { CustomerInput, DealInput } from './crmRepo'
 import type { ActivityDraft } from './crmModel'
@@ -19,6 +19,10 @@ export function CustomerForm({ customer, mode, zh, busy, onSave, onCancel }: { c
       <Field label={mode === 'b2b' ? t('公司名称 *', 'Company name *') : t('客户姓名 *', 'Customer name *')} wide><input autoFocus required maxLength={160} value={value.name} onChange={e => set('name', e.target.value)} /></Field>
       <Field label={t('电子邮箱', 'Email')}><input type="email" value={value.email} onChange={e => set('email', e.target.value)} /></Field>
       <Field label={t('联系电话', 'Phone')}><input type="tel" value={value.phone} onChange={e => set('phone', e.target.value)} /></Field>
+    </div>
+    <details className="crm-optional" open={!!customer}>
+      <summary>{t('补充资料与联系人','Additional details and contacts')}</summary>
+      <div className="crm-form-grid">
       <Field label={t('客户来源', 'Source')}><input placeholder={t('转介绍、官网、展会…', 'Referral, website, event…')} value={value.source} onChange={e => set('source', e.target.value)} /></Field>
       <Field label={t('负责人', 'Owner')}><input placeholder={t('负责人姓名', 'Owner name')} value={value.owner} onChange={e => set('owner', e.target.value)} /></Field>
       {mode === 'b2b' && <Field label={t('行业', 'Industry')}><input value={value.industry} onChange={e => set('industry', e.target.value)} /></Field>}
@@ -28,6 +32,7 @@ export function CustomerForm({ customer, mode, zh, busy, onSave, onCancel }: { c
     {mode === 'b2b' && <section className="crm-form-section"><div className="crm-section-head"><h3>{t('联系人', 'Contacts')}</h3><button type="button" onClick={() => set('contacts', [...value.contacts, { id: crypto.randomUUID(), name: '', role: '', email: '', phone: '' }])}><Plus size={14} />{t('添加联系人', 'Add contact')}</button></div>
       {value.contacts.map((contact, index) => <div className="crm-contact-editor" key={contact.id}><div className="crm-form-grid">{(['name', 'role', 'email', 'phone'] as const).map(key => <Field key={key} label={{ name: t('联系人姓名', 'Contact name'), role: t('职位 / 决策角色', 'Title / buying role'), email: t('联系人邮箱', 'Contact email'), phone: t('联系人电话', 'Contact phone') }[key]}><input required={key === 'name' && Object.entries(contact).some(([k, v]) => k !== 'id' && v.trim())} type={key === 'email' ? 'email' : 'text'} value={contact[key]} onChange={e => set('contacts', value.contacts.map((c, i) => i === index ? { ...c, [key]: e.target.value } : c))} /></Field>)}</div><button type="button" aria-label={t('移除此联系人', 'Remove this contact')} onClick={() => set('contacts', value.contacts.filter(c => c.id !== contact.id))}><X size={16} /></button></div>)}
     </section>}
+    </details>
     <label className="crm-check"><input type="checkbox" checked={value.doNotContact} onChange={e => set('doNotContact', e.target.checked)} />{t('客户要求停止联系（保留历史，暂停新跟进）', 'Do not contact (keep history; pause new follow-ups)')}</label>
     <div className="crm-form-actions"><button className="crm-primary" disabled={busy} type="submit">{busy ? t('正在保存…', 'Saving…') : t('保存客户', 'Save customer')}</button></div>
   </form>
@@ -54,8 +59,8 @@ export function ActivityComposer({ zh, busy, stopped, draft, onChange, onSave }:
   const t = (cn: string, en: string) => zh ? cn : en
   return <form className="crm-composer" onSubmit={onSave}>
     <div className="crm-section-head"><h3><MessageSquare size={16} />{t('记录这次沟通', 'Log a conversation')}</h3></div>
-    <div className="crm-activity-types" role="group" aria-label={t('沟通方式', 'Activity type')}>{(['call', 'email', 'meeting', 'note'] as const).map(kind => { const Icon = { call: Phone, email: Mail, meeting: Users, note: MessageSquare }[kind]; return <button type="button" key={kind} aria-pressed={draft.kind === kind} onClick={() => onChange({ ...draft, kind })}><Icon size={14} />{{ call: t('电话', 'Call'), email: t('邮件', 'Email'), meeting: t('会议', 'Meeting'), note: t('备注', 'Note') }[kind]}</button> })}</div>
-    <textarea aria-label={t('沟通记录', 'Conversation notes')} placeholder={t('谈了什么？客户有什么反馈？', 'What did you discuss? What did the customer say?')} rows={3} maxLength={10000} value={draft.body} onChange={e => onChange({ ...draft, body: e.target.value })} />
+    <div className="crm-activity-types" role="group" aria-label={t('沟通方式', 'Activity type')}>{(['call', 'email', 'meeting', 'note'] as const).map(kind => { const Icon = { call: Phone, email: Mail, meeting: Users, note: MessageSquare }[kind]; return <button type="button" key={kind} aria-pressed={draft.kind === kind} onClick={() => onChange({ ...draft, kind })}>{draft.kind===kind ? <Check size={15} aria-hidden="true" /> : <Icon size={14} />}{{ call: t('电话', 'Call'), email: t('邮件', 'Email'), meeting: t('会议', 'Meeting'), note: t('备注', 'Note') }[kind]}</button> })}</div>
+    <textarea aria-label={t('沟通记录', 'Conversation notes')} placeholder={{call:t('记录通话要点和客户反馈','Summarize the call and customer feedback'),email:t('记录邮件主题和回复要点','Note the subject and key replies'),meeting:t('记录会议结论与待办事项','Record meeting decisions and action items'),note:t('补充客户需求或偏好','Add customer needs or preferences')}[draft.kind]} rows={3} maxLength={10000} value={draft.body} onChange={e => onChange({ ...draft, body: e.target.value })} />
     {!stopped && <><label className="crm-next-input"><span><ArrowRight size={14} />{t('下一步', 'Next step')}</span><input aria-label={t('下一步跟进', 'Next follow-up')} placeholder={t('例如：发送报价方案', 'e.g. Send a proposal')} maxLength={200} value={draft.nextAction} onChange={e => onChange({ ...draft, nextAction: e.target.value })} /></label>
       {draft.nextAction.trim() && <div className="crm-form-grid"><Field label={t('跟进日期 *', 'Follow-up date *')}><input type="date" required value={draft.dueDate} onChange={e => onChange({ ...draft, dueDate: e.target.value })} /></Field><Field label={t('提醒时间（可选）', 'Reminder time (optional)')}><input type="time" value={draft.reminderTime} onChange={e => onChange({ ...draft, reminderTime: e.target.value })} /></Field></div>}</>}
     <div className="crm-composer-footer"><span><CalendarDays size={13} />{draft.nextAction.trim() && !stopped ? t('保存后进入任务与日历', 'Also appears in Tasks & Calendar') : t('保留在客户沟通时间线', 'Saved to this customer’s history')}</span><button className="crm-primary" disabled={busy || (!draft.body.trim() && (!draft.nextAction.trim() || stopped))}>{busy ? t('正在保存…', 'Saving…') : draft.nextAction.trim() && !stopped ? t('记录并安排跟进', 'Log & schedule') : t('保存记录', 'Save activity')}</button></div>

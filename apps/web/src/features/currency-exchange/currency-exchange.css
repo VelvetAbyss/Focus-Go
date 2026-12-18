@@ -19,9 +19,28 @@
     padding: 10px 12px;
   }
   .currency-row-select b { grid-column: 1 / -1; margin-left: 0; font-size: var(--fs-body); }
-  .currency-input { flex-wrap: wrap; }
-  .currency-input input, .currency-input select { width: 100%; flex: 1 0 100%; }
-  .currency-input select { border: 0; border-top: 1px solid var(--rule); }
   .currency-trend-head { flex-wrap: wrap; align-items: center; }
   .currency-periods button { padding: 9px 8px; }
+}
+
+.currency-input { border: 1px solid color-mix(in srgb, var(--text-primary) 28%, transparent); }
+.currency-input input { flex: 1; min-width: 0; }
+.currency-input select { flex: 0 1 52%; padding-right: 24px; font-size: 14px; }
+.currency-results-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 22px 0 12px; }
+.currency-results-head h3, .currency-results-head .currency-add { margin: 0; }
+.currency-results-head .currency-add { min-width: 0; gap: 4px; }
+.currency-results-head .currency-add select { width: 116px; flex: 0 1 auto; padding: 8px 20px 8px 8px; font-size: 13px; }
+.currency-results-head .currency-add button { padding: 6px; font-size: 13px; }
+.currency-row-select strong { display: inline-flex; align-items: center; gap: 4px; }
+.currency-row-select[aria-pressed=true] strong { color: var(--accent); }
+.currency-error { display: grid; gap: 8px; justify-items: start; padding: 16px; margin-top: 16px; border-radius: 12px; background: var(--paper-sunken); font-size: 14px; color: var(--text-secondary); }
+.currency-error strong { color: var(--text-primary); font-size: 16px; }
+.currency-error button { display: inline-flex; align-items: center; padding: 8px 16px; min-height: 40px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-raised); color: var(--accent); cursor: pointer; }
+.currency-error button:hover { background: var(--accent-wash); }
+.currency-placeholder.currency-error { justify-items: center; text-align: center; }
+@media (hover: hover) {
+  .currency-row:not(:hover, :focus-within) .currency-remove { opacity: 0; }
+}
+@container (max-width: 330px) {
+  .currency-results-head .currency-add select { width: 94px; }
 }

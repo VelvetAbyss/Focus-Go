@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import NoteEditor from './NoteEditor'
@@ -163,6 +163,10 @@ describe('NoteEditor', () => {
     expect(toolbar).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'notes.info' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'notes.appearance' })).toBeInTheDocument()
+    const files = screen.getByRole('button', { name: 'File actions' })
+    expect(files).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(files)
+    expect(files).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: 'notes.import' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'notes.export' })).toBeInTheDocument()
   })
