@@ -315,7 +315,7 @@ test('six widgets stay usable on a short laptop without scrolling the desk', asy
   await expect(page.locator('.wc-rows .wc-row')).toHaveCount(3, { timeout: 20_000 })
   const routines = page.locator('[data-widget="widget-todos"]')
   const spend = page.locator('[data-widget="spend"]')
-  for (const [width, height] of [[1512, 748], [1440, 720], [1512, 768], [1902, 921], [1920, 928]]) {
+  for (const [width, height] of [[1512, 748], [1440, 720], [1512, 768], [1902, 921], [1920, 928], [2048, 1152]]) {
     await page.setViewportSize({ width, height })
     await expect(page.locator('.adaptive-widget[data-mode="full"]')).toHaveCount(6)
     for (const selector of [

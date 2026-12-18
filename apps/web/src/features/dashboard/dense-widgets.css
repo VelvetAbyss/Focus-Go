@@ -137,7 +137,7 @@
   }
   & .salary-setup { gap: 3px; }
   & .salary-setup__title { font-size: 14px; }
-  & .salary-setup__body { font-size: 12px; line-height: 1.25; margin: 0; }
+  & .salary-setup__body { font-size: 12px; line-height: 1.25; margin: 0; text-wrap: balance; }
 
   & .widget-todos-card { gap: var(--tile-gap); }
   & .widget-todos__completed { box-shadow: none; padding: 0; gap: 8px; border: none; background: none; font-weight: 500; }
@@ -280,6 +280,34 @@
     & .salary-earned__top { row-gap: 6px; }
     & .salary-earned__countdown { line-height: 1.45; }
     & .salary-earned__shift { font-size: 14px; }
+  }
+}
+
+@container adaptive-widget (height >= 240px) and (width >= 228px) {
+  .adaptive-widget[data-dense] {
+    & .wc-row__city { font-size: 15px; }
+    & .wc-row__time { font-size: 21px; }
+    & .wc-row { row-gap: 8px; }
+    & .salary-earned .salary-meta { font-size: 14px; line-height: 1.45; }
+    & .salary-earned__shift { font-size: 16px; }
+    & .salary-grid--day { width: min(32cqw, 84px); }
+    & .spend__list-wrap .ds-empty__title { font-size: 14px; }
+  }
+}
+
+/* Recover the full globe and empty-state illustration as soon as they fit. */
+@container adaptive-widget (height >= 320px) and (width >= 320px) {
+  .adaptive-widget[data-dense] {
+    & .dashboard-widget-card--worldclock .card__heading { padding-left: 0; }
+    & .wc-hero { position: relative; inset: auto; width: 100%; height: clamp(70px, 50cqh - 90px, 108px); }
+    & .wc-globe__canvas { display: block; }
+    & .wc-globe__icon { display: none; }
+    & .salary-earned__amount { font-size: 40px; }
+    & .salary-earned__amount[data-long] { font-size: 30px; }
+    & .salary-grid--day { width: 100px; }
+    & .salary-earned[data-phase] { justify-content: space-around; }
+    & .spend__list-wrap .ds-empty__art { display: block; }
+    & .spend__amount-row--main { font-size: 34px; }
   }
 }
 
