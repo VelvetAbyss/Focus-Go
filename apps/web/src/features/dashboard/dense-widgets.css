@@ -32,21 +32,36 @@
   & .weather-card__days { margin-top: 0; }
   & .weather-card__day { padding: 0 3px; gap: 4px; }
 
-  /* Clock globe in the header, three daylight scales below the shared axis. */
+  /* A map at icon size loses the city markers. Keep the full globe in detail. */
   & .dashboard-widget-card--worldclock { position: relative; }
-  & .dashboard-widget-card--worldclock > .card__header .card__heading { padding-left: 30px; }
-  & .dashboard-widget-card--worldclock .card__title { font-size: 13px; white-space: nowrap; }
-  & .wc-hero { position: absolute; inset: 4px auto auto 8px; width: 28px; height: 28px; margin: 0; }
+  & .dashboard-widget-card--worldclock .card__heading { padding-left: 23px; }
+  & .wc-hero {
+    position: absolute;
+    inset: calc((var(--tile-head) - 17px) / 2) auto auto var(--tile-pad);
+    width: 17px;
+    height: 17px;
+    margin: 0;
+  }
+  & .wc-globe__canvas { display: none; }
+  & .wc-globe__icon { display: block; color: var(--ink-2); }
   & .wc-axis { display: flex; align-items: center; justify-content: space-between; }
   & .wc-axis__tick { display: none; }
-  & .wc-axis :is(.wc-axis__now, .wc-axis__caption) { position: static; translate: none; }
-  & .wc-rows__list { gap: 0; }
-  & .wc-row { padding: clamp(1px, 5cqh - 7px, 6px) 0; gap: 1px 4px; }
+  & .wc-axis :is(.wc-axis__now, .wc-axis__caption) { position: static; translate: none; padding: 0; background: none; }
+  & .wc-rows__list { gap: 0; min-height: 100%; }
+  & .wc-row {
+    flex: 0 0 auto;
+    align-content: center;
+    padding: 1px 0;
+    gap: clamp(1px, 8cqh - 12px, 6px) 4px;
+    border-bottom: 0;
+  }
+  & .wc-rows__list:has(> :nth-child(3)) .wc-row { flex-grow: 1; }
+  & .wc-rows__list:not(:has(> :nth-child(3))) .wc-row { padding-block: 6px; }
   & .wc-row__main { gap: 4px; justify-content: space-between; }
   & .wc-row__head { flex-shrink: 1; max-width: 100%; }
-  & .wc-row__meta { padding-inline-end: 3px; }
-  & .wc-row__city { font-size: 13px; }
-  & .wc-row__time { font-size: 16px; }
+  & .wc-row__meta { padding-inline-end: 3px; font-weight: 400; }
+  & .wc-row__city { font-size: clamp(13px, 6.8cqh, 14px); font-weight: 500; }
+  & .wc-row__time { font-size: clamp(16px, 9cqh, 20px); }
   & .wc-row__tail { gap: 2px; }
   & .wc-row__remove { position: absolute; right: 0; transform: none; pointer-events: none; }
   & .wc-row:is(:hover, :focus-within, :has(.wc-row__edit[data-state='open'])) .wc-row__meta { display: none; }
@@ -60,82 +75,156 @@
   & .wc-composer__suggestions { position: static; min-height: 0; }
   & .wc-composer__suggestions-scroll { height: 100%; }
 
-  /* Leave the full countdown and the time grid in view together. */
-  & .adaptive-widget__inline .salary-card--earned.card > .card__header { padding: 3px 39px 3px 9px; min-height: 32px; }
-  & .adaptive-widget__inline .salary-card--earned.card > .card__body { padding: 0 9px 5px; }
+  /* Let the amount, progress and calendar share the available height. */
   & .salary-card--earned .card__eyebrow { color: var(--ink-1); font-weight: 600; }
+  & .salary-earned[data-phase] { justify-content: space-between; }
   & .salary-earned__top {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 46px;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
-    gap: 1px 4px;
+    gap: clamp(1px, 6cqh - 9px, 5px) 4px;
   }
   & .salary-earned__figures { display: contents; }
-  & .salary-earned__amount { margin: 0; font-size: clamp(24px, 13cqw, 32px); }
-  & .salary-earned__figures .salary-meta:last-child { grid-column: 1 / -1; }
+  & .salary-earned__amount {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin: 0;
+    font-size: clamp(24px, 14cqw, 36px);
+    font-weight: 400;
+  }
+  & .salary-earned__amount[data-long] { font-size: clamp(18px, 11cqw, 30px); }
+  & .salary-earned__worked { display: none; }
+  & .salary-earned__duration { display: inline; white-space: nowrap; }
+  & .salary-earned__figures .salary-meta:last-child { grid-column: 2; justify-self: end; }
+  & .salary-earned__figures .salary-meta:nth-child(2):last-child { grid-column: 1 / -1; justify-self: start; }
   & .salary-grid--day {
     display: block;
-    grid-area: 1 / 2 / 3 / 3;
-    width: 46px;
-    height: 35px;
+    grid-area: 1 / 2;
+    justify-self: end;
+    width: clamp(40px, 25cqh, 60px);
+    height: auto;
+    aspect-ratio: 4 / 3;
     margin: 0;
   }
-  & .salary-earned .salary-meta { line-height: 1.2; gap: 3px; }
-  & .salary-earned__foot { padding-block: 2px; }
+  & .salary-earned .salary-meta { font-size: clamp(12px, 6.35cqh, 13px); line-height: 1.22; gap: 3px; }
+  & .salary-earned__foot {
+    align-items: center;
+    margin: 0;
+    border-bottom: 1px solid var(--rule);
+    padding-block: 2px clamp(3px, 10cqh - 13px, 9px);
+  }
   & .salary-earned__progress { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  & .salary-earned__percent { display: inline; }
+  & .salary-earned__percent { display: inline; color: var(--ink-2); font-weight: 500; }
+  & .salary-earned__foot .salary-earned__meter {
+    display: block;
+    flex: 1;
+    height: 3px;
+    margin-inline: 4px;
+    border: 0;
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--rule);
+  }
+  & .salary-earned__meter > i { display: block; height: 100%; background: var(--accent); }
+  & .salary-earned .salary-earned__countdown { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 0; }
+  & .salary-earned__countdown .salary-earned__sep { display: none; }
+  & .salary-earned__shift {
+    display: block;
+    width: 100%;
+    color: var(--ink-1);
+    font-weight: 500;
+    margin-bottom: clamp(1px, 7cqh - 10px, 5px);
+  }
   & .salary-setup { gap: 3px; }
   & .salary-setup__title { font-size: 14px; }
   & .salary-setup__body { font-size: 12px; line-height: 1.25; margin: 0; }
 
-  & .widget-todos-card { gap: 4px; }
-  & .widget-todos__completed { padding: 2px 6px; gap: 5px; }
-  & .widget-todos__tab { padding: 3px 0; font-size: 13px; }
+  & .widget-todos-card { gap: var(--tile-gap); }
+  & .widget-todos__completed { box-shadow: none; padding: 0; gap: 8px; border: none; background: none; font-weight: 500; }
+  & .widget-todos__completed-stat { gap: 2px; }
+  & .widget-todos__tab { padding: clamp(3px, 6cqh - 7px, 6px) 0; font-size: 13px; }
   & .widget-todos__list-wrap { display: flex; mask-image: none; }
-  & .widget-todos__list-wrap .widget-todos__list { margin: 0; min-width: 0; padding: 1px; gap: 3px; }
+  & .widget-todos__list-wrap .widget-todos__list { margin: 0; min-width: 0; padding: 1px; gap: 4px; }
   & .widget-todos__row { flex: none; }
-  & .widget-todos__item { padding: 2px 5px; gap: 5px; grid-template-columns: 18px minmax(0,1fr) 32px; }
+  & .widget-todos__item {
+    padding: clamp(2px, 9cqh - 13px, 7px) 8px;
+    gap: 7px;
+    grid-template-columns: 18px minmax(0,1fr) 32px;
+    background: var(--paper-sheet);
+    border: 0;
+    box-shadow: none;
+  }
+  & .widget-todos__item:hover { background: var(--paper-raised); }
+  & .widget-todos__title { font-size: 14px; }
+  & .widget-todos__title-text { font-weight: 500; }
+  & .widget-todos__swipe-delete { box-shadow: none; }
   & .widget-todos__empty { padding: 0; gap: 0; }
   & .widget-todos__empty-art, & .widget-todos__empty-hint { display: none; }
   & .widget-todos__empty-title { font-size: 13px; margin: 0; }
   & .widget-todos__custom-time { flex: none; margin: 0; padding: 0 3px; white-space: nowrap; }
   & .widget-todos-card .widget-todos__custom-time input { width: auto; min-width: 0; padding: 0 3px; height: 23px; min-height: 0; }
   & .widget-todos-card .tasks-fg__composer { padding: 0; margin: 0; flex: none; }
-  & .widget-todos-card .tasks-workspace-composer-field { width: 100%; min-width: 0; padding: 2px 4px; gap: 4px; }
+  & .widget-todos-card .tasks-workspace-composer-field { width: 100%; min-width: 0; padding: 3px 4px 3px 8px; gap: 4px; }
   & .widget-todos-card .tasks-fg__input { min-width: 0; font-size: 13px; }
-  & .widget-todos-card .tasks-fg__add-btn { height: 26px; transform: none; translate: none; padding-inline: 6px; }
+  & .widget-todos-card .tasks-fg__add-btn { height: var(--tile-control); transform: none; translate: none; padding-inline: 9px; }
 
-  /* The tab strip shares the title row, keeping the form on a single line. */
+  /* Anchor both entry bars to the same baseline and leave the middle for records. */
   & .spend-fg { gap: 0; }
-  & .spend-fg__tabs { position: absolute; top: 4px; right: 42px; grid-template-columns: 1fr 1fr; --tab-pad: 2px; padding: 2px; }
-  & .spend-fg__tab { padding: 3px 5px; font-size: 13px; }
+  & .spend-fg__tabs {
+    position: absolute;
+    top: calc(var(--tile-head) / 2);
+    translate: 0 -50%;
+    right: 41px;
+    min-width: 118px;
+    --tab-pad: 2px;
+    padding: 2px;
+  }
+  & .spend-fg__tab { padding: 3px 8px; font-size: 13px; }
   & .spend-fg__track { width: 100%; min-width: 0; }
   & .spend-fg__panel { flex: 0 0 100%; }
+  /* Leave a physical pixel for the transformed panel's fractional clip edge. */
+  & .spend { gap: var(--tile-gap); padding-bottom: 1px; }
   & .spend__total { display: flex; align-items: baseline; justify-content: space-between; margin: 0; }
-  & .spend__amount-row--main { font-size: 22px; margin: 0; }
+  & .spend__amount-row--main {
+    font-family: var(--font-numeral);
+    font-size: clamp(22px, 14cqh, 30px);
+    margin: 0;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
   & .spend__total > .muted { font-size: 13px; }
   & .spend__form {
-    grid-template-columns: minmax(0,1fr) 42px minmax(76px, 1fr) auto;
-    gap: 4px;
-    margin: 5px 0;
+    flex: none;
+    grid-template-columns: minmax(0,1fr) 43px minmax(82px, 28%) auto;
+    gap: 3px;
+    margin: 0;
+    padding: 3px;
+    border-radius: 9px;
+    border: 1px solid var(--rule-strong);
+    background: var(--paper-sunken);
   }
   & .spend__form > * { grid-column: auto; min-width: 0; }
   & .spend__form :is(input, .select__trigger, .spend__add-btn) {
     padding-inline: 5px;
     gap: 2px;
     min-height: 0;
-    height: 30px;
+    height: var(--tile-control);
     font-size: 13px;
+    border-radius: 6px;
   }
-  & .spend__category-option { gap: 3px; }
+  & .spend__form :is(input, .select__trigger) { background: transparent; border: none; box-shadow: none; }
+  & .spend__form :is(input, .select__trigger):focus-visible { box-shadow: 0 0 0 2px var(--focus-ring) inset; }
+  & .spend__form .select__trigger:hover { background: var(--paper-raised); }
+  & .spend__form .spend__add-btn { padding-inline: clamp(7px, 3cqw, 12px); }
+  & .spend__category-option { gap: 4px; }
   & .spend__category-icon { width: 16px; }
   & .spend__list { margin: 0; padding: 0; gap: 2px; }
   & .spend__item { padding: 2px 5px; }
   & .spend__delete { height: 26px; }
   & .spend__list-wrap .animated-scroll-list__gradient { height: 3px; }
-  & .spend__list-wrap .ds-empty { padding: 0; min-height: 0; }
+  & .spend__list-wrap .ds-empty { padding: 0; height: 100%; min-height: 0; justify-content: center; }
   & .spend__list-wrap :is(.ds-empty__art, .ds-empty__body) { display: none; }
-  & .spend__list-wrap .ds-empty__title { font-size: 13px; }
+  & .spend__list-wrap .ds-empty__title { font-size: 13px; font-weight: 400; color: var(--ink-2); }
   & .spend__trend, & .spend__trend > div { min-height: 0; height: 100%; padding: 0; }
   & .spend__chart-period { margin-bottom: 0; }
   & .spend__chart-plot { flex: 1; min-height: 0; height: auto; }
@@ -145,15 +234,53 @@
   .adaptive-widget[data-dense] .wc-row__meta > :not(.wc-row__weekday) { display: none; }
 }
 
-@container adaptive-widget (width < 205px) {
-  .adaptive-widget[data-dense] .adaptive-widget__inline .dashboard-widget-card--worldclock > .card__header {
-    padding-left: 5px;
-    padding-right: 36px;
+/* Use the actual tile height, including the intermediate laptop sizes. */
+.adaptive-widget[data-dense]:is([data-widget="world_clock"], [data-widget="widget-todos"], [data-widget="salary-earned"], [data-widget="spend"]) {
+  --tile-head: clamp(34px, 22cqh, 48px);
+  --tile-pad: clamp(10px, 8cqh, 18px);
+  --tile-gap: clamp(4px, 10cqh - 12px, 10px);
+  --tile-control: clamp(26px, 15cqh, 32px);
+  & > .adaptive-widget__expand {
+    top: calc(var(--tile-head) / 2 - 14px);
+    opacity: 1;
+    background: none;
+    border: none;
+    color: var(--ink-3);
   }
-  .adaptive-widget[data-dense] .adaptive-widget__inline .dashboard-widget-card--worldclock > .card__body {
-    padding: 0 8px 4px;
+  & > .adaptive-widget__expand:hover { background: var(--paper-raised); color: var(--ink-1); }
+  & .adaptive-widget__inline .card > .card__header {
+    height: var(--tile-head);
+    min-height: var(--tile-head);
+    padding: 0 39px 0 var(--tile-pad);
   }
-  .adaptive-widget[data-dense] .wc-hero { left: 4px; }
+  & .card__heading :is(.card__title, .card__eyebrow) { font-size: clamp(14px, 7.2cqh, 16px); }
+  & .adaptive-widget__inline .card > .card__body {
+    padding: 0 var(--tile-pad) clamp(7px, 12cqh - 12px, 16px);
+  }
+  & :is(.salary-icon-btn, .wc-add-icon-btn):not(:hover) { background: none; border-color: transparent; }
+}
+
+@container adaptive-widget (width < 208px) {
+  .adaptive-widget[data-dense][data-widget] { --tile-pad: 10px; }
+}
+
+@container adaptive-widget (width < 228px) {
+  .adaptive-widget[data-dense] {
+    & .dashboard-widget-card--worldclock .card__heading { padding-left: 18px; }
+    & .dashboard-widget-card--worldclock .card__heading .card__title { white-space: nowrap; font-size: 13px; }
+    & .wc-hero { top: calc(var(--tile-head) / 2 - 7px); width: 14px; height: 14px; }
+    & .wc-globe__icon { width: 14px; height: 14px; }
+    & .salary-earned__foot .salary-earned__meter { display: none; }
+    & .salary-earned__foot { flex-direction: row-reverse; }
+  }
+}
+
+@container adaptive-widget (width >= 228px) and (height >= 184px) {
+  .adaptive-widget[data-dense] {
+    & .salary-earned__top { row-gap: 6px; }
+    & .salary-earned__countdown { line-height: 1.45; }
+    & .salary-earned__shift { font-size: 14px; }
+  }
 }
 
 /* The default layout gives weather three of thirteen rows. */

@@ -9,7 +9,7 @@ export const widgetProfiles: Record<string, WidgetProfile> = {
   'widget-todos': { zh: '日常清单', en: 'Routines', hintZh: '日、周、月的小习惯', hintEn: 'Daily, weekly, monthly', icon: ListChecks, denseMin: { width: 264, height: 156 }, minWidth: 320, minHeight: 270 },
   spend: { zh: '日常开销', en: 'Spending', hintZh: '记下今天的一笔', hintEn: 'Make a little note of today', icon: Wallet, denseMin: { width: 264, height: 156 }, minWidth: 320, minHeight: 270, tone: 'clay' },
   translation: { zh: '翻译', en: 'Translate', hintZh: '随手译一段', hintEn: 'Across languages', icon: Languages, minWidth: 360, minHeight: 350 },
-  'salary-earned': { zh: '今日收入', en: 'Paid today', hintZh: '工作时间的价值', hintEn: 'The value of your time', icon: Coins, denseMin: { width: 172, height: 156 }, minWidth: 260, minHeight: 188, tone: 'clay' },
+  'salary-earned': { zh: '今日收入', en: 'Paid today', hintZh: '工作时间的价值', hintEn: 'The value of your time', icon: Coins, denseMin: { width: 172, height: 156 }, minWidth: 260, minHeight: 240, tone: 'clay' },
   'salary-price': { zh: '时间价格', en: 'Time price', hintZh: '用工作时间衡量价格', hintEn: 'A price, in working time', icon: Timer, minWidth: 300, minHeight: 320 },
   'salary-breaks': { zh: '带薪休息', en: 'Paid breaks', hintZh: '给自己留一点空白', hintEn: 'Leave a little breathing room', icon: Coffee, minWidth: 300, minHeight: 300 },
   bazi: { zh: '八字 · 今日', en: 'BaZi today', hintZh: '今日的观察与思考', hintEn: 'A daily reflection', icon: Compass, minWidth: 300, minHeight: 280 },

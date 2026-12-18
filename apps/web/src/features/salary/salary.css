@@ -374,6 +374,8 @@ li:hover .salary-row-end > :first-child,
   }
 }
 
+.salary-earned__meter,
+.salary-earned__duration,
 .salary-earned__percent {
   display: none;
 }

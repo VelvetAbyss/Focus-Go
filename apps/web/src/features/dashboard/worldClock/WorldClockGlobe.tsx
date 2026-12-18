@@ -1,3 +1,4 @@
+import { Globe2 } from 'lucide-react'
 import { useCallback, useMemo, useRef } from 'react'
 import { useThreeSurface } from '../../../shared/three/useThreeSurface'
 import { hex, mixRgb, type SurfaceModule } from '../../../shared/three/surface'
@@ -44,6 +45,7 @@ const WorldClockGlobe = ({ cities, highlightId, theme }: Props) => {
 
   return (
     <div className="wc-globe" data-status={status} aria-hidden="true">
+      <Globe2 className="wc-globe__icon" size={17} strokeWidth={1.6} />
       <canvas ref={canvasRef} className="wc-globe__canvas" />
     </div>
   )

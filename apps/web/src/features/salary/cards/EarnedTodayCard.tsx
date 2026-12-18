@@ -63,7 +63,17 @@ const EarnedTodayCard = () => {
     else if (pay !== null) parts.push(t('salary.countdown.payIn', { n: pay }))
     return parts
   })()
-  const countdownLine = countdown.length > 0 ? <p className="salary-meta salary-earned__countdown">{countdown.join(' · ')}</p> : null
+  const hasShiftCountdown = status?.phase === 'working' || status?.phase === 'lunch'
+  const countdownLine = countdown.length > 0 ? (
+    <p className="salary-meta salary-earned__countdown">
+      {countdown.map((part, index) => (
+        <span key={part} className={index === 0 && hasShiftCountdown ? 'salary-earned__shift' : undefined}>
+          {index > 0 && <span className="salary-earned__sep"> · </span>}
+          {part}
+        </span>
+      ))}
+    </p>
+  ) : null
 
   let body
   if (!settings || !status) {
@@ -82,36 +92,44 @@ const EarnedTodayCard = () => {
     )
   } else {
     const percent = Math.floor(status.progress * 100)
-    const worked = t('salary.earned.worked', { duration: formatWorkDuration(status.paidMs / 1000, t) })
+    const duration = formatWorkDuration(status.paidMs / 1000, t)
+    const worked = t('salary.earned.worked', { duration })
+    const paidMinutes = Math.floor(status.paidMs / 60_000)
+    const shortDuration = paidMinutes >= 60 && paidMinutes % 60 !== 0
+      ? t('salary.duration.compact', { h: Math.floor(paidMinutes / 60), m: paidMinutes % 60 })
+      : duration
     const meta =
       status.phase === 'working'
-        ? [t('salary.earned.perSecond', { amount: formatRate(status.rate, symbol, language) }), worked]
+        ? t('salary.earned.perSecond', { amount: formatRate(status.rate, symbol, language) })
         : status.phase === 'before'
-          ? [t('salary.earned.startsAt', { time: formatTimeOfDay(status.start) })]
+          ? t('salary.earned.startsAt', { time: formatTimeOfDay(status.start) })
           : status.phase === 'lunch'
-            ? [t('salary.earned.lunch', { time: formatTimeOfDay(status.segments[1]?.[0] ?? status.end) }), worked]
-            : [t('salary.earned.done'), worked]
+            ? t('salary.earned.lunch', { time: formatTimeOfDay(status.segments[1]?.[0] ?? status.end) })
+            : t('salary.earned.done')
     body = (
       <div className="salary-earned" data-phase={status.phase}>
         <div className="salary-earned__top">
           <div className="salary-earned__figures">
-            <p className="salary-earned__amount" aria-label={t('salary.earned.aria', { amount: money(status.earned) })}>
+            <p className="salary-earned__amount" data-long={status.earned >= 1000 || undefined} aria-label={t('salary.earned.aria', { amount: money(status.earned) })}>
               <span className="salary-earned__currency" aria-hidden="true">
                 {symbol}
               </span>
               <AppNumber value={status.earned} format={MONEY_FORMAT} trend={1} aria-hidden />
             </p>
-            {meta.map((line) => (
-              <p key={line} className="salary-meta">
-                {line}
+            <p className="salary-meta">{meta}</p>
+            {status.phase !== 'before' && (
+              <p className="salary-meta">
+                <span className="salary-earned__worked">{worked}</span>
+                <span className="salary-earned__duration" title={worked}>{shortDuration}</span>
               </p>
-            ))}
+            )}
           </div>
           {gridParams ? <GridCanvas params={gridParams} className="salary-grid--day" /> : null}
         </div>
         <p className="salary-meta salary-meta--split salary-earned__foot">
           <span className="salary-earned__progress">{t('salary.earned.progress', { percent })}</span>
           <span className="salary-earned__percent" aria-hidden="true">{percent}%</span>
+          <span className="salary-earned__meter" aria-hidden="true"><i style={{ width: percent + '%' }} /></span>
           <span>{t('salary.earned.expected', { amount: money(status.expected) })}</span>
         </p>
         {countdownLine}

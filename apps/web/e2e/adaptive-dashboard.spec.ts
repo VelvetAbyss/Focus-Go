@@ -66,6 +66,11 @@ test('all 22 widgets fit phone, tablet, desktop, portrait and landscape; each op
     for (const [width,height] of dimensions) {
       await page.setViewportSize({width,height})
       await page.waitForTimeout(180)
+      // A resize can still be waiting on ResizeObserver when switching tabs.
+      await expect.poll(async () => {
+        const { tiles } = await geometry(page)
+        return tiles.length === count && tiles.every(tile => tile.inBounds)
+      }, { message: `${tab} ${width} off canvas` }).toBe(true)
       const result=await geometry(page)
       evidence.push({tab,...result})
       expect(result.bodyOverflow,`${tab} ${width} horizontal overflow`).toBe(false)
@@ -310,17 +315,36 @@ test('six widgets stay usable on a short laptop without scrolling the desk', asy
   await expect(page.locator('.wc-rows .wc-row')).toHaveCount(3, { timeout: 20_000 })
   const routines = page.locator('[data-widget="widget-todos"]')
   const spend = page.locator('[data-widget="spend"]')
-  for (const [width, height] of [[1512, 748], [1440, 720], [1512, 768]]) {
+  for (const [width, height] of [[1512, 748], [1440, 720], [1512, 768], [1902, 921], [1920, 928]]) {
     await page.setViewportSize({ width, height })
     await expect(page.locator('.adaptive-widget[data-mode="full"]')).toHaveCount(6)
     for (const selector of [
       '.weather-card__refresh', '.weather-card__days', '.wc-globe', '.wc-rows__list',
       '.salary-grid--day', '.salary-earned__foot', '.salary-earned__countdown',
       '.widget-todos__tabs', '.widget-todos__item', '.widget-todos-card .tasks-fg__add-btn',
-      '.spend-fg__tabs', '.spend__form',
+      '.spend-fg__tabs', '.spend__amount-row--main', '.spend__form',
+      '.wc-rows .wc-row:last-child .wc-strip', '.salary-earned__countdown > span:last-child',
     ]) {
       await expect(page.locator(selector).first()).toBeInViewport({ ratio: 0.99 })
     }
+    // All controls can intersect the viewport and still overlap each other.
+    await expect.poll(() => page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+      const clock = '[data-widget="world_clock"]'
+      const globe = box('.wc-globe__icon')
+      const lastStrip = box('.wc-rows .wc-row:last-child .wc-strip')
+      const routineInset = box('[data-widget="widget-todos"]').bottom - box('.widget-todos-card .tasks-workspace-composer-field').bottom
+      const spendInset = box('[data-widget="spend"]').bottom - box('.spend__form').bottom
+      return {
+        clockTitleClear: globe.right <= box(clock + ' .card__title').left && globe.bottom <= box('.wc-axis').top,
+        clockRowsDistributed: box(clock).bottom - lastStrip.bottom < 32,
+        spendTitleClear: box('[data-widget="spend"] .card__title').right < box('.spend-fg__tabs').left,
+        alignedForms: Math.abs(routineInset - spendInset) <= 2,
+        countdownFits: box('.salary-earned__countdown').bottom <= box('[data-widget="salary-earned"]').bottom - 4,
+      }
+    })).toEqual({
+      clockTitleClear: true, clockRowsDistributed: true, spendTitleClear: true, alignedForms: true, countdownFits: true,
+    })
     const bounds = await geometry(page)
     expect(bounds.tiles.every(tile => tile.inBounds)).toBe(true)
     expect(bounds.bodyOverflow || bounds.routeOverflow).toBe(false)
