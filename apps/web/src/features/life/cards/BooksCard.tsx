@@ -39,6 +39,7 @@ const BooksCard = () => {
   const { t } = useLifeI18n()
   const [open, setOpen] = useState(false)
   const [books, setBooks] = useState<BookItem[]>([])
+  const [shelf, setShelf] = useState<'all' | BookItem['status']>('all')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<RemoteBookCandidate[]>([])
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null)
@@ -56,7 +57,8 @@ const BooksCard = () => {
     return result
   }
 
-  const selectedBook = useMemo(() => books.find((item) => item.id === selectedBookId) ?? null, [books, selectedBookId])
+  const visibleBooks = shelf === 'all' ? books : books.filter(book => book.status === shelf)
+  const selectedBook = visibleBooks.find(book => book.id === selectedBookId) ?? visibleBooks[0] ?? null
   const expanded = useContext(WidgetExpandedContext)
   const designModel = useMemo(() => buildLibraryPresentationModel(books, t, expanded ? books.length : 3), [books, t, expanded])
 
@@ -67,7 +69,6 @@ const BooksCard = () => {
       setLoading(true)
       const rows = await booksRepo.list()
       setBooks(rows)
-      setSelectedBookId((current) => current ?? rows[0]?.id ?? null)
       setLoading(false)
     }
     void loadBooks()
@@ -155,11 +156,15 @@ const BooksCard = () => {
       setBooks((current) => {
         const existing = current.find(item => item.id === saved.id)
         const book = existing ? { ...saved, reflection: existing.reflection } : saved
+        if (search.signal.aborted) {
+          return existing ? current.map(item => item.id === saved.id ? book : item) : [...current, saved]
+        }
         return [book, ...current.filter(item => item.id !== saved.id)]
       })
       if (searchRef.current === search) {
         clearSearch()
         setQuery('')
+        setShelf(current => current === saved.status ? current : 'all')
         setSelectedBookId(saved.id)
       }
     } catch {
@@ -190,9 +195,13 @@ const BooksCard = () => {
 
   const handleRemove = async (id: string) => {
     clearSearch()
-    await enqueue(() => booksRepo.remove(id))
-    setBooks((current) => current.filter((item) => item.id !== id))
-    setSelectedBookId((current) => current === id ? books.find(book => book.id !== id)?.id ?? null : current)
+    try {
+      await enqueue(() => booksRepo.remove(id))
+      setBooks(current => current.filter(book => book.id !== id))
+      setSelectedBookId(current => current === id ? null : current)
+    } catch {
+      setError(t('life.library.saveFailed'))
+    }
   }
 
   return (
@@ -200,7 +209,9 @@ const BooksCard = () => {
       model={designModel}
       books={books}
       selectedBook={selectedBook}
-      selectedBookId={selectedBookId}
+      visibleBooks={visibleBooks}
+      shelf={shelf}
+      onShelfChange={setShelf}
       open={open}
       loading={loading}
       query={query}
@@ -214,14 +225,14 @@ const BooksCard = () => {
       }))}
       addingCandidateId={addingCandidateId}
       onOpen={() => setOpen(true)}
-      onClose={() => { clearSearch(); setOpen(false) }}
+      onClose={() => { clearSearch(); setShelf('all'); setOpen(false) }}
       onQueryChange={(value) => { clearSearch(); setQuery(value) }}
       onSearch={() => void handleSearch()}
       onQuickAdd={() => void handleQuickAdd()}
       onClearResults={clearSearch}
       onSelectBook={setSelectedBookId}
       onAddBook={(id) => void handleAddBook(id)}
-      onPatchBook={(patch) => void handleBookPatch(patch)}
+      onPatchBook={handleBookPatch}
       onRemoveBook={(id) => void handleRemove(id)}
     />
   )

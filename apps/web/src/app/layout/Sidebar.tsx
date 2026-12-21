@@ -151,17 +151,7 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
   const [savedOrder, setSavedOrder] = useState<string[]>(() => readSidebarOrder())
   const isAdmin = useIsAdmin()
   const { pathname } = useLocation()
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const current = document.querySelector<HTMLElement>('.focus-sidebar__nav:not(.focus-sidebar__nav--system) .is-active')
-      const nav = current?.closest('nav')
-      if (!nav || !current) return
-      const row = current.getBoundingClientRect(), bounds = nav.getBoundingClientRect()
-      if (row.bottom > bounds.bottom - 22) nav.scrollTop += row.bottom - bounds.bottom + 22
-      else if (row.top < bounds.top) nav.scrollTop -= bounds.top - row.top
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [pathname, collapsed])
+  const [mainNav, setMainNav] = useState<HTMLElement | null>(null)
   const [dragNavReady, setDragNavReady] = useState(false)
 
   // The static list and the lazy sortable list render different DOM nodes.
@@ -169,6 +159,7 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
   const savedNav = useRef<{ scrollTop: number; href?: string }>({ scrollTop: 0 })
   const navRef = useCallback((nav: HTMLElement | null) => {
     if (!nav) return
+    setMainNav(nav)
     const { scrollTop, href } = savedNav.current
     nav.scrollTop = scrollTop
     if (href && document.activeElement === document.body) {
@@ -277,6 +268,32 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
       ids.map((id) => visibleItemMap.get(id)).filter((item): item is SidebarNavItem => Boolean(item))
     return [resolve(main), resolve(system)]
   }, [mergedOrder, visibleItemMap])
+
+  const navOrder = orderedVisibleItems.map(item => item.id).join(',')
+  useEffect(() => {
+    if (!mainNav || drawer) return
+    const sidebar = mainNav.closest('aside')
+    if (!sidebar) return
+    const reveal = () => {
+      // In short windows the entire sidebar scrolls instead of the list.
+      const scroller = getComputedStyle(mainNav).overflowY === 'visible' ? sidebar : mainNav
+      const current = scroller.querySelector<HTMLElement>(':focus')
+        ?? mainNav.querySelector<HTMLElement>('.focus-sidebar__item.is-active')
+      if (!current || mainNav.querySelector('.is-dragging')) return
+      const row = current.getBoundingClientRect(), bounds = scroller.getBoundingClientRect()
+      const inset = parseFloat(getComputedStyle(mainNav).scrollPaddingTop) || 0
+      if (row.bottom > bounds.bottom - inset) scroller.scrollTop += row.bottom - bounds.bottom + inset
+      else if (row.top < bounds.top + inset) scroller.scrollTop -= bounds.top + inset - row.top
+    }
+    const frame = requestAnimationFrame(reveal)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal)
+    observer?.observe(mainNav)
+    observer?.observe(sidebar)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+    }
+  }, [mainNav, drawer, pathname, navOrder])
 
   const handleOrderChange = (activeId: string, overId: string) => {
     const nextOrder = moveSidebarOrder(mergedOrder, activeId, overId)

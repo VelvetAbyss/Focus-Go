@@ -5,7 +5,8 @@ import {
   closestCenter,
   DndContext,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -68,12 +69,14 @@ const SortableSidebarItem = ({ item, collapsed }: SortableSidebarItemProps) => {
 
 const SidebarDndNav = ({ navRef, items, collapsed, ariaLabel, onOrderChange }: SidebarDndNavProps) => {
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: {
         delay: 300,
         tolerance: 8,
       },
     }),
+    // Touch scrolling stays native until a long press picks up the link.
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
     useSensor(KeyboardSensor, {
       // Enter follows the native link. Space picks it up for reordering.
       keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter', 'Tab'] },
