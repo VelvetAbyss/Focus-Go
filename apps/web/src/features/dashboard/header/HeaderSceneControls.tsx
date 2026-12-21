@@ -5,8 +5,8 @@ import { useI18n } from '../../../shared/i18n/useI18n'
 import type { HeaderScene } from './useHeaderScene'
 import { TRAIN_DEFAULTS, TRAIN_RANGES, SPRING_DEFAULTS, SPRING_RANGES, type TrainSetting, type SpringNumericSetting, type HeaderScenePatch } from './sceneSettings'
 
-export default function HeaderSceneControls({ scene, update, reduced }: {
-  scene: HeaderScene; update: (patch: HeaderScenePatch) => void; reduced: boolean
+export default function HeaderSceneControls({ scene, update, reduced, deskFits }: {
+  scene: HeaderScene; update: (patch: HeaderScenePatch) => void; reduced: boolean; deskFits: boolean
 }) {
   const { language } = useI18n()
   const zh = language === 'zh'
@@ -66,6 +66,11 @@ export default function HeaderSceneControls({ scene, update, reduced }: {
             <button type="button" aria-pressed={spring} onClick={() => update({ mode: 'spring' })}><Flower2 size={18} aria-hidden="true" /><span>{zh ? '春日田野' : 'Spring fields'}</span></button>
             <button type="button" aria-pressed={scene.mode === 'desk'} onClick={() => update({ mode: 'desk' })}><LampDesk size={18} aria-hidden="true" /><span>{zh ? '桌面摆件' : 'Desk objects'}</span></button>
           </div>
+          {scene.mode === 'desk' && !deskFits && (
+            <p role="status" className="dash-scene-space-hint">
+              {zh ? '已选桌面摆件。顶栏空间不足，放大窗口后会自动显示。' : 'Desk objects selected. They’ll appear when the header has more room.'}
+            </p>
+          )}
           {scene.mode !== 'desk' && <>
             {!spring && <><div className="dash-scene-popover__label">{zh ? '沿途光景' : 'Along the way'}</div>
             <div className="dash-scene-palettes" role="group" aria-label={zh ? '列车配色' : 'Train palette'}>

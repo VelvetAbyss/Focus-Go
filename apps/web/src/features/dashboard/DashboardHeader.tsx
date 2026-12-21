@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useRef, useState } from 'react'
-import { Bookmark, BookmarkCheck, Check, LayoutGrid, Plus, RefreshCw } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Check, LayoutGrid, PencilLine, Plus, RefreshCw } from 'lucide-react'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { useToday } from '../../shared/hooks/useToday'
 import { DiscoveryNewBadge } from '../../shared/ui/DiscoveryNewBadge'
@@ -90,6 +90,7 @@ const DashboardHeader = ({
 }: DashboardHeaderProps) => {
   const { language, t } = useI18n()
   const [scene, updateScene] = useHeaderScene()
+  const [deskFits, setDeskFits] = useState(true)
   const reducedMotion = useSceneReducedMotion()
   const theme = useThemeMode()
   const trainPalette = scene.palette === 'auto' ? (theme === 'dark' ? 'night' : 'sunset') : scene.palette
@@ -304,7 +305,8 @@ const DashboardHeader = ({
         {navigationHost ? createPortal(navigation, navigationHost) : navigation}
 
         <div className="dash-toolbar__actions">
-          <HeaderSceneControls scene={scene} update={updateScene} reduced={reducedMotion} />
+          <span className="dash-toolbar__notes-slot" aria-hidden="true"><PencilLine size={17} /></span>
+          <HeaderSceneControls scene={scene} update={updateScene} reduced={reducedMotion} deskFits={deskFits} />
           {showLayoutActions ? <>
             {layoutEdit ? (
               <button
@@ -334,7 +336,7 @@ const DashboardHeader = ({
           </> : null}
         </div>
       </div>
-      {scene.mode === 'desk' && <DeskProps headerRef={headerRef} />}
+      {scene.mode === 'desk' && <DeskProps headerRef={headerRef} viewsInHeader={!navigationHost} onFitChange={setDeskFits} />}
     </header>
   )
 }

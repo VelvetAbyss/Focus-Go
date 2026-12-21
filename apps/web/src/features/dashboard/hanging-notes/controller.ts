@@ -115,7 +115,9 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
     }
     function localViewport() {
         const rect = root.getBoundingClientRect(), zoom = rect.width / Math.max(1, root.clientWidth), view = visibleViewport();
-        return { top: (view.top - rect.top) / zoom, bottom: (view.bottom - rect.top) / zoom };
+        const nav = dashboard.querySelector('.dashboard-bottom-navigation');
+        const bottom = nav?.getClientRects().length ? Math.min(nav.getBoundingClientRect().top, view.bottom) : view.bottom;
+        return { top: (view.top - rect.top) / zoom, bottom: (bottom - rect.top) / zoom };
     }
     const media = matchMedia('(prefers-reduced-motion: reduce)');
     let reduced = media.matches || document.documentElement.dataset.motion === 'reduce', paused = false;
@@ -134,7 +136,10 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
     const bodies = new Map<string, Body>();
     const pendulum = { angle: -.025, velocity: 0, extension: 0, ev: 0, paper: -.015, pv: 0, flutter: 0, hovered: false };
     const byId = (id: string | null | undefined) => notes.find(n => n.id === id);
-    const hanging = () => notes.filter(n => !n.pin && !(drag?.created && drag.body?.id === n.id));
+    let compact = false;
+    // The toolbar opens one list, including pins hidden by the compact layout.
+    // Never remove the saved desktop coordinates just to show a pin here.
+    const hanging = () => notes.filter(n => (compact || !n.pin) && !(drag?.created && drag.body?.id === n.id));
     const front = () => hanging().find(n => n.id === frontId) || hanging()[0];
     const stackPoint = () => ({ x: geometry.ax + Math.sin(pendulum.angle) * (geometry.length + pendulum.extension), y: geometry.ay + Math.cos(pendulum.angle) * (geometry.length + pendulum.extension) });
     const restPoint = () => ({ x: geometry.ax + Math.sin(elapsed * 1.2) * (reduced || paused ? 0 : 1.1), y: geometry.ay + geometry.length });
@@ -159,7 +164,8 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
     }
     function positionToast() {
         const view = localViewport();
-        $('#fg-notes-toast').style.top = `${Math.max(12, Math.min(geometry.h, view.bottom) - 76)}px`;
+        const message = $('#fg-notes-toast');
+        message.style.top = `${Math.max(view.top + 8, Math.min(geometry.h, view.bottom) - message.offsetHeight - 12)}px`;
     }
     function saveStatus() {
         $<HTMLButtonElement>('#fg-notes-save-status').textContent = saving ? copy('保存中…') : storageOK ? copy('已保存') : copy('尚未保存，点击重试');
@@ -227,7 +233,13 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         $('#fg-notes-back-one').style.visibility = list.length > 1 ? 'visible' : 'hidden';
         $('#fg-notes-back-two').style.visibility = list.length > 2 ? 'visible' : 'hidden';
         stack.dataset.noteId = frontId || '';
-        stack.setAttribute('aria-description', copy('一次取下最上面一张。明显拉远并保持片刻才会断绳；取下的纸可拖回这里重新挂上。'));
+        if (compact) {
+            stack.removeAttribute('aria-description');
+            if (note)
+                stack.setAttribute('aria-label', copy('打开便签：') + (note.text || copy('空白便签')));
+        }
+        else
+            stack.setAttribute('aria-description', copy('一次取下最上面一张。明显拉远并保持片刻才会断绳；取下的纸可拖回这里重新挂上。'));
         $('#fg-notes-placement-action').textContent = copy('取下这一张');
         $<HTMLButtonElement>('#fg-notes-placement-action').disabled = !note || !!byId(editId)?.pin;
         const count = notes.filter(n => n.pin).length;
@@ -252,10 +264,11 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         input.value = note.text;
         $('#fg-notes-char-count').textContent = `${note.text.length} / 500`;
         const list = hanging(), index = list.findIndex(n => n.id === note.id);
-        $('#fg-notes-page-count').textContent = note.pin ? copy('已钉在桌面') : `${index + 1} / ${list.length}`;
-        $<HTMLButtonElement>('#fg-notes-prev-note').disabled = $<HTMLButtonElement>('#fg-notes-next-note').disabled = !!note.pin || list.length < 2;
-        $('#fg-notes-return-note').hidden = !note.pin;
-        detail.classList.toggle('is-pinned-detail', !!note.pin);
+        const separatePin = !compact && !!note.pin;
+        $('#fg-notes-page-count').textContent = separatePin ? copy('已钉在桌面') : `${index + 1} / ${list.length}`;
+        $<HTMLButtonElement>('#fg-notes-prev-note').disabled = $<HTMLButtonElement>('#fg-notes-next-note').disabled = separatePin || list.length < 2;
+        $('#fg-notes-return-note').hidden = !separatePin;
+        detail.classList.toggle('is-pinned-detail', separatePin);
         root.querySelectorAll<HTMLElement>('[data-color]').forEach(el => { const active = el.dataset.color === note.color; el.classList.toggle('selected', active); el.setAttribute('aria-pressed', String(active)); });
         saveStatus();
     }
@@ -299,6 +312,24 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         const anchor = dashboard.querySelector('.dash-notes-anchor');
         if (!w || !h || !anchor)
             return;
+        const key = dashboard.querySelector('.dash-toolbar__notes-slot');
+        const wasCompact = compact;
+        compact = !!key?.getClientRects().length;
+        stage.classList.toggle('is-compact', compact);
+        if (compact !== wasCompact) {
+            if (compact) {
+                cancelDrag();
+                endAnchor(true);
+                stack.removeAttribute('aria-describedby');
+            }
+            else
+                stack.setAttribute('aria-describedby', 'fg-notes-gesture-hint');
+        }
+        if (compact && key) {
+            const rect = localBox(key);
+            stack.style.setProperty('--note-key-x', `${rect.left}px`);
+            stack.style.setProperty('--note-key-y', `${rect.top}px`);
+        }
         const slot = localBox(anchor), q = dashboard.querySelector('.dash-hero__quote');
         defaultAnchorX = (slot.left + slot.right) / 2;
         geometry = { w, h, scale: .4, ax: defaultAnchorX, ay: slot.top + 4, length: 25, quote: q ? localBox(q) : null };
@@ -314,8 +345,14 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
             body.angle = note.pin.tilt;
             renderBody(body);
         }
+        if (editId && compact !== wasCompact) {
+            setEditorSource(compact ? stack : bodies.get(editId)?.el || stack);
+            updateEditor();
+        }
         if (editId)
             positionEditor();
+        if (!$('#fg-notes-toast').hidden)
+            positionToast();
         updateUI();
         render();
         wake();
@@ -422,6 +459,13 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
     function positionEditor() {
         const body = bodies.get(editId ?? ''), point = body || { x: geometry.ax, y: geometry.ay + 34 };
         const view = localViewport();
+        if (compact) {
+            detail.style.left = '8px';
+            detail.style.top = `${Math.max(0, view.top) + 8}px`;
+            detail.style.width = `${Math.min(390, geometry.w - 16)}px`;
+            detail.style.maxHeight = `${Math.max(100, view.bottom - view.top - 16)}px`;
+            return;
+        }
         detail.style.maxHeight = `${Math.max(100, view.bottom - view.top - 24)}px`;
         const width = Math.min(330, geometry.w - 24), height = detail.hidden ? 375 : detail.offsetHeight;
         let left = clamp(point.x - width / 2, 12, geometry.w - width - 12);
@@ -437,6 +481,17 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         detail.style.top = `${top}px`;
         detail.style.width = `${width}px`;
     }
+    function setEditorSource(source: HTMLElement) {
+        if (editorSource && editorSource !== source) {
+            editorSource.inert = false;
+            editorSource.classList.remove('is-editing');
+            editorSource.setAttribute('aria-expanded', 'false');
+        }
+        editorSource = source;
+        source.inert = true;
+        source.classList.add('is-editing');
+        source.setAttribute('aria-expanded', 'true');
+    }
     function openEditor(id = front()?.id, focusText = false) {
         if (!id) {
             addNote();
@@ -447,18 +502,16 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         const note = byId(id);
         if (!note)
             return;
-        if (!note.pin)
+        if (compact || !note.pin)
             frontId = id;
-        editorSource = bodies.get(id)?.el || stack;
-        const from = animationRect(editorSource);
+        const source = compact ? stack : bodies.get(id)?.el || stack;
+        const from = animationRect(source);
         editId = id;
         detail.hidden = false;
         updateUI();
         updateEditor();
         positionEditor();
-        editorSource.inert = true;
-        editorSource.classList.add('is-editing');
-        editorSource.setAttribute('aria-expanded', 'true');
+        setEditorSource(source);
         stage.classList.add('is-open');
         if (!reduced) {
             transition?.cancel();
@@ -487,7 +540,7 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         render();
         if (source?.isConnected) {
             const to = animationRect(source);
-            if (!reduced) {
+            if (!reduced && !compact) {
                 const scale = Math.min(2, from.width / to.width);
                 const [originX, originY] = getComputedStyle(source).transformOrigin.split(' ').map(Number.parseFloat);
                 const centerX = to.x + to.width / 2;
@@ -522,7 +575,7 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         openEditor(note.id, true);
     }
     function turnPage(direction: number) {
-        if (!editId || byId(editId)?.pin)
+        if (!editId || (!compact && byId(editId)?.pin))
             return;
         const list = hanging();
         if (list.length < 2)
@@ -659,6 +712,7 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         wake();
     }
     function pointerDown(event: PointerEvent, body: Body | null = null) {
+        if (compact) return;
         if (anchorDrag) return;
         if (event.button !== 0 || drag || event.isPrimary === false)
             return;
@@ -990,7 +1044,7 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
         for (let i = 0; i < 4; i++)
             simulate(dt / 4);
         render();
-        if ((!paused && !reduced && hanging().length) || drag || snap || transition?.playState === 'running')
+        if ((!compact && !paused && !reduced && hanging().length) || drag || snap || transition?.playState === 'running')
             wake();
     }
     function wake() { if (!disposed && frame === undefined && !document.hidden)
@@ -998,7 +1052,7 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
     bindPaper(stack);
     listen($('#fg-notes-placement-action'), 'click', () => {
         const id = editId || front()?.id;
-        if (!id || byId(id)?.pin)
+        if (compact || !id || byId(id)?.pin)
             return;
         closeEditor(false);
         frontId = id;
@@ -1074,6 +1128,9 @@ export function createHangingNotes(root: HTMLElement, initial: HangingNote[], on
     const header = dashboard.querySelector('.dash-header');
     if (header)
         observer.observe(header);
+    const actions = dashboard.querySelector('.dash-toolbar__actions');
+    if (actions)
+        observer.observe(actions);
     // Quotes and scenery framing can move the hanger without resizing the header.
     const headerObserver = new MutationObserver(() => measure());
     if (header)

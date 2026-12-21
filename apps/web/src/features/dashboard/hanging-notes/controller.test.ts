@@ -28,6 +28,28 @@ beforeEach(() => {
 afterEach(() => { engine?.destroy(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('hanging note interaction state', () => {
+  it('edits a pin from the compact stack without changing its saved position', async () => {
+    const key = document.createElement('span')
+    key.className = 'dash-toolbar__notes-slot'
+    document.querySelector('header')!.append(key)
+    const visible = vi.spyOn(key, 'getClientRects').mockReturnValue([key.getBoundingClientRect()] as unknown as DOMRectList)
+    const pin = { u: .27, y: 194, tilt: -.07 }
+    const save = vi.fn().mockResolvedValue(undefined)
+    engine = createHangingNotes(root, [{ ...a, pin }], save)
+    click('paper-stack')
+    expect((get('note-text') as HTMLTextAreaElement).value).toBe('A')
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.input(get('note-text'), { target: { value: 'Revised' } })
+    await flush()
+    expect(save.mock.calls[0][0]).toEqual([{ ...a, pin, text: 'Revised' }])
+    visible.mockRestore()
+    fireEvent(window, new Event('resize'))
+    expect(get('return-note').hidden).toBe(false)
+    click('close-note')
+    expect(root.dataset.hangingCount).toBe('0')
+    expect(root.dataset.pinnedCount).toBe('1')
+  })
+
   it.each(['ArrowLeft', 'ArrowRight', 'Home', 'End', 'reset'])('requires sign-in before changing the anchor with %s', async key => {
     let allowed = false
     const save = vi.fn().mockResolvedValue(undefined)
