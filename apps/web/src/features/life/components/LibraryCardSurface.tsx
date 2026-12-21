@@ -38,6 +38,7 @@ type Props = {
   onQuickAdd: () => void
   onClearResults: () => void
   onSelectBook: (id: string) => void
+  onDetailInteraction: () => void
   onAddBook: (id: string) => void
   onPatchBook: (patch: Partial<BookItem>) => Promise<void> | void
   onRemoveBook: (id: string) => void
@@ -228,6 +229,7 @@ export const LibraryCardSurface = ({
   onQuickAdd,
   onClearResults,
   onSelectBook,
+  onDetailInteraction,
   onAddBook,
   onPatchBook,
   onRemoveBook,
@@ -535,7 +537,8 @@ export const LibraryCardSurface = ({
 
             <div style={{ display: 'flex', minWidth: 0, minHeight: 0, flex: 1, flexDirection: 'column', overflow: 'hidden' }}>
               {selectedBook ? (
-                <div key={selectedBook.id} className="life-library-book">
+                <div key={selectedBook.id} className="life-library-book"
+                  onPointerDownCapture={onDetailInteraction} onFocusCapture={onDetailInteraction}>
                   <div className="life-library-heading">
                     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', opacity: 0.07 }}>
                       {selectedBook.coverUrl ? <img src={selectedBook.coverUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(24px)', transform: 'scale(1.1)' }} /> : null}

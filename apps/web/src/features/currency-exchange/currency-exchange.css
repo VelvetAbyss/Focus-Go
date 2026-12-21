@@ -29,7 +29,7 @@
 .currency-results-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 22px 0 12px; }
 .currency-results-head h3, .currency-results-head .currency-add { margin: 0; }
 .currency-results-head .currency-add { min-width: 0; gap: 4px; }
-.currency-results-head .currency-add select { width: 116px; flex: 0 1 auto; padding: 8px 20px 8px 8px; font-size: 13px; }
+.currency-results-head .currency-add select { width: 152px; min-width: 0; flex: 0 1 auto; padding: 8px 20px 8px 8px; font-size: 13px; }
 .currency-results-head .currency-add button { padding: 6px; font-size: 13px; }
 .currency-row-select strong { display: inline-flex; align-items: center; gap: 4px; }
 .currency-row-select[aria-pressed=true] strong { color: var(--accent); }
@@ -41,6 +41,12 @@
 @media (hover: hover) {
   .currency-row:not(:hover, :focus-within) .currency-remove { opacity: 0; }
 }
-@container (max-width: 330px) {
-  .currency-results-head .currency-add select { width: 94px; }
+@container (max-width: 370px) {
+  .currency-results-head .currency-add { width: 100%; }
+  .currency-results-head .currency-add select { flex: 1; }
+}
+@container (max-width: 245px) {
+  .currency-input { flex-wrap: wrap; }
+  .currency-input input, .currency-input select { flex-basis: 100%; }
+  .currency-input select { border-left: 0; border-top: 1px solid var(--rule); }
 }

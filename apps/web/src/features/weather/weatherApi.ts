@@ -151,9 +151,9 @@ export async function searchCityLocation(city: string): Promise<WeatherLocation 
   return null
 }
 
-export async function reverseGeocodeLocation(latitude: number, longitude: number): Promise<WeatherLocation | null> {
+export async function reverseGeocodeLocation(latitude: number, longitude: number, signal?: AbortSignal): Promise<WeatherLocation | null> {
   const response = await fetchWeatherJson<OpenMeteoGeocodeResponse>(
-    `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${latitude}&longitude=${longitude}&count=1&language=en&format=json`
+    `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${latitude}&longitude=${longitude}&count=1&language=en&format=json`, signal
   )
   const match = response.results?.[0]
   if (!match || typeof match.name !== 'string') return null
@@ -197,10 +197,11 @@ function wttrCodeToWmoCode(code: number): number {
 
 async function fetchThreeDayForecastFallback(
   location: WeatherLocation,
-  unit: TemperatureUnit
+  unit: TemperatureUnit,
+  signal?: AbortSignal,
 ): Promise<WeatherForecast> {
   const response = await fetchWeatherJson<WttrForecastResponse>(
-    `https://wttr.in/${location.latitude},${location.longitude}?format=j1`
+    `https://wttr.in/${location.latitude},${location.longitude}?format=j1`, signal
   )
   const days = response.weather ?? []
   if (!days.length) throw new Error('wttr.in: empty response')
@@ -239,11 +240,12 @@ async function fetchThreeDayForecastFallback(
 
 export async function fetchThreeDayForecast(
   location: WeatherLocation,
-  unit: TemperatureUnit
+  unit: TemperatureUnit,
+  signal?: AbortSignal,
 ): Promise<WeatherForecast> {
   try {
     const response = await fetchWeatherJson<OpenMeteoForecastResponse>(
-      `https://api.open-meteo.com/v1/forecast?latitude=${location.latitude}&longitude=${location.longitude}&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max&forecast_days=3&timezone=auto&temperature_unit=${unit}&wind_speed_unit=${unit === 'fahrenheit' ? 'mph' : 'kmh'}`
+      `https://api.open-meteo.com/v1/forecast?latitude=${location.latitude}&longitude=${location.longitude}&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max&forecast_days=3&timezone=auto&temperature_unit=${unit}&wind_speed_unit=${unit === 'fahrenheit' ? 'mph' : 'kmh'}`, signal
     )
     const times = response.daily?.time ?? []
     const codes = response.daily?.weather_code ?? []
@@ -283,7 +285,8 @@ export async function fetchThreeDayForecast(
         }
       : null
     return { current, days }
-  } catch {
-    return fetchThreeDayForecastFallback(location, unit)
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return fetchThreeDayForecastFallback(location, unit, signal)
   }
 }

@@ -141,3 +141,56 @@ test('library: filter by shelf, keep a drag on the original book, and recover ke
   await expect(rows).toHaveCount(1)
   await expect(title).toHaveText('样书乙')
 })
+
+test('library: a slow import finishes without taking focus from a newer selection', async ({ page }) => {
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.startsWith('/api/')) return route.fulfill({ json: null })
+    if (['localhost', '127.0.0.1'].includes(url.hostname)) return route.continue()
+    return route.abort()
+  })
+  await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'zh'))
+  await page.route('https://www.googleapis.com/books/**', route => route.fulfill({
+    json: { items: [{ id: 'slow', volumeInfo: { title: '样书乙', authors: ['作者乙'], publisher: '测试出版社' } }] },
+  }))
+  await page.route('https://gutendex.com/**', route => route.fulfill({ json: { results: [] } }))
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('https://api.crossref.org/**', async route => {
+    await pending
+    await route.fulfill({ json: { message: { items: [] } } })
+  })
+  await page.goto('/')
+  await page.getByRole('tab', { name: '生活', exact: true }).click()
+  await page.locator('[data-widget="library"] > button').click()
+  const quick = page.locator('.widget-detail .life-quick-add--library input')
+  for (const letter of ['乙', '甲']) {
+    await quick.fill('样书' + letter + ' / 作者' + letter)
+    await quick.press('Enter')
+    await expect(quick).toHaveValue('')
+  }
+  await page.locator('.widget-detail .life-library-open').click()
+  const panel = page.locator('.life-modal__panel')
+  const search = panel.locator('.life-library-search input')
+  const book = (letter: string) => panel.locator('.life-sidebar-item').filter({ hasText: '样书' + letter }).locator('button').first()
+  const reflection = panel.locator('textarea')
+  await book('乙').click()
+  await search.fill('样书乙')
+  await search.press('Enter')
+  const requested = page.waitForRequest('https://api.crossref.org/**')
+  await panel.getByRole('button', { name: '添加', exact: true }).click()
+  await requested
+  await book('甲').press('Enter')
+  await reflection.fill('未完')
+  release()
+  await expect(search).toHaveValue('')
+  await expect(reflection).toBeFocused()
+  await page.keyboard.insertText('待续')
+  await expect(reflection).toHaveValue('未完待续')
+  await book('乙').click()
+  await expect(panel.getByText('测试出版社', { exact: false }).first()).toBeVisible()
+  await expect(reflection).toHaveValue('')
+  await book('甲').click()
+  await expect(reflection).toHaveValue('未完待续')
+  await expect(panel.locator('.life-sidebar-item')).toHaveCount(2)
+})

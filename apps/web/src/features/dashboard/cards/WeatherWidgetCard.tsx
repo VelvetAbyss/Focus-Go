@@ -146,11 +146,14 @@ const WeatherWidgetCard = () => {
   const loading = snapshot.status === 'loading'
   const stale = snapshot.status === 'error' && hasData
   const city = cityOf(snapshot.data?.location.name)
-  const place = city === 'Current location' && language === 'zh' ? '当前位置' : city
+  const place = city === 'Current location'
+    ? stale ? (language === 'zh' ? '上次位置' : 'Last location') : (language === 'zh' ? '当前位置' : city)
+    : city
+  const deniedLabel = language === 'zh' ? '定位未授权' : 'Location access off'
   const staleLabel = language === 'zh' ? '上次预报' : 'Last forecast'
   const emptyLabel = loading
     ? (language === 'zh' ? '加载中…' : 'Loading…')
-    : (language === 'zh' ? '暂不可用' : 'Unavailable')
+    : snapshot.locationDenied ? deniedLabel : (language === 'zh' ? '暂不可用' : 'Unavailable')
   const condition = meta ? (language === 'zh' ? meta.labelZh : meta.label) : ''
   const summaryLabel = !hasData ? emptyLabel : stale ? staleLabel : [place, condition].filter(Boolean).join(' · ')
 
@@ -182,12 +185,12 @@ const WeatherWidgetCard = () => {
       <div className="weather-card__content">
         <header className="weather-card__head">
           <div className="weather-card__place">
-            <p className="weather-card__city" title={snapshot.data?.location.name}>
+            <p className="weather-card__city" title={stale ? place : snapshot.data?.location.name}>
               {!hasData && <Cloud size={17} aria-hidden />}
-              {place || t('dashboard.widget.weather')}
+              {snapshot.locationDenied ? deniedLabel : place || t('dashboard.widget.weather')}
             </p>
             <p className="weather-card__condition" role="status">
-              {!hasData ? (loading ? loadingLabel : (language === 'zh' ? '预报暂不可用' : 'Forecast unavailable')) : stale ? (
+              {snapshot.locationDenied ? (language === 'zh' ? '允许定位或在设置中选城市' : 'Allow access or set a city in Settings') : !hasData ? (loading ? loadingLabel : (language === 'zh' ? '预报暂不可用' : 'Forecast unavailable')) : stale ? (
                 language === 'zh' ? '刷新失败 · 上次预报' : 'Showing last forecast'
               ) : meta ? (
                 <>
@@ -195,8 +198,8 @@ const WeatherWidgetCard = () => {
                   <span>{condition}</span>
                   {sunEvent ? (
                     <>
-                      <span className="weather-card__sep" aria-hidden>·</span>
-                      <span>{sunEvent}</span>
+                      <span className="weather-card__sep weather-card__sun" aria-hidden>·</span>
+                      <span className="weather-card__sun">{sunEvent}</span>
                     </>
                   ) : null}
                   {tomorrowNote ? (

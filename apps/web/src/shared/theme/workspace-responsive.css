@@ -62,16 +62,24 @@ html .focus-shell[data-layout='drawer'] .focus-shell__main { height: 0; flex: 1 
   opacity: 0; pointer-events: none; transition: opacity 160ms var(--ease-standard);
 }
 .focus-shell[data-navigation-open='true'] .focus-shell__nav-backdrop { opacity: 1; pointer-events: auto; }
+.focus-shell[data-layout='drawer'] { --drawer-head-pad: 12px; }
+@media (max-height: 480px) {
+  .focus-shell[data-layout='drawer'] { --drawer-head-pad: 6px; }
+}
 .focus-shell[data-layout='drawer'] .focus-shell__nav-close {
-  display: inline-flex; position: absolute; z-index: 2; right: 10px; top: 12px;
+  display: inline-flex; position: absolute; z-index: 2; right: 10px; top: var(--drawer-head-pad);
   color: var(--workspace-rail-ink); background: var(--workspace-rail-raised);
 }
 html .focus-shell[data-layout='drawer'] .focus-sidebar {
   height: 100% !important; min-height: 0 !important; max-height: 100% !important;
   width: 100% !important; border-radius: 0; overflow-y: auto; overscroll-behavior: contain;
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  scroll-padding-block-start: calc(50px + 2 * var(--drawer-head-pad));
 }
-html .focus-shell[data-layout='drawer'] .focus-sidebar__top { padding: 12px 60px 12px 12px; flex: none; }
+html .focus-shell[data-layout='drawer'] .focus-sidebar__top {
+  position: sticky; top: 0; z-index: 1; background: var(--workspace-rail);
+  padding: var(--drawer-head-pad) 60px var(--drawer-head-pad) 12px; flex: none;
+}
 html .focus-shell[data-layout='drawer'] .focus-sidebar__toggle { display: none; }
 html .focus-shell[data-layout='drawer'] .focus-sidebar .focus-sidebar__nav {
   display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; grid-auto-columns: auto;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { ChevronLeft, ChevronRight, Droplets, Eye, Gauge, Moon, RotateCcw, Sun, Sunrise, Sunset, Thermometer, Wind, type LucideIcon } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { MapPinOff, ChevronLeft, ChevronRight, Droplets, Eye, Gauge, Moon, RotateCcw, Sun, Sunrise, Sunset, Thermometer, Wind, type LucideIcon } from 'lucide-react'
 import { getWeatherIconMeta } from './weatherIcons'
 import { refreshWeatherRuntime, type WeatherSnapshot } from './weatherRuntime'
 import type { TemperatureUnit } from '../../shared/prefs/preferences'
@@ -118,20 +119,19 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
   const zh = language === 'zh'
   const [selected, setSelected] = useState<string>()
   const hourlySection = useRef<HTMLElement>(null)
-  const [refreshCount, setRefreshCount] = useState(0)
-  const [forecast, setForecast] = useState<{ key: string; data?: DetailedWeather; failed?: boolean }>()
-  const [air, setAir] = useState<{ key: string; aqi?: number; pm25?: number }>()
+  const [forecast, setForecast] = useState<{ key: WeatherSnapshot['data']; data?: DetailedWeather; failed?: boolean }>()
+  const [air, setAir] = useState<{ key: WeatherSnapshot['data']; aqi?: number; pm25?: number }>()
   const location = snapshot.data?.location
   const latitude = location?.latitude
   const longitude = location?.longitude
   const overviewTime = snapshot.data?.current?.time
-  const forecastKey = `${latitude}:${longitude}:${unit}:${overviewTime}:${refreshCount}`
+  const forecastKey = snapshot.status === 'ready' ? snapshot.data : null
   const forecastResult = forecast?.key === forecastKey ? forecast : undefined
   const details = forecastResult?.data
   const quality = air?.key === forecastKey ? air : undefined
 
   useEffect(() => {
-    if (latitude === undefined || longitude === undefined) return
+    if (!forecastKey || latitude === undefined || longitude === undefined) return
     const controller = new AbortController()
     void fetchWeatherDetails({ latitude, longitude }, unit, controller.signal).then(data => {
       if (!controller.signal.aborted) setForecast({ key: forecastKey, data })
@@ -177,10 +177,6 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
     { title: zh ? '日出' : 'Sunrise', value: clock(displayDay?.sunrise) ?? '—', Icon: Sunrise },
     { title: zh ? '日落' : 'Sunset', value: clock(displayDay?.sunset) ?? '—', Icon: Sunset },
   ]
-  const refresh = () => {
-    if (!location || snapshot.status === 'error') refreshWeatherRuntime()
-    setRefreshCount(count => count + 1)
-  }
   const openDay = (date: string) => {
     setSelected(date)
     requestAnimationFrame(() => {
@@ -188,7 +184,7 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
       hourlySection.current?.scrollIntoView({ block: 'nearest' })
     })
   }
-  const refreshing = snapshot.status === 'loading' || (Boolean(location) && !forecastResult)
+  const refreshing = snapshot.status === 'loading' || (Boolean(forecastKey) && !forecastResult)
   const stale = snapshot.status === 'error' && snapshot.data && !details
   const selectedLabel = displayDay ? labelFor(displayDay.date, selectedIndex) : ''
   const renderMetric = ({ title, value, hint, Icon }: typeof metricCards[number]) => (
@@ -199,18 +195,34 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
     </div>
   )
 
+  if (snapshot.locationDenied) {
+    return (
+      <div className="weather-detail weather-detail--denied">
+        <MapPinOff size={32} strokeWidth={1.5} aria-hidden="true" />
+        <h3 role="status">{zh ? '定位未授权' : 'Location access off'}</h3>
+        <p>{zh ? '可在天气设置中选择城市，或允许浏览器定位后重试。' : 'Choose a city in weather settings, or allow location access and retry.'}</p>
+        <div className="weather-detail__actions">
+          <Link to="/workspace/settings?section=weather">{zh ? '天气设置' : 'Weather settings'}</Link>
+          <button type="button" onClick={refreshWeatherRuntime}>
+            <RotateCcw size={15} aria-hidden="true" />{zh ? '重试' : 'Retry'}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="weather-detail">
       <div className="weather-detail__hero" data-night={isNight}>
         <div className="weather-detail__place">
           <span>{stale ? (zh ? '上次预报' : 'Last forecast') : (zh ? '当前天气' : 'Current weather')}</span>
-          <h3>{location?.name === 'Current location' && zh ? '当前位置' : location?.name.split(',')[0] || (zh ? '本地天气' : 'Local weather')}</h3>
+          <h3>{location?.name === 'Current location' ? (stale ? (zh ? '上次位置' : 'Last location') : zh ? '当前位置' : 'Current location') : location?.name.split(',')[0] || (zh ? '本地天气' : 'Local weather')}</h3>
           <div className="weather-detail__temperature">{number(temperature, degrees)}</div>
           {weatherMeta && <p>{zh ? weatherMeta.labelZh : weatherMeta.label}</p>}
           {today && <p className="weather-detail__hi-lo">{zh ? '最高' : 'H'} {number(today.tempMax, '°')} <span>{zh ? '最低' : 'L'} {number(today.tempMin, '°')}</span></p>}
         </div>
         {weatherMeta && <div className="weather-detail__hero-icon"><WeatherCondition code={weatherCode} daylight={!isNight} size={78} /></div>}
-        <button type="button" className="weather-detail__refresh" disabled={refreshing} onClick={refresh} aria-label={t('weather.refresh')} title={t('weather.refresh')}>
+        <button type="button" className="weather-detail__refresh" disabled={refreshing} onClick={refreshWeatherRuntime} aria-label={t('weather.refresh')} title={t('weather.refresh')}>
           <RotateCcw size={17} aria-hidden="true" />
         </button>
         {clock(currentTime) && <p className="weather-detail__updated">{zh ? '当地时间' : 'Local time'} {clock(currentTime)}</p>}

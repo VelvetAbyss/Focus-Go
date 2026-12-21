@@ -1,5 +1,5 @@
 import {
-  readWeatherLastLocation,
+  readWeatherAutoLocation,
   type TemperatureUnit,
   type WeatherStoredLocation,
   writeWeatherLastLocation,
@@ -32,6 +32,7 @@ export type WeatherStatus = 'loading' | 'ready' | 'error'
 
 export type WeatherSnapshot = {
   status: WeatherStatus
+  locationDenied?: boolean
   data: WeatherLoadResult | null
 }
 
@@ -42,7 +43,8 @@ const emptySnapshot: WeatherSnapshot = { status: 'loading', data: null }
 let snapshot = emptySnapshot
 let currentConfig: WeatherConfig | null = null
 let timerId: number | null = null
-let inFlight = false
+let inFlight: AbortController | null = null
+let permission: PermissionStatus | undefined
 let pendingReload = false
 let retryAttempts = 0
 
@@ -54,20 +56,14 @@ function toStoredLocation(location: WeatherLocation): WeatherStoredLocation {
   }
 }
 
-function fromStoredLocation(location: WeatherStoredLocation): WeatherLocation {
-  return {
-    name: location.name,
-    latitude: location.latitude,
-    longitude: location.longitude,
-  }
-}
-
-function getCurrentPosition(timeoutMs = 7000): Promise<GeolocationPosition> {
+function getCurrentPosition(signal: AbortSignal, timeoutMs = 7000): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) {
       reject(new Error('Geolocation not supported'))
       return
     }
+    // A permission prompt can outlive the widget or a change to a manual city.
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     navigator.geolocation.getCurrentPosition(resolve, reject, {
       enableHighAccuracy: false,
       timeout: timeoutMs,
@@ -96,62 +92,88 @@ function sameConfig(a: WeatherConfig, b: WeatherConfig) {
   )
 }
 
-async function resolveLocation(config: WeatherConfig): Promise<WeatherLocation> {
-  let last: WeatherStoredLocation | null = null
+function denyLocation() {
+  clearTimer()
+  pendingReload = false
+  inFlight?.abort()
+  publish({ status: 'error', data: null, locationDenied: true })
+}
+
+// Settings may have changed while the dashboard was unmounted.
+function canRefreshAutomatically() {
+  if (!currentConfig?.weatherAutoLocationEnabled) return true
   try {
-    last = readWeatherLastLocation()
+    return readWeatherAutoLocation()
   } catch {
-    // A blocked local cache should not prevent an in-memory forecast.
+    return subscribers.size > 0
   }
-  const fallback = last ? fromStoredLocation(last) : BEIJING_LOCATION
+}
 
+// Browsers without permission events still report denial via getCurrentPosition.
+function permissionChanged() {
+  if (!currentConfig?.weatherAutoLocationEnabled) return
+  if (permission?.state !== 'granted') {
+    denyLocation()
+  } else if (snapshot.locationDenied && canRefreshAutomatically()) {
+    if (inFlight) pendingReload = true
+    else refreshWeatherRuntime()
+  }
+}
+
+async function observePermission() {
+  if (!navigator.permissions?.query || permission) return
+  try {
+    const status = await navigator.permissions.query({ name: 'geolocation' })
+    if (permission) return
+    permission = status
+    status.addEventListener('change', permissionChanged)
+    if (status.state === 'denied') permissionChanged()
+  } catch {
+    // Permission queries are optional. The position request is authoritative.
+  }
+}
+
+async function resolveLocation(config: WeatherConfig, signal: AbortSignal): Promise<WeatherLocation> {
   if (config.weatherAutoLocationEnabled) {
-    try {
-      const position = await getCurrentPosition()
-      const latitude = position.coords.latitude
-      const longitude = position.coords.longitude
-      // A missing place name does not invalidate the device coordinates.
-      const reverse = await reverseGeocodeLocation(latitude, longitude).catch(() => null)
-      return reverse ?? { name: 'Current location', latitude, longitude }
-    } catch {
-      return fallback
-    }
+    const position = await getCurrentPosition(signal)
+    signal.throwIfAborted()
+    const { latitude, longitude } = position.coords
+    // Only coordinates from this request can be sent to weather services.
+    const reverse = await reverseGeocodeLocation(latitude, longitude, signal).catch(() => null)
+    return reverse ?? { name: 'Current location', latitude, longitude }
   }
-
-  if (config.weatherManualCity.trim()) {
-    const resolved = await searchCityLocation(config.weatherManualCity)
-    if (resolved) return resolved
-    throw new Error('Manual city not found')
-  }
-
-  return fallback
+  if (!config.weatherManualCity.trim()) return BEIJING_LOCATION
+  const resolved = await searchCityLocation(config.weatherManualCity)
+  if (resolved) return resolved
+  throw new Error('Manual city not found')
 }
 
 function scheduleNext(delay = REFRESH_INTERVAL_MS) {
   clearTimer()
   timerId = window.setTimeout(() => {
-    void loadAndSchedule()
+    if (canRefreshAutomatically()) void loadAndSchedule()
   }, delay)
 }
 
 async function loadAndSchedule() {
   if (!currentConfig) return
   if (inFlight) return
-  inFlight = true
+  inFlight = new AbortController()
+  const { signal } = inFlight
   const configAtStart = currentConfig
 
-  publish({ status: 'loading' })
+  publish({ status: 'loading', locationDenied: undefined })
 
   try {
-    const location = await resolveLocation(configAtStart)
-    if (currentConfig !== configAtStart) return
-    const forecast = await fetchThreeDayForecast(location, configAtStart.weatherTemperatureUnit)
+    const location = await resolveLocation(configAtStart, signal)
+    if (signal.aborted || currentConfig !== configAtStart) return
+    const forecast = await fetchThreeDayForecast(location, configAtStart.weatherTemperatureUnit, signal)
     const { current, days } = forecast
     if (!days.length) throw new Error('Empty forecast')
 
-    if (currentConfig === configAtStart) {
+    if (!signal.aborted && currentConfig === configAtStart) {
       try {
-        writeWeatherLastLocation(toStoredLocation(location))
+        if (location !== BEIJING_LOCATION) writeWeatherLastLocation(toStoredLocation(location))
       } catch {
         // Storage may be full. The fetched weather is still usable.
       }
@@ -162,8 +184,12 @@ async function loadAndSchedule() {
       retryAttempts = 0
       scheduleNext()
     }
-  } catch {
-    if (currentConfig === configAtStart) {
+  } catch (error) {
+    if (!signal.aborted && currentConfig === configAtStart) {
+      if (configAtStart.weatherAutoLocationEnabled && (error as GeolocationPositionError | null)?.code === 1) {
+        denyLocation()
+        return
+      }
       publish({ status: 'error' })
       if (retryAttempts < MAX_RETRY_ATTEMPTS) {
         retryAttempts += 1
@@ -174,7 +200,7 @@ async function loadAndSchedule() {
       }
     }
   } finally {
-    inFlight = false
+    inFlight = null
     if (pendingReload) {
       pendingReload = false
       void loadAndSchedule()
@@ -186,11 +212,13 @@ export function startWeatherRuntime(config: WeatherConfig) {
   if (currentConfig && sameConfig(currentConfig, config)) return
 
   currentConfig = { ...config }
+  if (config.weatherAutoLocationEnabled) void observePermission()
   retryAttempts = 0
   clearTimer()
 
   if (inFlight) {
-    publish(emptySnapshot)
+    inFlight.abort()
+    publish({ ...emptySnapshot, locationDenied: undefined })
     pendingReload = true
     return
   }

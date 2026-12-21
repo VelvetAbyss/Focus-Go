@@ -108,7 +108,19 @@ export default function CurrencyExchangePage() {
         <strong>{zh ? '历史走势未加载' : 'Historical rates unavailable'}</strong>
         <span>{zh ? '暂时无法显示所选时段的走势。' : 'The selected time range could not be loaded.'}</span>
         <button onClick={() => setHistoryRetry(value => value + 1)}>{zh ? '重试走势' : 'Retry history'}</button>
-      </div> : chart.length === 0 ? <div className="currency-placeholder">{zh ? '该时间范围暂无数据。' : 'No data for this period.'}</div> : <div className="currency-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={chart} margin={{ top: 10, right: 16, bottom: 5, left: 10 }}><CartesianGrid stroke="var(--rule)" vertical={false} /><XAxis dataKey="date" minTickGap={40} tick={{ fontSize: 11 }} /><YAxis domain={['auto', 'auto']} width={58} tick={{ fontSize: 11 }} /><Tooltip formatter={(v) => typeof v === 'number' ? format(v, 6) : String(v)} /><Line type="monotone" dataKey="rate" name={`${base}/${selected}`} stroke="var(--accent)" strokeWidth={2} dot={false} isAnimationActive={false} /></LineChart></ResponsiveContainer></div>}
+      </div> : chart.length === 0 ? <div className="currency-placeholder">{zh ? '该时间范围暂无数据。' : 'No data for this period.'}</div> : <div className="currency-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={chart} margin={{ top: 10, right: 16, bottom: 5, left: 10 }}>
+        <CartesianGrid stroke="var(--rule)" vertical={false} />
+        <XAxis dataKey="date" minTickGap={40} tick={{ fontSize: 11, fill: 'var(--ink-2)' }} stroke="var(--rule-strong)" />
+        <YAxis domain={['auto', 'auto']} width={58} tick={{ fontSize: 11, fill: 'var(--ink-2)' }} stroke="var(--rule-strong)" />
+        <Tooltip
+          contentStyle={{ backgroundColor: 'var(--paper-raised)', border: '1px solid var(--rule-strong)', borderRadius: 8, boxShadow: 'var(--elev-2)' }}
+          labelStyle={{ color: 'var(--ink-2)' }}
+          itemStyle={{ color: 'var(--ink-1)' }}
+          cursor={{ stroke: 'var(--rule-strong)' }}
+          formatter={(v) => typeof v === 'number' ? format(v, 6) : String(v)}
+        />
+        <Line type="monotone" dataKey="rate" name={`${base}/${selected}`} stroke="var(--accent)" strokeWidth={2} dot={false} activeDot={{ stroke: 'var(--paper-raised)' }} isAnimationActive={false} />
+      </LineChart></ResponsiveContainer></div>}
       <p className="currency-note">{zh ? '每日参考汇率，可能与银行或支付平台实际成交汇率不同。数据来源：' : 'Daily reference rates may differ from your bank or payment provider. Source: '}<a href="https://www.frankfurter.dev/" target="_blank" rel="noreferrer">Frankfurter</a></p>
     </section></div>
   </div>

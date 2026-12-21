@@ -46,6 +46,7 @@ describe('LibraryCardSurface', () => {
           onSearch={() => {}}
           onQuickAdd={() => {}}
           onSelectBook={() => {}}
+          onDetailInteraction={() => {}}
           onAddBook={() => {}}
           onPatchBook={() => {}}
           onRemoveBook={() => {}}
@@ -81,6 +82,7 @@ describe('LibraryCardSurface', () => {
           onSearch={() => {}}
           onQuickAdd={() => {}}
           onSelectBook={() => {}}
+          onDetailInteraction={() => {}}
           onAddBook={() => {}}
           onPatchBook={() => {}}
           onRemoveBook={() => {}}
@@ -118,6 +120,7 @@ describe('LibraryCardSurface', () => {
           onSearch={() => {}}
           onQuickAdd={onQuickAdd}
           onSelectBook={() => {}}
+          onDetailInteraction={() => {}}
           onAddBook={() => {}}
           onPatchBook={() => {}}
           onRemoveBook={() => {}}
