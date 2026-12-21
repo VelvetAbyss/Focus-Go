@@ -147,7 +147,7 @@ describe('SettingsRoute theme pack preview', () => {
     renderRoute()
     try {
       await user.click(screen.getByRole('tab', { name: /settings.module.data.title/ }))
-      expect(await screen.findByText(/retry automatically at/)).toBeVisible()
+      await waitFor(() => expect(screen.getByText(/retry automatically at/)).toBeVisible())
       expect(screen.getByRole('button', { name: 'settings.data.sync.action' })).toBeDisabled()
       expect(screen.queryByText('settings.data.sync.error')).not.toBeInTheDocument()
     } finally { syncMocks.retryAt = 0; setAuth(null) }
