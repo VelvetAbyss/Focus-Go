@@ -6,6 +6,7 @@ const seed = async (page: Page, items: object[]) => {
   await page.route('**/api/auth/get-session', r => r.fulfill({ status: 200, contentType: 'application/json', body: 'null' }))
   await page.addInitScript(({ storage, items, pose }) => {
     if (!sessionStorage.getItem('desk-seeded')) {
+      localStorage.setItem('focusgo.dashboard.headerScene', JSON.stringify({ mode: 'desk' }))
       localStorage.setItem(storage, JSON.stringify({ lampOn: false, lampX: 1.95, pose, items, note: false }))
       sessionStorage.setItem('desk-seeded', '1')
     }
@@ -15,13 +16,47 @@ const seed = async (page: Page, items: object[]) => {
 }
 const settings = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), storage)
 const point = (page: Page, x: number, y: number) => page.locator('.dash-desk').evaluate((el, {x,y}) => {
-  const desk = el as HTMLElement, r = desk.getBoundingClientRect(), h = desk.closest('header')!
-  const zoom = r.width / desk.offsetWidth, unit = Math.round(Math.min(60, desk.offsetHeight / 2.45) * 100) / 100
-  return { x: h.getBoundingClientRect().left + Math.round(h.offsetWidth / 2) * zoom + x * unit * zoom,
+  const desk = el as HTMLElement, r = desk.getBoundingClientRect()
+  const zoom = r.width / desk.offsetWidth, unit = Number(desk.dataset.unit)
+  return { x: r.left + (Number(desk.dataset.origin) + x * unit) * zoom,
     y: r.bottom - (3.5 + y * unit) * zoom }
 }, {x,y})
 
+test('desk follows the available header gap and resumes after a phone resize', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await seed(page, [{ id: 'cup', kind: 'coffee', x: -1 }])
+  const desk = page.locator('.dash-desk')
+  const scene = page.locator('.dash-scene-picker')
+  for (const width of [1440, 1280, 1024]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(desk).toHaveAttribute('data-status', 'ready')
+    await expect.poll(() => desk.evaluate(el => {
+      const canvas = el.getBoundingClientRect()
+      const header = el.closest('header')!
+      return [...header.querySelectorAll('.dash-hero__day, .dash-hero__quote, .dash-toolbar__actions, #fg-notes-pin')]
+        .every(other => {
+          const box = other.getBoundingClientRect()
+          return !box.width || canvas.right <= box.left || canvas.left >= box.right
+        })
+    })).toBe(true)
+    await scene.click()
+    await expect(page.locator('.dash-scene-options button').last()).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await expect(scene).toBeFocused()
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(desk).toHaveCount(0)
+  await scene.click()
+  await expect(page.locator('.dash-scene-space-hint')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(desk).toHaveAttribute('data-status', 'ready')
+  expect((await settings(page)).items[0]).toMatchObject({ id: 'cup', x: -1 })
+})
+
 test('window opens, moves in two axes, resizes and restores its crop after reload', async ({ page }) => {
+  // Allow room to drag the three-unit-wide window left of x = -2.6.
+  await page.setViewportSize({width:2200,height:1000})
   await seed(page, [{ id:'window-a',kind:'window',x:-2.2,picture:{width:3,height:1.5,y:0.5,source:'mediterranean'} }])
   const p = await point(page,-2.2,1.25)
   await page.mouse.click(p.x,p.y)
@@ -112,6 +147,7 @@ test('pictures render every preset in reduced motion and fit a narrower header',
 })
 
 test('wall frame moves horizontally and vertically, and restores its hanging height', async ({page})=>{
+  await page.setViewportSize({width:2200,height:1000})
   await seed(page,[{id:'wall-art',kind:'frame',x:-2,picture:{width:1.5,height:1.2,y:.5,source:'wave'}}])
   const p=await point(page,-2,1)
   await page.mouse.move(p.x,p.y)
@@ -171,6 +207,7 @@ test('standalone picture preview uses the production controls and keeps dashboar
 })
 
 test('free drag saves the imported candle; pointer cancellation restores it', async ({ page }) => {
+  await page.setViewportSize({width:2200,height:1000})
   await seed(page, [{ id:'candle-a',kind:'candle',x:-3 }])
   const from = await point(page,-3,0.38)
   await page.mouse.move(from.x,from.y)

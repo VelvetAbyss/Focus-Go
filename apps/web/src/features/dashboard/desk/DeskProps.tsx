@@ -32,6 +32,7 @@ type Placement = { left: number; width: number; height: number; unit: number; or
 
 /** Room left of and right of the desk, so it never crowds the date, the quote or the toolbar. */
 const CLEARANCE = 20
+const MIN_CLEARANCE = 6
 /** The hover controls' size (desk.css). */
 const CONTROL_SIZE = 24
 
@@ -42,11 +43,13 @@ const CONTROL_SIZE = 24
  */
 const measurePlacement = (header: HTMLElement): Placement | null => {
   const box = header.getBoundingClientRect()
+  if (!box.width || !header.offsetWidth) return null
   const zoom = box.width / Math.max(1, header.offsetWidth)
   const local = (selector: string) => {
     const el = header.querySelector(selector)
     if (!el) return null
     const r = el.getBoundingClientRect()
+    if (!r.width || !r.height) return null
     return { left: (r.left - box.left) / zoom, right: (r.right - box.left) / zoom, bottom: (r.bottom - box.top) / zoom }
   }
   const day = local('.dash-hero__day')
@@ -64,19 +67,25 @@ const measurePlacement = (header: HTMLElement): Placement | null => {
   const actions = local('.dash-toolbar__actions')
   // The desk line is the middle of the toolbar's 1px rule.
   const height = Math.round(toolbar.bottom - 0.5 + DESK_LINE_INSET)
-  let from = Math.max(day.right, views?.right ?? toolbar.left) + CLEARANCE
-  let to = Math.min(quote?.left ?? toolbar.right, actions?.left ?? toolbar.right) - CLEARANCE
+  let from = Math.max(day.right, views?.right ?? toolbar.left)
+  let to = Math.min(quote?.left ?? toolbar.right, actions?.left ?? toolbar.right)
   // Leave the hanging paper's column clear; use the larger free side for the desk.
   if (notes && notes.right > from && notes.left < to) {
-    const leftEnd = Math.max(from, notes.left - CLEARANCE)
-    const rightStart = Math.min(to, notes.right + CLEARANCE)
+    const leftEnd = Math.max(from, notes.left)
+    const rightStart = Math.min(to, notes.right)
     if (leftEnd - from >= to - rightStart) to = leftEnd
     else from = rightStart
   }
+  // Spend spare space on margins only after reserving a usable desk.
+  const spare = to - from - DESK_LAYOUT.minWidth * DESK_UNIT_MIN
+  if (spare < MIN_CLEARANCE * 2) return null
+  const clearance = Math.min(CLEARANCE, Math.floor(spare / 2))
+  from += clearance
+  to -= clearance
   const unit = Math.floor(Math.min(DESK_UNIT_MAX, height / DESK_LAYOUT.height, (to - from) / DESK_LAYOUT.minWidth) * 100) / 100
   if (!(unit >= DESK_UNIT_MIN)) return null
   const left = Math.round(from), width = Math.round(to - from)
-  const origin = notes ? Math.round(width / 2) : Math.round(header.offsetWidth / 2) - left
+  const origin = Math.round(width / 2)
   return { left, width, height, unit, origin }
 }
 
@@ -89,7 +98,13 @@ const spanOf = (placement: Placement): DeskSpan => ({
   right: (placement.width - placement.origin) / placement.unit - 0.05,
 })
 
-const useDeskPlacement = (headerRef: RefObject<HTMLElement | null>) => {
+type DeskPropsConfig = {
+  headerRef: RefObject<HTMLElement | null>
+  viewsInHeader: boolean
+  onFitChange: (fits: boolean) => void
+}
+
+const useDeskPlacement = ({ headerRef, viewsInHeader, onFitChange }: DeskPropsConfig) => {
   const [placement, setPlacement] = useState<Placement | null>(null)
   useEffect(() => {
     const header = headerRef.current
@@ -98,6 +113,7 @@ const useDeskPlacement = (headerRef: RefObject<HTMLElement | null>) => {
     const update = () => {
       raf = 0
       const next = window.matchMedia?.('(max-width: 960px)').matches ? null : measurePlacement(header)
+      onFitChange(next !== null)
       setPlacement((prev) => (samePlacement(prev, next) ? prev : next))
     }
     const schedule = () => {
@@ -105,7 +121,11 @@ const useDeskPlacement = (headerRef: RefObject<HTMLElement | null>) => {
     }
     const observer = new ResizeObserver(schedule)
     observer.observe(header)
-    for (const selector of ['.dash-hero__day', '.dash-hero__quote', '.dash-notes-anchor', '.dash-toolbar__views', '.dash-toolbar__actions']) {
+    // Moving the tabs out of the bottom portal can reposition the actions
+    // without changing their size. Observe the newly mounted tabs as well.
+    const selectors = ['.dash-hero__day', '.dash-hero__quote', '.dash-notes-anchor', '.dash-toolbar__actions']
+    if (viewsInHeader) selectors.push('.dash-toolbar__views')
+    for (const selector of selectors) {
       const el = header.querySelector(selector)
       if (el) observer.observe(el)
     }
@@ -119,7 +139,7 @@ const useDeskPlacement = (headerRef: RefObject<HTMLElement | null>) => {
       header.removeEventListener('focusgo:notes-anchor-moved', schedule)
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [headerRef])
+  }, [headerRef, viewsInHeader, onFitChange])
   return placement
 }
 
@@ -197,8 +217,8 @@ const withTimer = (item: DeskItem, endsAt: number | null): DeskItem => {
  * desk, its hinges bend and the light follows the shade. All of it is a
  * per-device setting.
  */
-const DeskProps = ({ headerRef }: { headerRef: RefObject<HTMLElement | null> }) => {
-  const placement = useDeskPlacement(headerRef)
+const DeskProps = (props: DeskPropsConfig) => {
+  const placement = useDeskPlacement(props)
   if (!placement) return null
   return <DeskStage placement={placement} />
 }
@@ -294,6 +314,8 @@ export const DeskStage = ({ placement, storage = deviceSettings }: { placement: 
     <div
       className="dash-desk"
       data-status={status}
+      data-unit={placement.unit}
+      data-origin={placement.origin}
       style={{ left: placement.left, width: placement.width, height: placement.height }}
     >
       <canvas ref={canvasRef} className="dash-desk__canvas" aria-hidden="true" />

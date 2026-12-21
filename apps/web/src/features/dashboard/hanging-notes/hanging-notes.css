@@ -92,13 +92,19 @@
 .dashboard-notes .loose-note .paper-front{border-radius:1px 2px 4px 2px}
 .dashboard-notes .note-detail{z-index:30}
 .dashboard-notes .note-actions{display:flex;align-items:center;gap:6px}
-.dashboard-notes .paper-stack.is-empty .paper-front{background:transparent;border:1px dashed #9ca38b80;box-shadow:none}
-.dashboard-notes .is-empty .paper-preview{display:flex;align-items:center;justify-content:center;font:400 24px var(--font-body);letter-spacing:0}
+.dashboard-notes .paper-stack.is-empty .paper-front {
+  display: grid;
+  place-items: center;
+  padding: 20px 6px 10px;
+  color: var(--ink-1);
+  background: color-mix(in srgb, var(--paper-sheet) 88%, transparent);
+  border: 2px dashed var(--rule-strong);
+  box-shadow: none;
+}
+.dashboard-notes .is-empty .paper-preview { margin: 0; font: 500 29px/1.3 var(--font-body); text-align: center; letter-spacing: 0; }
 .dashboard-notes .is-empty .paper-overline,
 .dashboard-notes .is-empty .paper-curl,
-.dashboard-notes .is-empty .tiny-spark{display:none}
-.dashboard-notes .is-empty .paper-footer{justify-content:center;font-size:12px}
-.dashboard-notes .is-empty .paper-front{padding:25px 8px 18px}
+.dashboard-notes .is-empty .paper-footer{display:none}
 .dashboard-notes .is-empty .eyelet{opacity:.45}
 .dashboard-notes .return-target{position:absolute;pointer-events:none;border:1px dashed color-mix(in srgb,var(--forest) 50%,transparent);border-radius:6px;background:color-mix(in srgb,var(--forest) 4%,transparent);z-index:3;transition:background .16s,border-color .16s,box-shadow .16s}
 .dashboard-notes .return-target>span{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10px;color:var(--forest);background:var(--surface);padding:3px 8px;border-radius:4px}
@@ -139,7 +145,6 @@
 .dashboard-notes .toast button { color:inherit;text-decoration:underline; }
 .dashboard-notes .sr-only { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap; }
 .dashboard-notes .return-target > span { background:var(--bg-primary,#f5f3f0); }
-.dashboard-notes .is-empty .paper-preview { font-size:23px; }
 .dash-header:has(.dash-notes-anchor) { container-type:inline-size; }
 .dash-hero.dash-hero--notes { display:grid; grid-template-columns:minmax(0,1fr) 112px minmax(0,1fr);align-items:center;gap:16px; }
 .dash-notes-anchor { width:112px;height:112px;justify-self:center;align-self:start; }
