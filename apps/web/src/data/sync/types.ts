@@ -104,6 +104,8 @@ export type SyncEntityMap = {
 
 export type SyncPayload<T extends SyncEntityType = SyncEntityType> = SyncEntityMap[T] | ({ id: string; updatedAt: number } & Record<string, unknown>)
 
+export type RemoteChange = { updatedAt: number; deleted: boolean; fields: string[] }
+
 export type SyncState = {
   id: 'cloud-sync'
   status: SyncStatus
@@ -123,7 +125,12 @@ export type SyncState = {
   pendingLocalRecordCount: number
   pendingRemoteRecordCount: number
   /** IDs held until RxDB's resolved documents have reached the app's local tables. */
-  pendingRemoteApplies?: Partial<Record<SyncEntityType, { accountId: string; ids: string[] }>>
+  pendingRemoteApplies?: Partial<Record<SyncEntityType, {
+    accountId: string
+    ids: string[]
+    /** Original changes only. A retry may start with newer edits already in Dexie. */
+    changes?: Record<string, RemoteChange>
+  }>>
   createdAt: number
   updatedAt: number
 }

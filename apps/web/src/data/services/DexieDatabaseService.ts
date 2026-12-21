@@ -56,6 +56,7 @@ import { createId } from '../../shared/utils/ids'
 import { readStoredTaskNote, resolveTaskNoteRichText } from '../../features/tasks/model/taskNoteRichText'
 import { normalizeTaskRecurrence } from '../../features/tasks/domain/taskRecurrence'
 import { safeSourceUrl } from '../../features/tasks/domain/taskFollowUp'
+import { markTrashExpiry } from '../sync/capture'
 import { enqueueSyncOperation, requestSyncHandoff } from '../sync/repository'
 
 const statusLabelMap: Record<TaskStatus, string> = {
@@ -121,16 +122,17 @@ const buildNoteStats = (contentMd: string) => {
   }
 }
 
-const purgeExpiredTrashedNotes = async () => {
+const purgeExpiredTrashedNotes = () => db.transaction('rw', db.notes, async () => {
   const threshold = Date.now() - NOTE_TRASH_RETENTION_MS
   const rows = await db.notes.toArray()
   const expiredIds = rows
     .filter((row) => typeof row.deletedAt === 'number' && row.deletedAt > 0 && row.deletedAt < threshold)
     .map((row) => row.id)
   if (expiredIds.length > 0) {
+    markTrashExpiry()
     await db.notes.bulkDelete(expiredIds)
   }
-}
+})
 
 const normalizeNoteFontFamily = (font?: string | null): NoteAppearanceSettings['font'] => {
   if (font === 'humanistSans' || font === 'cnSans' || font === 'serif' || font === 'cnSerif' || font === 'mono') {
@@ -205,6 +207,19 @@ const loadNormalizedNotes = async () => {
     })
   }
   return normalizedNotesListPromise
+}
+
+const setNoteTrashed = async (id: string, trashed: boolean) => {
+  // A pull cannot replace the body between reading it and changing its state.
+  const next = await db.transaction('rw', db.notes, async () => {
+    const current = await db.notes.get(id)
+    if (!current) return undefined
+    const row = touch({ ...normalizeNote(current), deletedAt: trashed ? Date.now() : null })
+    await db.notes.put(row)
+    return row
+  })
+  if (next) requestSyncHandoff()
+  return next
 }
 
 const normalizeTask = (task: TaskItem): TaskItem => {
@@ -476,27 +491,6 @@ const reportBackgroundSyncError = (label: string, error: unknown) => {
   console.error(`[sync] ${label} failed`, error)
 }
 
-const enqueueUpsertInBackground = <
-  T extends
-    | 'tasks'
-    | 'notes'
-    | 'noteTags'
-    | 'widgetTodos'
-    | 'focusSessions'
-    | 'diaryEntries'
-    | 'spends'
-    | 'habitLogs'
-    | 'books'
-    | 'stocks'
-    | 'media'
-    | 'lifeSubscriptions'
-    | 'lifePodcasts'
-    | 'lifePeople'
-    | 'trips'
->(entityType: T, payload: { id: string; updatedAt: number } & Record<string, unknown>) => {
-  void enqueueUpsert(entityType, payload).catch((error) => reportBackgroundSyncError(`${entityType}/${payload.id} enqueue`, error))
-}
-
 const finalizeDomainEventInBackground = (event: DomainEvent | undefined) => {
   const finalize = () => {
     void finalizeDomainEvent(event).catch((error) => reportBackgroundSyncError(`domain event ${event?.id ?? 'unknown'} finalize`, error))
@@ -718,7 +712,7 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
           dedupeKey: `note.created:${note.id}`,
         })
       })
-      await enqueueUpsert('notes', note)
+      requestSyncHandoff()
       if (Dexie.currentTransaction) finalizeDomainEventInBackground(event)
       else await finalizeDomainEvent(event)
       return normalizeNote(note)
@@ -778,42 +772,18 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
         return next
       })
       if (!next) return undefined
-      // The Dexie transaction is durable now. Do not hold the editor's save
-      // acknowledgement behind RxDB's serialized queue; its next cycle also
-      // backfills newer Dexie rows if this background enqueue is interrupted.
-      enqueueUpsertInBackground('notes', next)
+      // Capture already committed this revision with the note. A second
+      // enqueue here could race a pull and queue a superseded body again.
+      requestSyncHandoff()
       if (Dexie.currentTransaction) finalizeDomainEventInBackground(event)
       else await finalizeDomainEvent(event)
       return next
     },
-    async softDelete(id: string) {
-      const current = await db.notes.get(id)
-      if (!current) return undefined
-      const next = touch({
-        ...normalizeNote(current),
-        deletedAt: Date.now(),
-      })
-      await db.notes.put(next)
-      await enqueueUpsert('notes', next)
-      return next
-    },
-    async restore(id: string) {
-      const current = await db.notes.get(id)
-      if (!current) return undefined
-      const next = touch({
-        ...normalizeNote(current),
-        deletedAt: null,
-      })
-      await db.notes.put(next)
-      await enqueueUpsert('notes', next)
-      return next
-    },
+    softDelete: (id: string) => setNoteTrashed(id, true),
+    restore: (id: string) => setNoteTrashed(id, false),
     async hardDelete(id: string) {
-      const existing = await db.notes.get(id)
-      if (!existing) return
-      const deletedAt = Date.now()
       await db.notes.delete(id)
-      await enqueueDelete('notes', { id, updatedAt: deletedAt, title: existing.title }, deletedAt)
+      requestSyncHandoff()
     },
   },
   noteTags: {

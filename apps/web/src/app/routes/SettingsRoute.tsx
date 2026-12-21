@@ -1086,6 +1086,41 @@ const SettingsRoute = () => {
     }
   }
 
+  const deletionLabel = (entityType: string, document: Record<string, unknown>) => {
+    if (document._deleted === true) {
+      return entityType === 'notes' ? t('settings.data.sync.conflicts.permanent') : t('notes.trash.deleted')
+    }
+    return entityType === 'notes' && document.deletedAt ? t('settings.data.sync.conflicts.trashed') : ''
+  }
+
+  const conflictDetails = (document: Record<string, unknown>, peer: Record<string, unknown>) => {
+    const lines: string[] = []
+    if (document.pinned && !peer.pinned) lines.push(t('tasks.drawer.pinned'))
+    if (Array.isArray(document.tags) && document.tags.length && JSON.stringify(document.tags) !== JSON.stringify(peer.tags)) {
+      lines.push(t('modules.note.tagTitle') + ' · ' + document.tags.join(', '))
+    }
+    for (const [field, label] of [
+      ['reminderAt', 'tasks.drawer.reminder'],
+      ['reminderFiredAt', 'settings.data.sync.conflicts.reminded'],
+      ['reminderSnoozedUntil', 'tasks.reminder.snooze'],
+    ] as const) {
+      const value = document[field]
+      if (typeof value === 'number' && value !== peer[field]) lines.push(t(label) + ' · ' + new Date(value).toLocaleString(appIntlLocale()))
+    }
+    return lines.join('\n')
+  }
+
+  const openRecoveredNote = async (item: SyncConflictRecord) => {
+    if (!item.restoredEntityId || item.accountId !== getAuth()?.user?.id) return
+    const note = await db.notes.get(item.restoredEntityId).catch(() => undefined)
+    if (item.accountId !== getAuth()?.user?.id) return
+    if (!note || note.deletedAt) {
+      toast.push({ variant: 'info', message: t('settings.data.sync.conflicts.unavailable') })
+      return
+    }
+    navigate(buildNoteDetailRoute(note.id))
+  }
+
   const restoreSyncConflict = async (item: SyncConflictRecord) => {
     const accountId = getAuth()?.user?.id
     if (typeof accountId !== 'string' || item.accountId !== accountId || restoringConflictId) return
@@ -1230,6 +1265,7 @@ const SettingsRoute = () => {
                     key={key}
                     value={key}
                     title={t(hintKey)}
+                    onClick={() => setShowAllSections(false)}
                     className="settings-page__nav-item relative h-auto min-h-11 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left"
                   >
                     <Icon className="h-4 w-4 shrink-0" />
@@ -1854,24 +1890,39 @@ const SettingsRoute = () => {
                             >
                               <div className="flex w-full flex-col gap-3">
                                 {syncConflicts.filter((item) => item.accountId === getAuth()?.user?.id).map((item) => (
-                                  <div key={item.id} data-testid={`sync-conflict-${item.id}`} className="rounded-xl border border-border p-3 text-sm">
-                                    <div className="font-medium">{item.entityType} · {String(item.localDocument.title ?? item.entityId)}</div>
+                                  <div key={item.id} data-testid={`sync-conflict-${item.id}`} className="min-w-0 rounded-xl border border-border p-3 text-sm">
+                                    <div className="font-medium [overflow-wrap:anywhere]">
+                                      {item.entityType === 'tasks' ? t('nav.tasks') : item.entityType === 'notes' ? t('nav.note') : item.entityType}
+                                      {' · '}{String(item.localDocument.title || item.remoteDocument.title || item.entityId)}
+                                    </div>
                                     <div className="text-xs text-muted-foreground">
                                       {new Date(item.createdAt).toLocaleString(appIntlLocale())} · {item.resolvedAt
                                         ? t('settings.data.sync.conflicts.reviewed')
                                         : t('settings.data.sync.conflicts.pending')}
                                     </div>
-                                    <details className="mt-3 rounded-lg border border-border/70 bg-background/50 p-2">
-                                      <summary className="cursor-pointer text-sm font-medium">{t('settings.data.sync.conflicts.compare')}</summary>
-                                      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                                    {([['local', item.localDocument], ['remote', item.remoteDocument]] as const).map(([side, doc]) => {
+                                      const state = deletionLabel(item.entityType, doc)
+                                      return state && (
+                                        <p key={side} className="mt-1 text-xs font-medium text-tone-urgent">
+                                          {t(side === 'local' ? 'settings.data.sync.conflicts.local' : 'settings.data.sync.conflicts.remote')}
+                                          {' · '}{state}
+                                        </p>
+                                      )
+                                    })}
+                                    <details className="mt-3 border-y border-border/70 py-2">
+                                      <summary className="cursor-pointer rounded-sm py-1 text-sm font-medium">{t('settings.data.sync.conflicts.compare')}</summary>
+                                      <div className="mt-2 grid gap-3 lg:grid-cols-2">
                                         {([
                                           ['local', item.localDocument, 'settings.data.sync.conflicts.local'],
                                           ['remote', item.remoteDocument, 'settings.data.sync.conflicts.remote'],
                                         ] as const).map(([side, document, titleKey]) => (
-                                          <section key={side} className="min-w-0 rounded-lg border border-border bg-background p-3" aria-label={t(titleKey)}>
-                                            <h4 className="mb-2 text-sm font-semibold">{t(titleKey)}</h4>
-                                            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs leading-relaxed" data-testid={`conflict-${side}-preview`}>
-                                              {conflictPreview(document, item.entityType).slice(0, 6000)}
+                                          <section key={side} className="min-w-0 border-border/70 last:border-t last:pt-3 lg:last:border-l lg:last:border-t-0 lg:last:pl-3 lg:last:pt-0" aria-label={t(titleKey)}>
+                                            <h4 className="mb-1 text-sm font-semibold">{t(titleKey)}</h4>
+                                            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-sans text-sm leading-relaxed" data-testid={`conflict-${side}-preview`}>
+                                              {[
+                                                conflictDetails(document, side === 'local' ? item.remoteDocument : item.localDocument),
+                                                conflictPreview(document, item.entityType),
+                                              ].filter(Boolean).join('\n').slice(0, 6000)}
                                             </pre>
                                           </section>
                                         ))}
@@ -1888,7 +1939,7 @@ const SettingsRoute = () => {
                                         </Button>
                                       ) : null}
                                       {item.restoredEntityId && item.entityType === 'notes' ? (
-                                        <Button variant="outline" size="sm" onClick={() => navigate(buildNoteDetailRoute(item.restoredEntityId!))}>
+                                        <Button variant="outline" size="sm" onClick={() => void openRecoveredNote(item)}>
                                           {t('settings.data.sync.conflicts.openCopy')}
                                         </Button>
                                       ) : null}

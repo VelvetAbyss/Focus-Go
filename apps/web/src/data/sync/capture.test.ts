@@ -30,6 +30,21 @@ describe('atomic local sync capture', () => {
     expect(entries[2].deletedAt).toBeGreaterThan(2)
   })
 
+  it('captures note changes once with their own changed fields, including trash and restore', async () => {
+    const { notes } = createDexieDatabaseService()
+    const note = await notes.create({ title: 'Plan', contentMd: 'Draft' })
+    await notes.update(note.id, { title: 'New plan' })
+    await notes.softDelete(note.id)
+    await notes.restore(note.id)
+    await notes.hardDelete(note.id)
+    const rows = await db.pendingSyncChanges.where('[entityType+entityId]').equals(['notes', note.id]).toArray()
+    expect(rows.map(row => row.op)).toEqual(['upsert', 'upsert', 'upsert', 'upsert', 'delete'])
+    expect(rows[1].changedFields).toContain('title')
+    expect(rows[1].changedFields).not.toContain('contentMd')
+    expect(rows[2].changedFields).toContain('deletedAt')
+    expect(rows[3].payload).toMatchObject({ title: 'New plan', contentMd: 'Draft', deletedAt: null })
+  })
+
   it('records each task mutation once and rolls the task and event back on interruption', async () => {
     const { tasks } = createDexieDatabaseService()
     const task = await tasks.add({ title: 'Captured once', priority: null, status: 'todo' })

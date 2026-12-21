@@ -12,9 +12,9 @@ import { getAuth } from '../../store/auth'
 import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
 import { runDomainEventProjections } from '../events/projections'
 import { getNoteListText } from '../../features/notes/model/noteListText'
-import { generatedTitleLanguage, listOpenSyncConflicts, recordSyncConflict, syncDocumentsDiffer, syncNoteMetadataDiffer } from './conflicts'
+import { changedSyncFields, combineIndependentEdits, generatedTitleLanguage, listOpenSyncConflicts, recordSyncConflict, syncDocumentsDiffer, syncNoteMetadataDiffer } from './conflicts'
 import type { DomainEvent } from '../models/types'
-import type { RxdbCheckpoint, RxdbPullDocument, RxdbPushRow, SyncEntityType, SyncPayload, SyncState, SyncStatus } from './types'
+import type { RemoteChange, RxdbCheckpoint, RxdbPullDocument, RxdbPushRow, SyncEntityType, SyncPayload, SyncState, SyncStatus } from './types'
 
 const RXDB_SYNC_DB_NAME = 'focusgo-sync-rxdb'
 const RXDB_SYNC_BATCH_SIZE = 100
@@ -264,17 +264,83 @@ const withCollection = async <T>(entityType: SyncEntityType, task: (collection: 
   }
 }
 
-const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document: SyncDocument, expectedLocal?: SyncDocument) => {
+// The RxDB fork can have advanced to the server version before a user
+// finishes editing the old Dexie row. Blindly handing that local row to
+// RxDB next would acknowledge and overwrite a version the user never saw.
+const reconcilePendingPull = async (entity: 'tasks' | 'notes', remote: SyncDocument, retry?: RemoteChange) => {
+  const base = cycleBaselines.get(entity)?.get(remote.id)
+  const accountId = cycleAccountId
+  if (!accountId || (!base && !retry)) return null
+  const outbox = await db.pendingSyncChanges.where('[entityType+entityId]').equals([entity, remote.id]).toArray()
+  if (outbox.some(change => change.accountId && change.accountId !== accountId)) throw new Error('Sync account changed')
+  // Earlier entries can be covered by a later handoff. RxDB's regular push
+  // conflict resolver owns that prefix, including any previously sent edit.
+  const lastHandoff = outbox.reduce((last, change, i) => change.handedOff ? i : last, -1)
+  const pending = outbox.slice(lastHandoff + 1)
+  const last = pending.at(-1)
+  if (!last) return null
+  const current = await db.table(SYNC_ENTITY_TABLES[entity]).get(remote.id)
+  const local = current ?? (last.op === 'delete' ? { ...last.payload, _deleted: true, deletedAt: last.deletedAt } : null)
+  if (!local || !syncDocumentsDiffer(local, remote, entity)) return null
+  if (!retry && base && !syncDocumentsDiffer(base, remote, entity)) return null
+  const sameDeletion = (local._deleted && remote._deleted) ||
+    (local.deletedAt && remote.deletedAt && !syncDocumentsDiffer({ ...local, deletedAt: null }, { ...remote, deletedAt: null }, entity))
+  const peerRestored = last.expiredTrash && !current && !remote._deleted && !remote.deletedAt
+  if (sameDeletion || peerRestored || (!retry && base && !syncDocumentsDiffer(base, local, entity) &&
+    pending.every(change => change.changedFields?.every(field => field === 'updatedAt')))) {
+    // A timestamp-only touch must not push the
+    // superseded body back to the server. The remote page is authoritative.
+    await db.pendingSyncChanges.bulkDelete(outbox.map(change => change.id!))
+    return remote
+  }
+
+  // On reload the old Dexie value is gone. Only use the field names saved
+  // before the crash for the exact revision they describe.
+  const matching = retry && retry.updatedAt === remote.updatedAt && retry.deleted === Boolean(remote._deleted)
+  const theirs = retry ? retry.fields : changedSyncFields(base!, remote, entity)
+  const ours = retry ? pending.flatMap(change => change.changedFields ?? []) : changedSyncFields(base!, local, entity)
+  let combined = (!retry || matching) && ours.length && theirs.length
+    ? combineIndependentEdits(entity, local, remote, ours, theirs) : null
+  if (!combined) {
+    await recordSyncConflict(accountId, entity, local, remote)
+    // Do not undo an intentional local delete. The cloud snapshot can still
+    // be inspected in the conflict and the delete must still be delivered.
+    if (!current) return null
+    if (entity === 'notes' && ours.includes('deletedAt') && current.deletedAt && !remote.deletedAt && !remote._deleted) {
+      // Preserve the move to Trash without replacing the peer's newer text.
+      combined = { ...remote, deletedAt: current.deletedAt, updatedAt: Math.max(current.updatedAt, remote.updatedAt) + 1 }
+    }
+  }
+  // Commit the recovery copy or merged row and queue change together. Give
+  // the merge a fresh id so an older in-flight ACK cannot retire it.
+  await db.pendingSyncChanges.bulkDelete(outbox.map(change => change.id!))
+  if (combined) {
+    const payload = { ...combined }
+    delete payload._deleted
+    await db.pendingSyncChanges.add({
+      accountId, entityType: entity, entityId: remote.id, op: 'upsert',
+      payload: payload as SyncPayload, changedFields: ours,
+    })
+  }
+  return (combined ?? remote) as SyncDocument
+}
+
+const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document: SyncDocument, expectedLocal?: SyncDocument, retry?: RemoteChange) => {
   if (rxdbResetRequested) return false
   if (!isCycleAccountCurrent()) return false
-  const normalized = normalizeSyncDocument(entityType, document, 'pull')
+  let normalized = normalizeSyncDocument(entityType, document, 'pull')
   if (rxdbResetRequested) return false
-  // A local edit/delete committed while this network cycle was in flight wins.
-  if (!expectedLocal && await hasPendingSyncChange(entityType, normalized.id)) return false
+  const pending = !expectedLocal && await hasPendingSyncChange(entityType, normalized.id)
+  if (pending) {
+    if (entityType !== 'tasks' && entityType !== 'notes') return false
+    const resolved = await reconcilePendingPull(entityType, normalized, retry)
+    if (!resolved) return false
+    normalized = resolved
+  }
   const tableName = SYNC_ENTITY_TABLES[entityType]
   const table = db.table(tableName)
   const baseline = cycleBaselines.get(entityType)
-  if (!expectedLocal && baseline) {
+  if (!expectedLocal && !pending && baseline) {
     const current = await table.get(normalized.id)
     const previous = baseline.get(normalized.id)
     if (Boolean(current) !== Boolean(previous) || (current && previous && syncDocumentsDiffer(current, previous))) return false
@@ -307,16 +373,20 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
     // wordCount, contentMd defaults) survive a pull that doesn't carry them.
     // Without this, list() normalizes + bulkPuts defaults → next pull sees a
     // false-diff → writes again → fires dispatchSyncDataUpdated → loop.
-    const merged: Record<string, unknown> = existing ? { ...existing, ...payload } : payload
+    // A reconciled snapshot also represents removed fields. Overlaying the
+    // old row here would undo a project removal and strand the outgoing edit.
+    const merged: Record<string, unknown> = existing && !pending ? { ...existing, ...payload } : payload
     // A task pull is a complete snapshot. JSON omits cleared optional dates.
     // Keeping a previous local value would re-arm the timer on the next edit.
     if (entityType === 'tasks') {
+      // Older peers do not know the one-way legacy migration marker.
+      if (existing?.taskNoteMigratedTo && !payload.taskNoteMigratedTo) merged.taskNoteMigratedTo = existing.taskNoteMigratedTo
       // Task bodies are full snapshots, including the absence of an old
       // Markdown/JSON reference. Do not overlay old text on a blank body.
       for (const key of ['taskNoteContentMd', 'taskNoteContentJson', 'taskNoteBlocks', 'bodyRefs', 'note']) {
         if (!(key in payload)) delete merged[key]
       }
-      for (const key of ['startDate', 'endDate', 'dueDate', 'reminderAt', 'reminderFiredAt', 'reminderSnoozedUntil']) {
+      for (const key of ['projectId', 'startDate', 'endDate', 'dueDate', 'reminderAt', 'reminderFiredAt', 'reminderSnoozedUntil']) {
         if (payload[key] == null) delete merged[key]
       }
     }
@@ -350,24 +420,64 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
 }
 
 // Serialize the pending-check and remote apply against local task transactions.
-const writeDexieEntity = (entityType: SyncEntityType, document: SyncDocument, expectedLocal?: SyncDocument) =>
-  db.transaction('rw', [...new Set([db.table(SYNC_ENTITY_TABLES[entityType]), db.pendingSyncChanges, db.timelineItems])], async () => {
+const writeDexieEntity = (entityType: SyncEntityType, document: SyncDocument, expectedLocal?: SyncDocument, retry?: RemoteChange, tracked = false) => {
+  const stores = [
+    db.table(SYNC_ENTITY_TABLES[entityType]), db.pendingSyncChanges, db.timelineItems,
+    ...(entityType === 'tasks' || entityType === 'notes' ? [db.syncConflicts] : []),
+    ...(tracked ? [db.syncState] : []),
+  ]
+  return db.transaction('rw', [...new Set(stores)], async () => {
     suppressSyncCapture()
-    return writeDexieEntityUnprotected(entityType, document, expectedLocal)
+    const changed = await writeDexieEntityUnprotected(entityType, document, expectedLocal, retry)
+    if (tracked && !rxdbResetRequested && isCycleAccountCurrent()) {
+      // One bad row must not cause a later edit of a successfully applied
+      // sibling to be compared against an obsolete recovery baseline.
+      const state = await db.syncState.get('cloud-sync')
+      const pending = state?.pendingRemoteApplies?.[entityType]
+      if (state && pending?.changes && pending.accountId === cycleAccountId && Object.hasOwn(pending.changes, document.id)) {
+        delete pending.changes[document.id]
+        pending.ids = pending.ids.filter(id => id !== document.id)
+        await db.syncState.update('cloud-sync', {
+          pendingRemoteApplies: state.pendingRemoteApplies,
+          pendingRemoteRecordCount: Math.max(0, state.pendingRemoteRecordCount - 1),
+        })
+      }
+    }
+    return changed
   })
+}
 
 // RxDB can advance its pull cursor before received$ finishes writing to Dexie.
 // Record IDs before returning the page, while a storage failure can still stop
 // that cursor. The resolved data stays in the account's RxDB, never in this list.
-const trackRemoteApplies = (entityType: SyncEntityType, ids: string[] | null, signal?: AbortSignal) =>
+const trackRemoteApplies = (entityType: SyncEntityType, documents: SyncDocument[] | null, signal?: AbortSignal) =>
   db.transaction('rw', db.syncState, async () => {
     const state = await db.syncState.get('cloud-sync')
     if (signal?.aborted || !state || !cycleAccountId || rxdbResetRequested || !isCycleAccountCurrent()) throw new Error('Sync account changed')
     const pending = { ...state.pendingRemoteApplies }
     const previous = pending[entityType]
     if (previous && previous.accountId !== cycleAccountId) throw new Error('Local recovery belongs to another account')
-    if (ids) {
-      pending[entityType] = { accountId: cycleAccountId, ids: [...new Set([...(previous?.ids ?? []), ...ids])] }
+    if (documents) {
+      const ids = new Set(previous?.ids)
+      const changes = new Map(Object.entries(previous?.changes ?? {}))
+      const baseline = cycleBaselines.get(entityType)
+      for (const doc of documents) {
+        const base = baseline?.get(doc.id)
+        const interrupted = changes.get(doc.id)
+        if (interrupted) {
+          // Persist the invalidation too. Another failed device write must
+          // not revive the old hints for a revision with the same timestamp.
+          changes.set(doc.id, { ...interrupted, fields: [] })
+        } else if ((entityType === 'tasks' || entityType === 'notes') && base && !ids.has(doc.id)) {
+          const fields = changedSyncFields(base, doc, entityType)
+          if (fields.length) changes.set(doc.id, { updatedAt: doc.updatedAt, deleted: Boolean(doc._deleted), fields })
+        }
+        ids.add(doc.id)
+      }
+      pending[entityType] = {
+        accountId: cycleAccountId, ids: [...ids],
+        ...(changes.size ? { changes: Object.fromEntries(changes) } : {}),
+      }
     } else {
       delete pending[entityType]
     }
@@ -375,6 +485,7 @@ const trackRemoteApplies = (entityType: SyncEntityType, ids: string[] | null, si
       pendingRemoteApplies: pending,
       pendingRemoteRecordCount: Object.values(pending).reduce((count, item) => count + item.ids.length, 0),
     })
+    return Object.keys(pending[entityType]?.changes ?? {})
   })
 
 const seedCollectionFromDexie = async (entityType: SyncEntityType, collection: RxCollection<SyncDocument>) => {
@@ -399,7 +510,7 @@ const seedCollectionFromDexie = async (entityType: SyncEntityType, collection: R
     }
   }
   if (missingOrStaleRows.length > 0) await collection.bulkUpsert(missingOrStaleRows)
-  return retryIds
+  return { retryIds, interrupted: new Map(Object.entries(recovery?.changes ?? {})) }
 }
 
 const pullHandler = async (entityType: SyncEntityType, checkpoint: RxdbCheckpoint | undefined, batchSize: number) => {
@@ -541,7 +652,8 @@ const acknowledgeOutbox = async (entityType: SyncEntityType, document: SyncDocum
 const syncEntity = async (entityType: SyncEntityType) =>
   withCollection(entityType, async (collection, accepted) => {
     const controller = new AbortController()
-    const retryIds = await seedCollectionFromDexie(entityType, collection)
+    const { retryIds, interrupted } = await seedCollectionFromDexie(entityType, collection)
+    const tracked = new Set(interrupted.keys())
     let hasPulls = retryIds.size > 0
     const deferredNotes = new Map<string, SyncDocument>()
     const outboxAtStart = (await db.pendingSyncChanges.toArray()).filter(change => change.entityType === entityType)
@@ -564,9 +676,15 @@ const syncEntity = async (entityType: SyncEntityType) =>
         handler: async (checkpoint: RxdbCheckpoint | undefined, batchSize: number) => {
           const page = await pullHandler(entityType, checkpoint, batchSize)
           if (page.documents.length) {
-            const ids = page.documents.map(document => document.id)
-            await trackRemoteApplies(entityType, ids, controller.signal)
-            for (const id of ids) retryIds.add(id)
+            const updated = await trackRemoteApplies(entityType, page.documents, controller.signal)
+            for (const id of updated) tracked.add(id)
+            for (const { id } of page.documents) {
+              // A new page can supersede a failed revision, even at an
+              // identical device timestamp. Don't trust its old field hints.
+              const retry = interrupted.get(id)
+              if (retry) interrupted.set(id, { ...retry, fields: [] })
+              retryIds.add(id)
+            }
             hasPulls = true
           }
           return page
@@ -581,7 +699,7 @@ const syncEntity = async (entityType: SyncEntityType) =>
     const pendingWrites: Promise<boolean>[] = []
     const queueLocalWrite = (document: SyncDocument) => {
       retryIds.delete(document.id)
-      const write = writeDexieEntity(entityType, document)
+      const write = writeDexieEntity(entityType, document, undefined, interrupted.get(document.id), tracked.has(document.id))
       // Observe rejection immediately while replication is still running; report it below.
       void write.catch(() => {})
       pendingWrites.push(write)
@@ -669,6 +787,8 @@ const handoffPendingSyncChanges = async () => {
   const changes = await pendingForAccount(accountId)
   const latest = new Map(changes.map(change => [`${change.entityType}/${change.entityId}`, change]))
   for (const { id, entityType, op, payload, deletedAt } of latest.values()) {
+    // Let the interrupted pull reach Dexie before replacing its fork.
+    if (Object.hasOwn(recovery?.[entityType]?.changes ?? {}, payload.id)) continue
     await withCollection(entityType, async (collection) => {
       const current = op === 'upsert' ? await db.table(SYNC_ENTITY_TABLES[entityType]).get(payload.id) : null
       const source = current ?? payload

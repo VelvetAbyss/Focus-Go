@@ -70,6 +70,58 @@ const stableStringify = (value: unknown): string => {
 export const syncDocumentsDiffer = (left: Record<string, unknown>, right: Record<string, unknown>, entityType?: SyncEntityType) =>
   stableStringify(comparable(left, entityType)) !== stableStringify(comparable(right, entityType))
 
+// Different projections of one editor body must move as a unit. In
+// particular, a Markdown change cannot retain a peer's old CRDT snapshot.
+const noteBody = ['contentMd', 'contentJson', 'crdtState']
+const reminder = ['reminderAt', 'reminderFiredAt', 'reminderSnoozedUntil']
+const taskBody = ['taskNoteContentMd', 'taskNoteContentJson', 'taskNoteBlocks', 'note']
+const projections = ['bodyRefs', 'excerpt', 'headings', 'wordCount', 'paragraphCount', 'charCount', 'fileCount', 'imageCount', 'backlinks']
+
+export const changedSyncFields = (before: Record<string, unknown>, after: Record<string, unknown>, entity: SyncEntityType) => {
+  const a = comparable(before, entity)
+  const b = comparable(after, entity)
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(key => stableStringify(a[key]) !== stableStringify(b[key]))
+}
+
+export const combineIndependentEdits = (
+  entity: 'tasks' | 'notes', local: Record<string, unknown>, remote: Record<string, unknown>,
+  localFields: string[], remoteFields: string[],
+) => {
+  if (local._deleted || remote._deleted || local.deletedAt || remote.deletedAt) return null
+  const bodyKeys = entity === 'notes' ? noteBody : taskBody
+  const group = (key: string) => {
+    if (bodyKeys.includes(key)) return 'body'
+    if (entity === 'tasks' && reminder.includes(key)) return 'reminder'
+    return key
+  }
+  const ours = new Set(localFields.map(group))
+  const theirs = new Set(remoteFields.map(group))
+  const different = changedSyncFields(local, remote, entity)
+  // A missing baseline, two different edits of one field or an unfamiliar
+  // field needs a recoverable conflict, never a guessed winner.
+  if (different.some(key => ours.has(group(key)) === theirs.has(group(key)))) return null
+  const result = stripInternalFields(remote)
+  const keys = different.filter(key => ours.has(group(key)))
+  if (ours.has('body')) keys.push(...bodyKeys, ...(entity === 'notes' ? projections : []))
+  for (const key of keys) {
+    if (Object.hasOwn(local, key)) result[key] = local[key]
+    else delete result[key]
+  }
+  if (entity === 'tasks' && local.taskNoteMigratedTo && !remote.taskNoteMigratedTo) {
+    result.taskNoteMigratedTo = local.taskNoteMigratedTo
+  }
+  if (entity === 'tasks' && ours.has('body') && result.bodyRefs) {
+    // Preserve unrelated references. The encoder rebuilds just the body.
+    const refs = { ...result.bodyRefs as Record<string, unknown> }
+    delete refs.taskNoteContentMd
+    delete refs.taskNoteContentJson
+    if (Object.keys(refs).length) result.bodyRefs = refs
+    else delete result.bodyRefs
+  }
+  result.updatedAt = Math.max(Number(local.updatedAt), Number(remote.updatedAt)) + 1
+  return result
+}
+
 // The editor derives an untitled note's title from its body. Only collapse a
 // title difference if both versions match that rule in the same language.
 export const generatedTitleLanguage = (
