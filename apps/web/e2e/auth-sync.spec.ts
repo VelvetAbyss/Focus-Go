@@ -1012,3 +1012,49 @@ test('data safety: manual sync retries a failed local note save without another 
     await expect(editor).toHaveText(body)
   } finally { await context.close() }
 })
+
+test('data safety: a late list refresh cannot close a newly created note', async ({ browser }) => {
+  test.setTimeout(90000)
+  const credentials = { email: `late-list-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookie = await authRequest('sign-up/email', { ...credentials, name: 'Note Refresh Test' })
+  const client = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await client.addCookies([cookie])
+    await client.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await client.newPage()
+    await page.goto('/note')
+    await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    await expect(page.getByRole('button', { name: 'New note' }).first()).toBeVisible()
+    await client.setOffline(true)
+    await page.evaluate(async () => {
+      const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+      const { dispatchSyncDataUpdated } = await import('/src/data/sync/constants.ts')
+      const original = notesRepo.list
+      await new Promise<void>(ready => {
+        notesRepo.list = async () => {
+          notesRepo.list = original
+          const earlier = await original()
+          await new Promise<void>(resume => {
+            window.addEventListener('test:resume-list', () => resume(), { once: true })
+            ready()
+          })
+          return earlier
+        }
+        dispatchSyncDataUpdated('notes')
+      })
+    })
+    await page.getByRole('button', { name: 'New note' }).first().click()
+    const editor = page.locator('.note-editor .ProseMirror')
+    await expect(editor).toBeVisible()
+    const id = new URL(page.url()).searchParams.get('note')!
+    expect(id).toBeTruthy()
+    await page.evaluate(() => new Promise<void>(resolve => {
+      window.dispatchEvent(new Event('test:resume-list'))
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    }))
+    await editor.fill('A visible draft')
+    await expect.poll(() => page.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.notes.get(id))?.contentMd, id)).toBe('A visible draft')
+    expect(new URL(page.url()).searchParams.get('note')).toBe(id)
+    await expect(editor).toHaveText('A visible draft')
+  } finally { await client.close() }
+})
