@@ -99,6 +99,11 @@ describe('removal safety barrier', () => {
     await expect(clearLocalUserData(true)).rejects.toThrow('local_data_not_cloud_confirmed')
     expect(await db.tasks.count()).toBe(1)
   })
+  it('blocks a clear when a downloaded record is still waiting to reach the app tables', async () => {
+    auth.owner = 'account-a'
+    await syncStateRepo.patch({ lastCloudConfirmedAt: 1, cloudConfirmedAccountId: 'account-a', pendingRemoteRecordCount: 1 })
+    await expect(clearLocalUserData()).rejects.toThrow('local_data_not_cloud_confirmed')
+  })
   it('blocks a clear while synchronization is active even with no pending edits', async () => {
     await syncStateRepo.patch({ lastCloudConfirmedAt: 1, cloudConfirmedAccountId: 'account-a', status: 'syncing' })
     await expect(clearLocalUserData()).rejects.toThrow('local_data_not_cloud_confirmed')
@@ -123,8 +128,10 @@ describe('removal safety barrier', () => {
   it('invalidates confirmation and retains new edits if a server wipe was followed by an interrupted local reset', async () => {
     await db.tasks.put(task())
     const pending = await db.pendingSyncChanges.toArray()
-    await syncStateRepo.patch({ lastCloudConfirmedAt: 1, cloudConfirmedAccountId: 'account-a' })
+    await syncStateRepo.patch({ lastCloudConfirmedAt: 1, cloudConfirmedAccountId: 'account-a',
+      pendingRemoteApplies: { tasks: { accountId: 'account-a', ids: ['unsent-task'] } }, pendingRemoteRecordCount: 1 })
     await recoverAfterInterruptedReset()
+    expect(await syncStateRepo.get()).toMatchObject({ pendingRemoteApplies: {}, pendingRemoteRecordCount: 0 })
     expect(await db.pendingSyncChanges.toArray()).toEqual(pending)
     expect(await db.tasks.get('unsent-task')).toBeTruthy()
     expect((await syncStateRepo.get()).lastCloudConfirmedAt).toBeNull()

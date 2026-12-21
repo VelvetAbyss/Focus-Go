@@ -227,6 +227,43 @@ describe('rxdb sync migration', () => {
     expect(await db.pendingSyncChanges.count()).toBe(0)
   }, 15_000)
 
+  it('retries a failed push of a merged note with a new derived title after the collection closes', async () => {
+    const { createNoteCrdt, noteCrdtProjection } = await import('./noteCrdt')
+    const content = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }] }
+    const left = createNoteCrdt(content)
+    const right = createNoteCrdt(content)
+    const original = { id: 'interrupted-merge', title: 'Hello', createdAt: 1, updatedAt: 1, ...noteCrdtProjection(left) }
+    const text = (doc: typeof left) => (doc.getXmlFragment('default').get(0) as import('yjs').XmlElement).get(0) as import('yjs').XmlText
+    text(left).insert(0, 'A ')
+    text(right).insert(5, ' B')
+    const local = { ...original, title: 'A Hello', updatedAt: 2, ...noteCrdtProjection(left) }
+    const remote = { ...original, title: 'Hello B', updatedAt: 3, ...noteCrdtProjection(right), _deleted: false }
+    left.destroy()
+    right.destroy()
+    const sent: string[] = []
+    let fail = true
+    fetchMock.mockImplementation(async (input, init) => {
+      const body = JSON.parse(String(init?.body))
+      if (String(input).includes('/pull')) return { ok: true, json: async () => ({ documents: [], checkpoint: body.checkpoint ?? null, blobs: [] }) } as Response
+      const title = body.rows[0].newDocumentState.title
+      sent.push(title)
+      if (fail && title === 'A Hello B') return { ok: false, status: 503 } as Response
+      return { ok: true, json: async () => ({ conflicts: title === local.title ? [remote] : [], blobs: [] }) } as Response
+    })
+    await db.notes.put(original as never)
+    await runRxdbSyncCycle(['notes'])
+    await db.notes.put(local as never)
+    await expect(runRxdbSyncCycle(['notes'])).rejects.toThrow()
+    expect((await db.notes.get(original.id))?.contentMd).toBe('A Hello B')
+    expect(await db.pendingSyncChanges.count()).toBeGreaterThan(0)
+    fail = false
+    await runRxdbSyncCycle(['notes'])
+    expect(sent.at(-1)).toBe('A Hello B')
+    expect((await db.notes.get(original.id))?.title).toBe('A Hello B')
+    expect(await db.syncConflicts.count()).toBe(0)
+    expect(await db.pendingSyncChanges.count()).toBe(0)
+  })
+
   it('does not resurrect a note deleted while its push conflict was in flight', async () => {
     const local = { id: 'delete-during-conflict', title: 'Delete me', contentMd: 'Local', contentJson: null,
       editorMode: 'document' as const, collection: 'all-notes' as const, tags: [], pinned: false,
@@ -329,6 +366,98 @@ describe('rxdb sync migration', () => {
     await expect(runRxdbSyncCycle()).rejects.toThrow('save failed')
     expect((await db.syncState.get('cloud-sync'))?.status).toBe('error')
     expect((await db.syncState.get('cloud-sync'))?.lastCloudConfirmedAt).toBeFalsy()
+    expect((await db.syncState.get('cloud-sync'))?.pendingRemoteRecordCount).toBe(1)
+
+    // A later partial cycle must finish local recovery even without a second delivery.
+    await runRxdbSyncCycle(['projects'])
+    expect((await db.tasks.get('failed-local-save'))?.title).toBe('Cloud task')
+    expect((await db.syncState.get('cloud-sync'))?.pendingRemoteRecordCount).toBe(0)
+    await runRxdbSyncCycle()
+    expect((await db.syncState.get('cloud-sync'))?.lastCloudConfirmedAt).toEqual(expect.any(Number))
+  })
+
+  const simulateCloud = () => {
+    const pushes: Array<{ id: string; _deleted?: boolean; deletedAt?: number | null; title?: string }> = []
+    const tasks: Array<{ id: string; updatedAt: number; _deleted: boolean; title?: string }> = []
+    fetchMock.mockImplementation(async (input, init) => {
+      const body = JSON.parse(String(init?.body))
+      if (String(input).includes('/sync/rxdb/pull')) {
+        const documents = body.entityType === 'tasks' && tasks.length && !body.checkpoint ? [...tasks] : []
+        const checkpoint = documents.length ? { id: documents[0].id, updatedAt: documents[0].updatedAt } : body.checkpoint
+        return { ok: true, json: async () => ({ documents, checkpoint, blobs: [] }) } as Response
+      }
+      for (const row of body.rows) pushes.push(row.newDocumentState)
+      return { ok: true, json: async () => ({ conflicts: [], blobs: [] }) } as Response
+    })
+    return { tasks, pushes }
+  }
+
+  it('refuses every entity before the first request if another account has unfinished recovery', async () => {
+    await ensureRxdbSyncReady()
+    const pending = { tasks: { accountId: 'previous', ids: ['preserve'] } }
+    await db.syncState.update('cloud-sync', { pendingRemoteApplies: pending, pendingRemoteRecordCount: 1 })
+    await expect(runRxdbSyncCycle(['projects'])).rejects.toThrow('another account')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect((await db.syncState.get('cloud-sync'))?.pendingRemoteApplies).toEqual(pending)
+  })
+
+  it('does not advance a pull if even the local recovery marker cannot be saved', async () => {
+    const { tasks } = simulateCloud()
+    tasks.push({ id: 'marker', title: 'Keep this page', updatedAt: 30, _deleted: false })
+    vi.spyOn(db.syncState, 'update').mockRejectedValueOnce(new Error('Storage full'))
+    await expect(runRxdbSyncCycle(['tasks'])).rejects.toThrow()
+    expect(await db.tasks.get('marker')).toBeUndefined()
+    await runRxdbSyncCycle(['tasks'])
+    expect((await db.tasks.get('marker'))?.title).toBe('Keep this page')
+  })
+
+  it('preserves an edit made on this device while a failed local save is waiting for retry', async () => {
+    const { tasks, pushes } = simulateCloud()
+    tasks.push({ id: 'later-edit', title: 'Cloud copy', updatedAt: 20, _deleted: false })
+    vi.spyOn(db.tasks, 'put').mockRejectedValueOnce(new Error('Storage full'))
+    await expect(runRxdbSyncCycle(['tasks'])).rejects.toThrow('save failed')
+    await db.tasks.put({ id: 'later-edit', title: 'Newer local edit', updatedAt: 30, createdAt: 1 } as never)
+    await runRxdbSyncCycle(['tasks'])
+    expect((await db.tasks.get('later-edit'))?.title).toBe('Newer local edit')
+    expect(pushes).toContainEqual(expect.objectContaining({ id: 'later-edit', title: 'Newer local edit' }))
+    expect((await db.syncState.get('cloud-sync'))?.pendingRemoteRecordCount).toBe(0)
+  })
+
+  it('retries a failed local delete without pushing the stale local copy back to the cloud', async () => {
+    const { tasks, pushes } = simulateCloud()
+    const task = await createDexieDatabaseService().tasks.add({ title: 'Deleted elsewhere', status: 'todo', priority: null })
+    await runRxdbSyncCycle(['tasks'])
+    tasks.push({ id: task.id, updatedAt: task.updatedAt + 1000, _deleted: true })
+    pushes.length = 0
+    vi.spyOn(db.tasks, 'delete').mockRejectedValueOnce(new Error('Storage full'))
+    await expect(runRxdbSyncCycle(['tasks'])).rejects.toThrow('save failed')
+    expect(await db.tasks.get(task.id)).toBeDefined()
+    await runRxdbSyncCycle(['tasks'])
+    expect(await db.tasks.get(task.id)).toBeUndefined()
+    expect(pushes.filter(row => row.id === task.id)).toHaveLength(0)
+  })
+
+  it('syncs trash and restore as live note and diary records without leaving phantom pending edits', async () => {
+    const { pushes } = simulateCloud()
+    const { notes, diary } = createDexieDatabaseService()
+    const note = await notes.create()
+    const entry = await diary.add({ dateKey: '2026-12-21', entryAt: Date.now(), contentMd: 'Keep this', tags: [] })
+    const sync = () => runRxdbSyncCycle(['notes', 'diaryEntries'])
+    await sync()
+    const trash = [await notes.softDelete(note.id), await diary.softDeleteById(entry.id)]
+    await sync()
+    for (const row of trash) {
+      expect(row?.deletedAt).toEqual(expect.any(Number))
+      expect(pushes.filter(x => x.id === row?.id).at(-1)).toMatchObject({ _deleted: false, deletedAt: row?.deletedAt })
+    }
+    expect(await db.pendingSyncChanges.count()).toBe(0)
+    await notes.restore(note.id)
+    await diary.restoreById(entry.id)
+    await sync()
+    for (const row of [note, entry]) {
+      expect(pushes.filter(x => x.id === row.id).at(-1)).toMatchObject({ _deleted: false, deletedAt: null })
+    }
+    expect(await db.pendingSyncChanges.count()).toBe(0)
   })
 
   it('pulls remote rows through the new endpoint and writes them back to Dexie tables', async () => {

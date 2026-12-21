@@ -815,12 +815,17 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       await finalizeDomainEvent(event)
       return normalizeNote(note)
     },
-    async update(id: string, patch: NoteUpdateInput) {
+    async update(id: string, input: NoteUpdateInput) {
+      const crdt = input.crdtState ? await import('../sync/noteCrdt') : null
       // Edits and quick actions (e.g. pin) must merge against the latest committed body.
       let event: DomainEvent | undefined
       const next = await db.transaction('rw', db.notes, db.domainEvents, async () => {
         const current = await db.notes.get(id)
         if (!current) return undefined
+        const concurrent = crdt?.mergeConcurrentNoteEdit(current, input)
+        const patch = concurrent
+          ? { ...input, ...concurrent, ...buildNoteStats(concurrent.contentMd), excerpt: buildNoteExcerpt(concurrent.contentMd) }
+          : input
         const contentMd = patch.contentMd ?? current.contentMd
         // Task notes can replace Markdown without sending a rich-text projection.
         // Never let an older editor snapshot win when reopening the note.

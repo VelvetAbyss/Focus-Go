@@ -165,6 +165,7 @@ export const clearLocalUserData = async (allTables = false) => {
 export const recoverAfterInterruptedReset = async () => {
   await db.transaction('rw', [db.syncState, db.localSymbolic], async () => {
     await syncStateRepo.patch({ lastCloudConfirmedAt: null, cloudConfirmedAccountId: null, status: 'error',
+      pendingRemoteApplies: {}, pendingRemoteRecordCount: 0,
       lastError: 'Data reset interrupted; local records retained and full upload required' })
     const owner = getAuth()?.user?.id
     if (typeof owner === 'string' && owner) {

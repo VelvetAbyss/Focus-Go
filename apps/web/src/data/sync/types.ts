@@ -122,6 +122,8 @@ export type SyncState = {
   restoreIntegrityStatus: 'idle' | 'verifying' | 'ready' | 'error'
   pendingLocalRecordCount: number
   pendingRemoteRecordCount: number
+  /** IDs held until RxDB's resolved documents have reached the app's local tables. */
+  pendingRemoteApplies?: Partial<Record<SyncEntityType, { accountId: string; ids: string[] }>>
   createdAt: number
   updatedAt: number
 }

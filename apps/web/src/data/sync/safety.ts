@@ -32,7 +32,7 @@ export class LocalDataNotSafeError extends Error {
 // A write in another tab is either included by this check or commits after the clear.
 export const assertLocalDataSafeToRemove = async (allOwners = false) => {
   const safety = await readSyncSafety(allOwners, getAuth()?.user?.id || null)
-  if (safety.pendingCount || safety.conflictCount || safety.state?.pendingBlobPush
+  if (safety.pendingCount || safety.conflictCount || safety.state?.pendingRemoteRecordCount || safety.state?.pendingBlobPush
     || safety.state?.missingBlobPull || safety.state?.status === 'error'
     || safety.state?.status === 'syncing' || safety.state?.status === 'blocked') throw new LocalDataNotSafeError()
   if (!safety.state?.lastCloudConfirmedAt || !getAuth()?.user?.id
