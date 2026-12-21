@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router-dom'
 import type { NoteAppearanceSettings, NoteItem, NoteTag } from '../../../data/models/types'
 import { PremiumProvider } from '../../premium/PremiumProvider'
 import { ToastContext } from '../../../shared/ui/toast/toast'
+import { unsavedNoteEdits } from '../model/unsavedNoteEdits'
 import NotePage from './NotePage'
 
 const mockUseLabs = vi.fn()
@@ -211,7 +212,7 @@ describe('NotePage', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
-    window.localStorage.removeItem('focusgo.notes.unsavedEdit')
+    unsavedNoteEdits.list().forEach(edit => unsavedNoteEdits.acknowledge(edit))
     openMock.mockReset()
     mockUseLabs.mockReturnValue({
       subscription: { tier: 'free' as const, role: 'member' as const },
@@ -231,7 +232,7 @@ describe('NotePage', () => {
 
   afterEach(() => {
     cleanup()
-    window.localStorage.removeItem('focusgo.notes.unsavedEdit')
+    unsavedNoteEdits.list().forEach(edit => unsavedNoteEdits.acknowledge(edit))
     vi.unstubAllGlobals()
   })
 
@@ -537,6 +538,38 @@ describe('NotePage', () => {
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith('save-1', expect.objectContaining({ title: 'Updated title' })))
   })
 
+  it('keeps an unsaved editor revision visible after pinning and replays it on reopen', async () => {
+    let stored = createNote({ id: 'pin-me', title: 'Original', contentMd: 'Earlier body' })
+    listMock.mockImplementation(async () => [stored])
+    listTrashMock.mockResolvedValue([])
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let available = false
+    updateMock.mockImplementation(async (_, patch) => {
+      const value = patch as Partial<NoteItem>
+      if (value.contentMd && !available) throw new Error('storage unavailable')
+      stored = { ...stored, ...value, updatedAt: Date.now() + 5000 }
+      return stored
+    })
+    try {
+      renderPage()
+      await userEvent.click(await screen.findByRole('button', { name: 'Change note' }))
+      await waitFor(() => expect(error).toHaveBeenCalled())
+      await userEvent.click(screen.getByTitle('Pin'))
+      await screen.findByTitle('Unpin')
+      expect(screen.getByText('Editor:Updated title')).toBeInTheDocument()
+      cleanup()
+      await waitFor(() => expect(error.mock.calls.length).toBeGreaterThan(1))
+      expect(unsavedNoteEdits.list()[0]?.patch.contentMd).toContain('Body copy')
+      available = true
+      renderPage()
+      await screen.findByText('Editor:Updated title')
+      expect(stored).toMatchObject({ id: 'pin-me', pinned: true, contentMd: '# Heading\n\nBody copy' })
+      expect(unsavedNoteEdits.list()).toEqual([])
+    } finally {
+      error.mockRestore()
+    }
+  })
+
   it('retains a recovery copy when replay fails, then clears it after a successful retry', async () => {
     const note = createNote({ id: 'recover-1', title: 'Original', updatedAt: 100 })
     listMock.mockResolvedValue([note])
@@ -549,6 +582,9 @@ describe('NotePage', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     renderPage()
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect(updateMock).toHaveBeenCalledWith(note.id, expect.objectContaining({
+      linkedBase: expect.objectContaining({ unverified: true, copyId: 'recovered-' + note.id + '-' + recovery.at }),
+    }))
     expect(window.localStorage.getItem('focusgo.notes.unsavedEdit')).not.toBeNull()
 
     cleanup()

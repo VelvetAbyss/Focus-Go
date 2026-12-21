@@ -84,9 +84,9 @@ export const createUnsavedEditJournal = <T>(key: string) => {
   return {
     list: () => Object.values(read()),
     stash: (edit: UnsavedEdit<T>) => write({ ...read(), [edit.id]: edit }),
-    clear: (id: string, at: number) => {
+    clear: (id: string, at: number, matches?: (patch: T) => boolean) => {
       const entries = read()
-      if (entries[id]?.at !== at) return
+      if (entries[id]?.at !== at || (matches && !matches(entries[id].patch))) return
       delete entries[id]
       write(entries)
     },

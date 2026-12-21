@@ -22,12 +22,12 @@ import { notesRepo, type NoteDraft } from '../../../data/repositories/notesRepo'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import { formatRelativeTime } from '../../../shared/i18n/format'
 import { useToast } from '../../../shared/ui/toast/toast'
-import { unsavedNoteEdits } from '../../notes/model/unsavedNoteEdits'
+import { recoveryDraft, unsavedNoteEdits } from '../../notes/model/unsavedNoteEdits'
 import { onPrepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
 import { SYNC_DATA_UPDATED_EVENT, type SyncDataUpdatedDetail } from '../../../data/sync/constants'
 
 export type NoteSaveState = 'saved' | 'saving' | 'failed'
-type PendingEdit = { patch: NoteDraft; at: number; backedUp: boolean }
+type PendingEdit = { patch: NoteDraft; at: number; backedUp: boolean; recovered?: boolean }
 
 export type TaskNotesPanelProps = {
   flushRef?: MutableRefObject<(() => Promise<boolean>) | null>
@@ -127,8 +127,11 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
                   ...latest.patch.linkedBase,
                   // Advance only fields that this write actually committed.
                   // An independent remote field may be new to the editor.
-                  ...(edit.patch.title !== undefined ? { title: saved.title } : {}),
-                  ...(edit.patch.contentMd !== undefined ? { contentMd: saved.contentMd } : {}),
+                  ...(edit.patch.title === saved.title ? { title: saved.title } : {}),
+                  ...(edit.patch.contentMd !== undefined ? {
+                    contentMd: edit.patch.contentMd, contentJson: edit.patch.contentJson ?? null,
+                  } : {}),
+                  unverified: false,
                   ...(saved.id !== id ? { targetCopyId: saved.id } : {}),
                 }
               }
@@ -139,7 +142,7 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
               latest.backedUp = unsavedNoteEdits.stash({ id, patch: latest.patch, at: latest.at })
               continue
             }
-            unsavedNoteEdits.clear(id, edit.at)
+            unsavedNoteEdits.acknowledge({ id, ...edit })
             pending.current.delete(id)
             savedSinceRead.current.set(id, revision.current)
             if (saved.id !== id) {
@@ -196,8 +199,8 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
       const rows = fetched.map(entry => {
         const { note } = entry
         const edit = recovered.get(note.id)
-        if (!pending.current.has(note.id) && edit && (edit.patch.linkedBase || edit.at >= note.updatedAt)) {
-          pending.current.set(note.id, { ...edit, backedUp: true })
+        if (!pending.current.has(note.id) && edit) {
+          pending.current.set(note.id, { ...edit, patch: recoveryDraft(edit, note), backedUp: true, recovered: true })
           lastEdit.current = Math.max(lastEdit.current, edit.at)
           replay = true
         }
@@ -228,6 +231,7 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
   }, [taskId, flushSaves, onSaveState])
 
   useEffect(() => {
+    const invalidateRead = () => { revision.current++ }
     const onSync = (event: Event) => {
       const topic = (event as CustomEvent<SyncDataUpdatedDetail>).detail?.topic
       if (!topic || topic === 'all' || topic === 'notes' || topic === 'taskNoteLinks' || topic === 'tasks') void loadItems()
@@ -235,30 +239,38 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
     window.addEventListener(SYNC_DATA_UPDATED_EVENT, onSync)
     void loadItems()
     return () => {
-      revision.current++
+      invalidateRead()
       window.removeEventListener(SYNC_DATA_UPDATED_EVENT, onSync)
     }
   }, [loadItems, copyId])
 
   const scheduleSave = useCallback((id: string, patch: { title?: string; contentMd?: string }) => {
-    const previous = pending.current.get(id)?.patch
+    const prior = pending.current.get(id)
+    const previous = prior?.patch
     const source = items.find(entry => entry.note.id === id)?.note
     if (!source) return
     copied.current.delete(id)
     // Markdown supersedes any rich text, CRDT snapshot and derived stats
     // recovered from the full editor. A title-only edit preserves them.
+    const keepTitle = previous?.title !== undefined &&
+      !(previous.editorMode === 'document' && previous.title === previous.linkedBase?.title)
     const merged: NoteDraft = patch.contentMd === undefined ? { ...previous, ...patch }
-      : { ...(previous?.title !== undefined ? { title: previous.title } : {}), ...patch }
+      : { ...(keepTitle ? { title: previous.title } : {}), ...patch }
     // A different tab may already have replayed the previous draft. Give
     // each new edit its own retry id, even while updating a prior copy.
     const base = previous?.linkedBase
+    const copyId = createId()
     merged.linkedBase = {
-      title: base?.title ?? source.title, contentMd: base?.contentMd ?? source.contentMd,
-      copyId: createId(), targetCopyId: base?.targetCopyId,
+      ...(base ?? { title: source.title, contentMd: source.contentMd, contentJson: source.contentJson ?? null }),
+      // A replay can originate from a different, still active editor.
+      // Only edits made in this panel may share its storage key.
+      draftId: prior?.recovered ? copyId : base?.draftId ?? copyId,
+      copyId,
     }
     const at = Math.max(Date.now(), lastEdit.current + 1)
     lastEdit.current = at
     const backedUp = unsavedNoteEdits.stash({ id, patch: merged, at })
+    if (backedUp && prior?.recovered) unsavedNoteEdits.acknowledge({ ...prior, id })
     pending.current.set(id, { patch: merged, at, backedUp })
     onSaveState?.('saving')
     setItems(previous => previous.map(entry => entry.note.id === id

@@ -130,12 +130,13 @@ describe('NoteEditor', () => {
     const update = editorConfigRef.current?.onUpdate as (args: { editor: { getJSON: () => unknown } }) => void
     act(() => update({ editor: { getJSON: () => local } }))
     const remote = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Older remote text' }] }] }
-    rerender(<NoteEditor value={{ ...value, contentJson: remote }} onChange={onChange} />)
+    rerender(<NoteEditor value={{ ...value, contentMd: 'Older remote text', contentJson: remote }} onChange={onChange} />)
     editor.isFocused = false
     const blur = editor.on.mock.calls.find(([event]) => event === 'blur')?.[1] as () => void
     act(() => blur())
     await waitFor(() => expect(onChange).toHaveBeenCalled())
     expect(onChange.mock.calls.at(-1)?.[0].contentJson).toEqual(local)
+    expect(onChange.mock.calls.at(-1)?.[1]).toMatchObject({ title: value.title, contentMd: value.contentMd })
     expect(editor.commands.setContent).not.toHaveBeenCalled()
   })
 

@@ -479,7 +479,7 @@ test('paste: if the save and recovery copy both fail, stay in the editor and ret
       throw new Error('Simulated write failure')
     }
     Storage.prototype.setItem = function (key, value) {
-      if (key === 'focusgo.notes.unsavedEdit') throw new DOMException('Full', 'QuotaExceededError')
+      if (key.startsWith('focusgo.notes.unsavedEdit')) throw new DOMException('Full', 'QuotaExceededError')
       return set.call(this, key, value)
     }
     window.addEventListener('restore-test-storage', () => {

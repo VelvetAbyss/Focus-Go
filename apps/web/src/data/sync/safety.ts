@@ -1,3 +1,4 @@
+import { unsavedNoteEdits } from '../../features/notes/model/unsavedNoteEdits'
 import { db } from '../db'
 import { getAuth } from '../../store/auth'
 import { SYNC_ENTITY_TABLES, SYNC_STATE_ID } from './constants'
@@ -35,6 +36,12 @@ export const assertLocalDataSafeToRemove = async (allOwners = false) => {
   if (safety.pendingCount || safety.conflictCount || safety.state?.pendingRemoteRecordCount || safety.state?.pendingBlobPush
     || safety.state?.missingBlobPull || safety.state?.status === 'error'
     || safety.state?.status === 'syncing' || safety.state?.status === 'blocked') throw new LocalDataNotSafeError()
+  // A closed editor can leave a newer draft only in localStorage. Clearing
+  // its source row would break recovery even with an empty upload queue.
+  for (const edit of unsavedNoteEdits.list()) {
+    const copy = edit.patch.linkedBase?.targetCopyId
+    if (await db.notes.get(edit.id) || (copy && await db.notes.get(copy))) throw new LocalDataNotSafeError()
+  }
   if (!safety.state?.lastCloudConfirmedAt || !getAuth()?.user?.id
     || safety.state.cloudConfirmedAccountId !== getAuth()?.user?.id) {
     for (const name of Object.values(SYNC_ENTITY_TABLES)) {
