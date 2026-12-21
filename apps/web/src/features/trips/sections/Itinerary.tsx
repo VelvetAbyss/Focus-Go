@@ -21,7 +21,7 @@ import type {
 } from '../../../data/models/types'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../../../components/ui/dialog'
 import type { LifeTranslate } from '../../life/lifeI18n'
-import { createItineraryDay, createItineraryItem, itineraryTypeOptions } from '../tripEditorModel'
+import { createItineraryDay, itineraryTypeOptions } from '../tripEditorModel'
 import { itineraryTypeStyle } from '../tripData'
 import {
   detectConflicts,
@@ -39,9 +39,6 @@ import {
   PaperCard,
   SectionHeading,
   TimelineRail,
-  RAIL_HOUR_HEIGHT,
-  RAIL_START_HOUR,
-  RAIL_END_HOUR,
   inputStyle,
   ink,
   muted,
@@ -59,7 +56,16 @@ export type ViewMode = 'list' | 'timeline' | 'map'
 
 export type ItineraryT = LifeTranslate
 
+export type ItineraryTarget = {
+  dayNum: number
+  itemId?: string
+  focus: (input: HTMLInputElement | null) => void
+}
+
 type Props = {
+  target: ItineraryTarget | null
+  onEdit: (dayNum: number, itemId?: string) => void
+  onAddActivity: (dayNum: number) => void
   trip: TripRecord
   t: ItineraryT
   collapsedDays: number[]
@@ -165,6 +171,7 @@ const LocationPicker = ({
 }
 
 const SortableItemRow = ({
+  focusTitle,
   dayNum,
   item,
   conflicting,
@@ -174,6 +181,7 @@ const SortableItemRow = ({
   onRemove,
   t,
 }: {
+  focusTitle?: ItineraryTarget['focus']
   dayNum: number
   item: TripItineraryItem
   conflicting: boolean
@@ -186,7 +194,7 @@ const SortableItemRow = ({
   const sortable = useSortable({ id: dndItemId(dayNum, item.id) })
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = sortable
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [expanded, setExpanded] = useState(() => !item.title.trim())
+  const [expanded, setExpanded] = useState(() => Boolean(focusTitle) || !item.title.trim())
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -218,7 +226,7 @@ const SortableItemRow = ({
           {expanded ? (
           <>
           <div className="trip-activity-fields">
-            <input value={item.title} onChange={(e) => onPatch({ title: e.target.value })} style={inputStyle} aria-label={t('life.trips.activity.title')} placeholder={t('life.trips.activity.title')} />
+            <input ref={focusTitle} value={item.title} onChange={(e) => onPatch({ title: e.target.value })} style={inputStyle} aria-label={t('life.trips.activity.title')} placeholder={t('life.trips.activity.title')} />
             <input value={item.startTime ?? ''} onChange={(e) => onPatch({ startTime: e.target.value })} style={inputStyle} placeholder="09:00" aria-label={t('life.trips.activity.start')} />
             <input value={item.endTime ?? ''} onChange={(e) => onPatch({ endTime: e.target.value })} style={inputStyle} placeholder="10:30" aria-label={t('life.trips.activity.end')} />
             <select
@@ -307,50 +315,42 @@ const GapPill = ({ severity, gapMin }: { severity: 'tight' | 'large'; gapMin: nu
   )
 }
 
-const TimelineBlocks = ({ day, conflictIds, onPatch }: { day: TripItineraryDay; conflictIds: Set<string>; onPatch: (itemId: string, patch: Partial<TripItineraryItem>) => void }) => {
-  const blocks = day.items
-    .map((item) => ({ item, bounds: getItemBounds(item) }))
-    .filter((b) => b.bounds.startMin != null)
+const TimelineBlocks = ({ day, conflictIds, onEdit, t }: {
+  day: TripItineraryDay
+  conflictIds: Set<string>
+  onEdit: (itemId: string) => void
+  t: ItineraryT
+}) => {
+  const pending: ReactNode[] = []
+  const slots = []
+  for (const item of day.items) {
+    const { startMin, endMin } = getItemBounds(item)
+    const badge = itineraryTypeStyle(item.type)
+    const conflict = conflictIds.has(item.id)
+    const time = startMin == null ? t('life.trips.activity.unscheduled') : minutesToHHMM(startMin)
+    const block = (
+      <button
+        type="button"
+        key={item.id}
+        className="trip-time-block"
+        style={{ background: badge.bg, borderColor: conflict ? 'var(--tone-urgent)' : subtleBorder }}
+        onClick={() => onEdit(item.id)}
+        title={[item.title, item.location].filter(Boolean).join(' · ')}
+      >
+        <strong>{item.title || t('life.trips.activity.title')}</strong>
+        <span>{time}{endMin != null ? ` – ${minutesToHHMM(endMin)}` : ''}</span>
+        {item.location && <span>{item.location}</span>}
+        {conflict && <span style={{ color: 'var(--tone-urgent)' }}>{t('life.trips.activity.overlap')}</span>}
+      </button>
+    )
+    if (startMin == null) pending.push(block)
+    else slots.push({ start: startMin, end: endMin ?? startMin + 60, block })
+  }
   return (
-    <TimelineRail>
-      {blocks.map(({ item, bounds }) => {
-        const start = bounds.startMin as number
-        const end = bounds.endMin ?? start + 60
-        const top = ((start / 60) - RAIL_START_HOUR) * RAIL_HOUR_HEIGHT
-        const heightHours = Math.max(0.5, (end - start) / 60)
-        const height = heightHours * RAIL_HOUR_HEIGHT
-        const badge = itineraryTypeStyle(item.type)
-        const conflict = conflictIds.has(item.id)
-        return (
-          <div
-            key={item.id}
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: Math.max(0, top),
-              height,
-              padding: 8,
-              borderRadius: 10,
-              background: badge.bg,
-              border: `1px solid ${conflict ? 'color-mix(in srgb, var(--tone-urgent) 45%, transparent)' : subtleBorder}`,
-              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.06)',
-              overflow: 'hidden',
-              cursor: 'pointer',
-            }}
-            onClick={() => onPatch(item.id, {})}
-            title={`${item.title} · ${item.location}`}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
-              <span style={{ ...tx(12, 600, ink), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title || '(untitled)'}</span>
-              <span style={{ ...tx(10, 500, badge.text), whiteSpace: 'nowrap' }}>{minutesToHHMM(start)} – {minutesToHHMM(end)}</span>
-            </div>
-            {item.location ? <p style={{ ...tx(11, 400, muted), marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.location}</p> : null}
-            {conflict ? <span style={{ ...tx(10, 600, 'var(--tone-urgent)') }}>⚠ overlap</span> : null}
-          </div>
-        )
-      })}
-    </TimelineRail>
+    <>
+      {pending.length > 0 && <div className="trip-time-pending">{pending}</div>}
+      {slots.length > 0 && <TimelineRail slots={slots} />}
+    </>
   )
 }
 
@@ -387,6 +387,8 @@ const DayCard = ({
   onRemoveItem,
   onRemoveDay,
   onAddItem,
+  target,
+  onEdit,
 }: {
   day: TripItineraryDay
   t: ItineraryT
@@ -401,6 +403,8 @@ const DayCard = ({
   onRemoveItem: (itemId: string) => void
   onRemoveDay: () => void
   onAddItem: () => void
+  target?: ItineraryTarget
+  onEdit: (itemId: string) => void
 }) => {
   const conflicts = useMemo(() => detectConflicts(day), [day])
   const gaps = useMemo(() => computeGaps(day), [day])
@@ -429,7 +433,7 @@ const DayCard = ({
           <div style={{ width: 32, height: 32, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in srgb, var(--text-primary) 7%, transparent)', ...tx(11, 600) }}>{day.day}</div>
           <div style={{ textAlign: 'left' }}>
             <p style={pf(15, 500)}>{day.label}</p>
-            <p style={tx(11, 400, 'color-mix(in srgb, var(--text-primary) 40%, transparent)')}>{day.date || t('life.trips.detail.datePending')} · {t('life.trips.detail.activityCount', { count: day.items.length })}{conflicts.length ? ` · ${t('life.trips.detail.conflictCount', { count: conflicts.length })}` : ''}</p>
+            <p style={tx(11, 400, muted)}>{day.date || t('life.trips.detail.datePending')} · {t('life.trips.detail.activityCount', { count: day.items.length })}{conflicts.length ? ` · ${t('life.trips.detail.conflictCount', { count: conflicts.length })}` : ''}</p>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -442,15 +446,15 @@ const DayCard = ({
           <Hairline />
           <div className="trip-day-body">
             <div className="trip-day-fields">
-              <input value={day.date} onChange={(e) => onPatchDay({ date: e.target.value })} style={inputStyle} placeholder="2026-04-18" />
-              <input value={day.label} onChange={(e) => onPatchDay({ label: e.target.value })} style={inputStyle} placeholder="Day label" />
+              <input value={day.date} onChange={(e) => onPatchDay({ date: e.target.value })} style={inputStyle} aria-label={t('life.trips.detail.dayDate')} placeholder="2026-04-18" />
+              <input ref={target && !target.itemId ? target.focus : undefined} value={day.label} onChange={(e) => onPatchDay({ label: e.target.value })} style={inputStyle} aria-label={t('life.trips.detail.dayLabel')} placeholder={t('life.trips.detail.dayLabel')} />
               <details className="trip-day-menu">
                 <summary aria-label={t('life.trips.detail.dayOptions')}>•••</summary>
                 <DangerButton onClick={onRemoveDay}><Trash2 size={14} /> {t('life.trips.detail.removeDay')}</DangerButton>
               </details>
             </div>
             {view === 'timeline' ? (
-              <TimelineBlocks day={day} conflictIds={conflictIds} onPatch={onPatchItem} />
+              <TimelineBlocks day={day} conflictIds={conflictIds} onEdit={onEdit} t={t} />
             ) : (
               <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
                 <div style={{ display: 'grid', gap: 10 }}>
@@ -459,6 +463,7 @@ const DayCard = ({
                     return (
                       <Renderable key={item.id}>
                         <SortableItemRow
+                          focusTitle={target?.itemId === item.id ? target.focus : undefined}
                           dayNum={day.day}
                           item={item}
                           conflicting={conflictIds.has(item.id)}
@@ -495,7 +500,7 @@ const patchDayItems = (days: TripItineraryDay[], dayNum: number, mapper: (items:
  * gap detection. State (collapse, view mode, drag id) lives here; persistence
  * goes through the onChange prop.
  */
-export const ItinerarySection = ({ trip, t, collapsedDays, setCollapsedDays, onChange, view: controlledView, onViewChange }: Props) => {
+export const ItinerarySection = ({ trip, t, target, onEdit, onAddActivity, collapsedDays, setCollapsedDays, onChange, view: controlledView, onViewChange }: Props) => {
   const [internalView, setInternalView] = useState<ViewMode>('list')
   const view = controlledView ?? internalView
   const setView = (next: ViewMode) => {
@@ -565,7 +570,11 @@ export const ItinerarySection = ({ trip, t, collapsedDays, setCollapsedDays, onC
         action={(
           <div className="trip-itinerary-actions">
             <ViewToggle value={view} onChange={setView} t={t} />
-            <InkButton onClick={() => onChange(normalizeDays([...trip.itinerary, createItineraryDay(trip.itinerary.length + 1)]))}>
+            <InkButton onClick={() => {
+              const day = createItineraryDay(trip.itinerary.length + 1)
+              onChange([...trip.itinerary, day])
+              onEdit(day.day)
+            }}>
               <Plus size={14} /> {t('life.trips.detail.addDay')}
             </InkButton>
           </div>
@@ -595,7 +604,9 @@ export const ItinerarySection = ({ trip, t, collapsedDays, setCollapsedDays, onC
                 onPatchItem={(itemId, p) => onPatchItem(day.day, itemId, p)}
                 onRemoveItem={(itemId) => onChange(patchDayItems(trip.itinerary, day.day, (items) => items.filter((it) => it.id !== itemId)))}
                 onRemoveDay={() => onChange(normalizeDays(trip.itinerary.filter((d) => d.day !== day.day)))}
-                onAddItem={() => onChange(patchDayItems(trip.itinerary, day.day, (items) => [...items, createItineraryItem()]))}
+                target={target?.dayNum === day.day ? target : undefined}
+                onEdit={(itemId) => onEdit(day.day, itemId)}
+                onAddItem={() => onAddActivity(day.day)}
               />
             )
           })}
@@ -644,6 +655,3 @@ const ViewToggle = ({ value, onChange, t }: { value: ViewMode; onChange: (v: Vie
     })}
   </div>
 )
-
-// Touch the imports used elsewhere to avoid tree-shake confusion in dev.
-void RAIL_END_HOUR

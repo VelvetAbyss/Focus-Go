@@ -95,6 +95,11 @@ const DEFAULT_TASK_CHIP_COLOR = '#a8a298'
 
 const calendarEventKindRank = { lunar: 0, holiday: 1, event: 2 } as const
 const CALENDAR_PRESET_COLORS = ['#9ca3af', '#60a5fa', '#2563eb', '#22d3ee', '#34d399', '#10b981', '#22c55e', '#f59e0b', '#ef4444', '#fb7185', '#6b7280', '#0f766e']
+type CalendarTaskDraft = { title: string; dueDate: string; source: 'grid' | 'panel' }
+
+const sameDraft = (a: CalendarTaskDraft, b: CalendarTaskDraft) =>
+  a.dueDate === b.dueDate && a.title === b.title && a.source === b.source
+
 type CalendarPreset = {
   id: string
   name: string
@@ -636,7 +641,8 @@ const CalendarPage = () => {
   const [allTasks, setAllTasks] = useState<TaskItem[]>([])
   const deleteTasks = useTaskDeletion()
   const [allPeople, setAllPeople] = useState<LifePerson[]>([])
-  const [creatingSelectedDayTask, setCreatingSelectedDayTask] = useState(false)
+  const [failedAdds, setFailedAdds] = useState<CalendarTaskDraft[]>([])
+  const [retrying, setRetrying] = useState<CalendarTaskDraft | null>(null)
   const [deletingTaskIds, setDeletingTaskIds] = useState<Record<string, boolean>>({})
   const [taskDeleteError, setTaskDeleteError] = useState<string | null>(null)
   const [drawerTask, setDrawerTask] = useState<TaskItem | null>(null)
@@ -663,8 +669,6 @@ const CalendarPage = () => {
   const [pendingDeleteSubscriptionId, setPendingDeleteSubscriptionId] = useState<string | null>(null)
 
   const [createDateKey, setCreateDateKey] = useState<string | null>(null)
-  const [createTitle, setCreateTitle] = useState('')
-  const [creatingGridTask, setCreatingGridTask] = useState(false)
   const tasksLoadRequestRef = useRef(0)
   const syncedSubscriptionSignatureRef = useRef<Record<string, string>>({})
   const subscriptionsHydratedRef = useRef(false)
@@ -1060,60 +1064,78 @@ const CalendarPage = () => {
     })
   }
 
-  const openCreateEvent = (dateKey: string) => {
-    setCreateDateKey(dateKey)
-    setCreateTitle('')
+  const forgetFailure = (draft: CalendarTaskDraft) => {
+    setFailedAdds(items => items.filter(item => !sameDraft(item, draft)))
   }
 
-  const createTaskFromGridDate = async () => {
-    const dateKey = createDateKey
-    const title = createTitle.trim()
-    if (!dateKey || !title || creatingGridTask) return
-
-    setCreatingGridTask(true)
-    try {
-      const created = await tasksRepo.add({
-        title,
-        description: '',
-        status: 'todo',
-        priority: null,
-        dueDate: dateKey,
-        tags: ['red'],
-        subtasks: [],
-      })
-      setAllTasks((prev) => [created, ...prev])
-      emitTasksChanged('calendar:grid-doubleclick-create')
-      setSelectedDateKey(dateKey)
-      setCreateDateKey(null)
-      setCreateTitle('')
-    } finally {
-      setCreatingGridTask(false)
-    }
+  const addTaskForDate = async (draft: CalendarTaskDraft) => {
+    const { title, dueDate, source } = draft
+    const created = await tasksRepo.add({
+      title,
+      description: '',
+      status: 'todo',
+      priority: null,
+      dueDate,
+      tags: ['red'],
+      subtasks: [],
+    })
+    setAllTasks((prev) => [created, ...prev])
+    emitTasksChanged(source === 'grid' ? 'calendar:grid-doubleclick-create' : 'calendar:selected-day-create')
+    forgetFailure(draft)
   }
 
-  const handleCreateSelectedDayTask = async (title: string) => {
-    if (creatingSelectedDayTask) return
-    setCreatingSelectedDayTask(true)
-    try {
-      const created = await tasksRepo.add({
-        title,
-        description: '',
-        status: 'todo',
-        priority: null,
-        dueDate: selectedDateKey,
-        tags: ['red'],
-        subtasks: [],
-      })
-      setAllTasks((prev) => [created, ...prev])
-      emitTasksChanged('calendar:selected-day-create')
-    } finally {
-      setCreatingSelectedDayTask(false)
-    }
-  }
-
-  const selectedDayTaskComposer = useAddInputComposer({
-    onSubmit: handleCreateSelectedDayTask,
+  const gridComposer = useAddInputComposer({
+    onSubmit: (title) => {
+      if (createDateKey) return addTaskForDate({ title, dueDate: createDateKey, source: 'grid' })
+    },
   })
+  const selectedDayTaskComposer = useAddInputComposer({
+    onSubmit: (title) => addTaskForDate({ title, dueDate: selectedDateKey, source: 'panel' }),
+  })
+
+  const gridDraft: CalendarTaskDraft = { source: 'grid', title: gridComposer.value.trim(), dueDate: createDateKey ?? '' }
+  const panelDraft: CalendarTaskDraft = { source: 'panel', title: selectedDayTaskComposer.value.trim(), dueDate: selectedDateKey }
+  const retryGrid = failedAdds.some(item => sameDraft(item, gridDraft))
+  const retryPanel = failedAdds.some(item => sameDraft(item, panelDraft))
+  const previousFailures = failedAdds.filter(item => !sameDraft(item, panelDraft) && !sameDraft(item, gridDraft))
+
+  const openCreateEvent = (dateKey: string) => {
+    gridComposer.setValue('')
+    setCreateDateKey(dateKey)
+  }
+
+  const closeCreateDialog = () => {
+    if (retryGrid) forgetFailure(gridDraft)
+    gridComposer.setValue('')
+    setCreateDateKey(null)
+  }
+
+  const submitTask = async (draft: CalendarTaskDraft) => {
+    if (!draft.dueDate || retrying) return
+    const grid = draft.source === 'grid'
+    try {
+      const savedCurrentDraft = await (grid ? gridComposer : selectedDayTaskComposer).submit()
+      if (grid && savedCurrentDraft) setCreateDateKey(null)
+    } catch {
+      setFailedAdds(items => [...items.filter(item => !sameDraft(item, draft)), draft])
+    }
+  }
+
+  // An earlier failure belongs to the date it was submitted for. Retrying it
+  // must neither navigate away nor overwrite the draft now in the input.
+  const retryPrevious = async (draft: CalendarTaskDraft) => {
+    if (retrying) return
+    setRetrying(draft)
+    try {
+      await addTaskForDate(draft)
+    } catch {
+      setFailedAdds(items => [...items.filter(item => item !== draft), draft])
+    } finally {
+      setRetrying(null)
+    }
+  }
+
+  const taskCreateError = <p role="alert" className="text-sm text-destructive">{t('commandPalette.error')}</p>
 
   const handleDeleteSelectedDayTask = async (task: TaskItem) => {
     const taskId = task.id
@@ -1612,6 +1634,27 @@ const CalendarPage = () => {
               }}
             />
           </div>
+          {previousFailures.length > 0 && (
+            <div className="grid max-h-36 gap-2 overflow-auto">
+              {previousFailures.map(draft => (
+                <div key={JSON.stringify(draft)} className="flex min-w-0 items-center gap-1">
+                  <p role="alert" className="min-w-0 flex-1 text-sm text-destructive [overflow-wrap:anywhere]">
+                    {t('tasks.quickCapture.failed', { text: `${draft.dueDate} · ${draft.title}` })}
+                  </p>
+                  <Button size="sm" variant="outline" aria-busy={retrying === draft}
+                    disabled={Boolean(retrying) || selectedDayTaskComposer.isSubmitting}
+                    onClick={() => void retryPrevious(draft)}>
+                    {t('error.retry')}
+                  </Button>
+                  <Button size="sm" variant="ghost" aria-label={t('common.close')}
+                    disabled={retrying === draft} onClick={() => forgetFailure(draft)}>
+                    <X size={14} />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          {retryPanel && taskCreateError}
           {taskDeleteError ? (
             <p role="status" className="calendar-side-panel__error">
               {taskDeleteError}
@@ -1622,8 +1665,7 @@ const CalendarPage = () => {
             className="calendar-side-panel__composer"
             onSubmit={(event) => {
               event.preventDefault()
-              if (creatingSelectedDayTask) return
-              void selectedDayTaskComposer.submit()
+              void submitTask(panelDraft)
             }}
           >
             <Input
@@ -1632,15 +1674,19 @@ const CalendarPage = () => {
               ref={selectedDayTaskComposer.inputRef}
               className={`widget-todos__input ${selectedDayTaskComposer.isShaking ? 'is-shaking' : ''}`}
               value={selectedDayTaskComposer.value}
-              onChange={(event) => selectedDayTaskComposer.setValue(event.currentTarget.value)}
+              onChange={(event) => {
+                if (retryPanel) forgetFailure(panelDraft)
+                selectedDayTaskComposer.setValue(event.currentTarget.value)
+              }}
               onAnimationEnd={selectedDayTaskComposer.clearShake}
             />
             <Button
               type="submit"
               className="calendar-side-panel__add"
-              disabled={creatingSelectedDayTask || !selectedDayTaskComposer.canSubmit}
+              aria-busy={selectedDayTaskComposer.isSubmitting}
+              disabled={Boolean(retrying) || !selectedDayTaskComposer.canSubmit}
             >
-              {t('calendar.add')}
+              {t(retryPanel ? 'error.retry' : 'calendar.add')}
             </Button>
           </form>
         </section>
@@ -1675,7 +1721,7 @@ const CalendarPage = () => {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(createDateKey)} onOpenChange={(open) => (open ? null : setCreateDateKey(null))}>
+      <Dialog open={Boolean(createDateKey)} onOpenChange={(open) => { if (!open) closeCreateDialog() }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('calendar.createTaskTitle')}</DialogTitle>
@@ -1685,22 +1731,26 @@ const CalendarPage = () => {
             <Label htmlFor="task-title">{t('calendar.title')}</Label>
             <Input
               id="task-title"
-              value={createTitle}
-              onChange={(event) => setCreateTitle(event.currentTarget.value)}
+              ref={gridComposer.inputRef}
+              value={gridComposer.value}
+              onChange={(event) => {
+                if (retryGrid) forgetFailure(gridDraft)
+                gridComposer.setValue(event.currentTarget.value)
+              }}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  void createTaskFromGridDate()
-                }
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
+                event.preventDefault()
+                if (gridComposer.canSubmit) void submitTask(gridDraft)
               }}
             />
+            {retryGrid && taskCreateError}
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setCreateDateKey(null)}>
+            <Button variant="ghost" onClick={closeCreateDialog}>
               {t('tasks.cancel')}
             </Button>
-            <Button onClick={() => void createTaskFromGridDate()} disabled={creatingGridTask || !createTitle.trim()}>
-              {t('calendar.create')}
+            <Button onClick={() => void submitTask(gridDraft)} aria-busy={gridComposer.isSubmitting} disabled={Boolean(retrying) || !gridComposer.canSubmit}>
+              {t(retryGrid ? 'error.retry' : 'calendar.create')}
             </Button>
           </DialogFooter>
         </DialogContent>

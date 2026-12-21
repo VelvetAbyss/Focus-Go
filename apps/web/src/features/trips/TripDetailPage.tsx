@@ -63,7 +63,7 @@ import { onPrepareAppUpdate } from '../../shared/runtime/updateLifecycle'
 import { tripsRepo } from './tripsRepo'
 import AuthInteractionGate from '../auth/AuthInteractionGate'
 import './trip-detail.css'
-import { ItinerarySection, type ViewMode } from './sections/Itinerary'
+import { ItinerarySection, type ItineraryTarget, type ViewMode } from './sections/Itinerary'
 import { JourneyMode } from './sections/JourneyMode'
 import { setTripCommandContext } from './tripCommandRegistry'
 import { downloadTripIcs } from './export/ical'
@@ -187,6 +187,7 @@ const TripEditor = ({ tripId }: { tripId?: string }) => {
   const [loading, setLoading] = useState(true)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [collapsedDays, setCollapsedDays] = useState<number[]>([])
+  const [itineraryTarget, setItineraryTarget] = useState<ItineraryTarget | null>(null)
   const [itineraryView, setItineraryView] = useState<ViewMode>('list')
   const [budgetSplit, setBudgetSplit] = useState<BudgetSplit>('total')
   const [coverMatchLabel, setCoverMatchLabel] = useState('')
@@ -407,15 +408,29 @@ const TripEditor = ({ tripId }: { tripId?: string }) => {
     downloadTripIcs(trip)
   }
 
+  const editItinerary = (dayNum: number, itemId?: string) => {
+    setItineraryView('list')
+    setCollapsedDays((days) => days.filter(day => day !== dayNum))
+    // Consume the request on mount so a later view change cannot steal focus.
+    setItineraryTarget({
+      dayNum, itemId,
+      focus(input) {
+        if (!input) return
+        input.focus({ preventScroll: true })
+        if (!itemId) input.select()
+        input.scrollIntoView({ block: 'center', behavior: 'instant' })
+        setItineraryTarget(null)
+      },
+    })
+  }
+
   const addActivityToDay = (dayNum: number) => {
     if (!trip) return
-    setItineraryView('list')
-    const days = trip.itinerary.map((d) =>
-      d.day === dayNum ? { ...d, items: [...d.items, createItineraryItem()] } : d,
-    )
-    updateItinerary(days)
-    setCollapsedDays((c) => c.filter((v) => v !== dayNum))
-    scrollTo('itinerary')
+    const item = createItineraryItem()
+    updateItinerary(trip.itinerary.map(day =>
+      day.day === dayNum ? { ...day, items: [...day.items, item] } : day,
+    ))
+    editItinerary(dayNum, item.id)
   }
   useEffect(() => {
     if (!trip) return
@@ -639,6 +654,9 @@ const TripEditor = ({ tripId }: { tripId?: string }) => {
               collapsedDays={collapsedDays}
               setCollapsedDays={setCollapsedDays}
               onChange={updateItinerary}
+              target={itineraryTarget}
+              onEdit={editItinerary}
+              onAddActivity={addActivityToDay}
               view={itineraryView}
               onViewChange={setItineraryView}
             />

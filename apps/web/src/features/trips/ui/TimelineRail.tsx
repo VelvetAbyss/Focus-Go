@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { muted, subtleBorder, tx } from './tokens'
 
 export const RAIL_HOUR_HEIGHT = 56
@@ -14,29 +14,48 @@ export const hhmmToMinutes = (hhmm: string): number | null => {
   return Number(m[1]) * 60 + Number(m[2])
 }
 
-export const TimelineRail = ({ children, style }: { children?: ReactNode; style?: CSSProperties }) => {
-  const hours: number[] = []
-  for (let h = RAIL_START_HOUR; h <= RAIL_END_HOUR; h++) hours.push(h)
-  const totalHeight = (RAIL_END_HOUR - RAIL_START_HOUR) * RAIL_HOUR_HEIGHT
+type Slot = { start: number; end: number; block: ReactNode }
+
+export const TimelineRail = ({ slots }: { slots: Slot[] }) => {
+  if (slots.length === 0) return null
+  // Keep real time proportional, but let dense groups grow instead of covering
+  // adjacent activities or the add button at the bottom of the day.
+  const groups: { start: number; end: number; blocks: ReactNode[] }[] = []
+  for (const slot of [...slots].sort((a, b) => a.start - b.start)) {
+    const end = Math.min(RAIL_END_HOUR * 60, Math.max(slot.start + 1, slot.end))
+    const last = groups.at(-1)
+    if (last && slot.start === last.start) {
+      last.end = Math.max(last.end, end)
+      last.blocks.push(slot.block)
+    } else {
+      // Different starts keep their own time ticks, even during a longer event.
+      if (last) last.end = Math.min(last.end, slot.start)
+      groups.push({ start: slot.start, end, blocks: [slot.block] })
+    }
+  }
+
+  const firstHour = Math.min(RAIL_START_HOUR, Math.floor(groups[0].start / 60))
+  const hours = Array.from({ length: RAIL_END_HOUR - firstHour + 1 }, (_, i) => firstHour + i)
+  const points = [...new Set([...hours.map(h => h * 60), ...groups.flatMap(g => [g.start, g.end])])].sort((a, b) => a - b)
+  const line = new Map(points.map((minute, index) => [minute, index + 1]))
+  const rows = points.slice(1).map((minute, i) =>
+    `minmax(${(minute - points[i]) * RAIL_HOUR_HEIGHT / 60}px, auto)`,
+  )
   return (
-    <div style={{ position: 'relative', height: totalHeight, paddingLeft: 56, ...style }}>
-      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-        {hours.map((h) => (
-          <div
-            key={h}
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              top: (h - RAIL_START_HOUR) * RAIL_HOUR_HEIGHT,
-              borderTop: `1px dashed ${subtleBorder}`,
-            }}
-          >
-            <span style={{ position: 'absolute', left: 0, top: -8, ...tx(10, 500, muted) }}>{`${String(h).padStart(2, '0')}:00`}</span>
-          </div>
-        ))}
-      </div>
-      <div style={{ position: 'relative', height: '100%' }}>{children}</div>
+    <div className="trip-time-rail" style={{ gridTemplateRows: rows.join(' ') }}>
+      {hours.map(hour => (
+        <span key={hour} aria-hidden="true" style={{
+          ...tx(10, 500, muted), gridColumn: '1 / -1', gridRowStart: line.get(hour * 60),
+          borderTop: `1px dashed ${subtleBorder}`, height: 0, pointerEvents: 'none',
+        }}>
+          {String(hour).padStart(2, '0')}:00
+        </span>
+      ))}
+      {groups.map(group => (
+        <div key={group.start} style={{ gridColumn: 2, gridRow: `${line.get(group.start)} / ${line.get(group.end)}` }}>
+          {group.blocks}
+        </div>
+      ))}
     </div>
   )
 }
