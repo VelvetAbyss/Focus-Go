@@ -201,14 +201,8 @@ export const fetchIcsEventsWithFallback = async (
   throw new Error(failures.join(' | '))
 }
 
-export const filterEventsInMonth = (events: CalendarEvent[], monthDate: Date) => {
-  const start = new Date(monthDate.getFullYear(), monthDate.getMonth(), 1)
-  const end = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 1)
-  const min = start.getTime()
-  const max = end.getTime()
-
-  return events.filter((event) => {
-    const date = new Date(`${event.dateKey}T12:00:00`).getTime()
-    return date >= min && date < max + DAY_MS
-  })
+export const filterEventsForGrid = (events: CalendarEvent[], dateKeys: string[]) => {
+  // Adjacent-month cells are selectable in both the month grid and mini calendar.
+  const visibleDates = new Set(dateKeys)
+  return events.filter(event => visibleDates.has(event.dateKey))
 }

@@ -260,7 +260,6 @@ html .focus-shell .dashboard .card.dashboard-widget-card--tasks {
 .focus-shell .calendar-month-grid__cell:hover { background: var(--surface-hover); }
 .focus-shell .calendar-month-grid__cell.is-selected { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .focus-shell .calendar-month-grid__cell.is-outside { background: var(--workspace-panel); }
-.focus-shell .calendar-side-panel { background: var(--paper-raised); border-radius: 12px; box-shadow: var(--elev-1); }
 .focus-shell .calendar-task-card { background: var(--paper-raised); border-color: var(--rule); border-radius: 9px; }
 
 /* Secondary modules use the same material roles while retaining their

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import {
   closestCenter,
@@ -57,7 +57,7 @@ import { useSyncDataRefresh } from '../../../data/sync/service'
 import type { TaskItem } from '../../tasks/tasks.types'
 import { formatTaskDateRange, taskCoversDate } from '../../tasks/taskDates'
 import { TASK_PRIORITY_CONFIG, TASK_STATUS_CONFIG } from '../../tasks/components/taskPresentation'
-import { fetchIcsEventsWithFallback, filterEventsInMonth } from '../calendar.ics'
+import { fetchIcsEventsWithFallback, filterEventsForGrid } from '../calendar.ics'
 import { buildLunarEvents } from '../calendar.lunar'
 import {
   buildTripEvents,
@@ -843,7 +843,7 @@ const CalendarPage = () => {
   const monthEvents = useMemo(() => {
     // A calendar migrated from the old lunar feed may still have that feed's events cached.
     const builtinIds = new Set(subscriptions.filter(isBuiltinLunar).map((sub) => sub.id))
-    const remoteEvents = filterEventsInMonth(Object.values(icsEventsBySubscription).flat(), anchorDate).filter(
+    const remoteEvents = filterEventsForGrid(Object.values(icsEventsBySubscription).flat(), monthGridDateKeys).filter(
       (event) => !builtinIds.has(event.subscriptionId)
     )
 
@@ -853,7 +853,7 @@ const CalendarPage = () => {
         event.subscriptionId === TRIPS_SOURCE_ID ||
         visibleSubscriptionIds.has(event.subscriptionId)
     )
-  }, [anchorDate, icsEventsBySubscription, subscriptions, lunarEvents, visibleSubscriptionIds, birthdayEvents, tripEvents])
+  }, [monthGridDateKeys, icsEventsBySubscription, subscriptions, lunarEvents, visibleSubscriptionIds, birthdayEvents, tripEvents])
 
   const eventsByDate = useMemo(() => {
     const grouped = new Map<string, CalendarEvent[]>()
@@ -881,7 +881,10 @@ const CalendarPage = () => {
     [unifiedSubscriptions, pendingDeleteSubscriptionId]
   )
 
-  const selectedDayEvents = useMemo(() => sortedEventsByDate.get(selectedDateKey) ?? [], [sortedEventsByDate, selectedDateKey])
+  const selectedDate = new Date(`${selectedDateKey}T12:00:00`)
+  const dayEntries = sortedEventsByDate.get(selectedDateKey) ?? []
+  const lunarLabel = dayEntries.find(event => event.lunarDateLabel)?.lunarDateLabel
+  const selectedDayEvents = dayEntries.filter(event => !event.lunarDateLabel)
   // A timed event also reads in the world clock's first other city, for calls across time zones.
   const homeTimeZone = useMemo(() => {
     try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return 'UTC' }
@@ -949,7 +952,11 @@ const CalendarPage = () => {
 
   const moveMonth = (direction: -1 | 1) => {
     setMonthMotionDirection(direction === 1 ? 'forward' : 'back')
-    setAnchorDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + direction, 1))
+    const month = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + direction, 1)
+    const lastDay = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+    const day = Math.min(selectedDate.getDate(), lastDay)
+    setAnchorDate(month)
+    setSelectedDateKey(toDateKey(new Date(month.getFullYear(), month.getMonth(), day)))
   }
 
   useEffect(() => {
@@ -1089,9 +1096,27 @@ const CalendarPage = () => {
       if (createDateKey) return addTaskForDate({ title, dueDate: createDateKey, source: 'grid' })
     },
   })
+  const taskDrafts = useRef(new Map<string, string>())
   const selectedDayTaskComposer = useAddInputComposer({
-    onSubmit: (title) => addTaskForDate({ title, dueDate: selectedDateKey, source: 'panel' }),
+    onSubmit: (title) => {
+      // A submitted title is now owned by the pending write and its retry UI.
+      taskDrafts.current.delete(selectedDateKey)
+      return addTaskForDate({ title, dueDate: selectedDateKey, source: 'panel' })
+    },
   })
+
+  const dayPanel = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (dayPanel.current) dayPanel.current.scrollTop = 0
+  }, [selectedDateKey, rightSidebarOpen])
+
+  const taskInput = selectedDayTaskComposer.inputRef
+  useLayoutEffect(() => {
+    // A new card can push a focused composer below the edge of a short drawer.
+    if (taskInput.current && taskInput.current === document.activeElement) {
+      taskInput.current.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    }
+  }, [selectedDayTasks.length, taskInput])
 
   const gridDraft: CalendarTaskDraft = { source: 'grid', title: gridComposer.value.trim(), dueDate: createDateKey ?? '' }
   const panelDraft: CalendarTaskDraft = { source: 'panel', title: selectedDayTaskComposer.value.trim(), dueDate: selectedDateKey }
@@ -1159,12 +1184,11 @@ const CalendarPage = () => {
     }
   }
 
-  useEffect(() => {
-    selectedDayTaskComposer.setValue('')
+  const setTaskTitle = selectedDayTaskComposer.setValue
+  useLayoutEffect(() => {
+    setTaskTitle(taskDrafts.current.get(selectedDateKey) ?? '')
     setTaskDeleteError(null)
-  // selectedDayTaskComposer is intentionally omitted.
-  // Re-running on composer identity change clears the current draft.
-  }, [selectedDateKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedDateKey, setTaskTitle])
 
   return (
     <section
@@ -1341,7 +1365,7 @@ const CalendarPage = () => {
                 status: task.status,
                 color: resolveTaskChipColor(task),
               })),
-              ...dayEvents.map((event) => ({
+              ...dayEvents.filter(event => !narrow || !event.lunarDateLabel).map((event) => ({
                 id: event.id,
                 title: event.title.trim() || t('calendar.untitledEvent'),
                 type: 'event' as const,
@@ -1465,32 +1489,38 @@ const CalendarPage = () => {
         ) : null}
       </main>
 
-      <aside className="calendar-v2__right calendar-v2__drawer" id="calendar-day-panel"
+      <aside ref={dayPanel} className="calendar-v2__right calendar-v2__drawer" id="calendar-day-panel"
         inert={compact && !rightSidebarOpen} aria-label={t('calendar.eventsTools')}>
-        <div className="calendar-v2__drawer-header">
-          <div className="calendar-day-heading">
+        <section className="calendar-side-panel" aria-label={t('calendar.dayPanel')}>
+          <header className="calendar-day-heading">
+            <div aria-live="polite" aria-atomic="true">
+              <h2>
+                <time dateTime={selectedDateKey}>
+                  {selectedDate.toLocaleDateString(intlLocale, { month: 'short', day: 'numeric' })}{' '}
+                  <span>{selectedDate.toLocaleDateString(intlLocale, { weekday: 'short' })}</span>
+                </time>
+              </h2>
+              {lunarLabel && <p>{t('dashboard.lunar')} {lunarLabel}</p>}
+            </div>
             <Button size="icon" variant="ghost" aria-label={language === 'zh' ? '前一天' : 'Previous day'} onClick={() => moveDay(-1)}>
               <ChevronLeft size={16} />
             </Button>
-            <h3 aria-live="polite">{new Date(`${selectedDateKey}T12:00:00`).toLocaleDateString(intlLocale, { month: 'short', day: 'numeric', weekday: 'short' })}</h3>
             <Button size="icon" variant="ghost" aria-label={language === 'zh' ? '后一天' : 'Next day'} onClick={() => moveDay(1)}>
               <ChevronRight size={16} />
             </Button>
+            {compact && (
+              <Button type="button" variant="ghost" size="icon" className="calendar-v2__drawer-close"
+                aria-label={t('calendar.closePanel')} onClick={closePanel}>
+                <X />
+              </Button>
+            )}
+          </header>
+
+          <div className="calendar-side-panel__events-heading">
+            <h3 className="calendar-side-panel__title">{t('calendar.calendarEvent')}</h3>
+            {selectedDayEvents.length === 0 && <span>{t('calendar.noEvents')}</span>}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="calendar-v2__drawer-close"
-            aria-label={t('calendar.closePanel')}
-            onClick={closePanel}
-          >
-            <X />
-          </Button>
-        </div>
-        <section className="calendar-side-panel" aria-label="Selected date details">
-          <h3 className="calendar-side-panel__title">{t('calendar.calendarEvent')}</h3>
-          <ul key={`events-${selectedDateKey}`} className="calendar-side-panel__list calendar-side-panel__list--enter" aria-label="Calendar events list">
+          <ul key={`events-${selectedDateKey}`} hidden={!selectedDayEvents.length} className="calendar-side-panel__list calendar-side-panel__list--enter" aria-label="Calendar events list">
             {selectedDayEvents.map((event) => {
               const eventTitle = event.title.trim() || t('calendar.untitledEvent')
               const eventColor = subscriptionColorById.get(event.subscriptionId)
@@ -1534,7 +1564,7 @@ const CalendarPage = () => {
           <div className="calendar-side-panel__divider" />
 
           <h3 className="calendar-side-panel__title">{t('calendar.tasks')}</h3>
-          <div key={`tasks-${selectedDateKey}`} className="calendar-side-panel__list calendar-side-panel__list--animated calendar-side-panel__list--enter" aria-label={t('calendar.tasksList')}>
+          <div key={`tasks-${selectedDateKey}`} hidden={!selectedDayTasks.length} className="calendar-side-panel__list calendar-side-panel__list--animated calendar-side-panel__list--enter" aria-label={t('calendar.tasksList')}>
             <AnimatedScrollList
               items={selectedDayTasks}
               getKey={(task) => task.id}
@@ -1676,7 +1706,10 @@ const CalendarPage = () => {
               value={selectedDayTaskComposer.value}
               onChange={(event) => {
                 if (retryPanel) forgetFailure(panelDraft)
-                selectedDayTaskComposer.setValue(event.currentTarget.value)
+                const title = event.currentTarget.value
+                if (title) taskDrafts.current.set(selectedDateKey, title)
+                else taskDrafts.current.delete(selectedDateKey)
+                setTaskTitle(title)
               }}
               onAnimationEnd={selectedDayTaskComposer.clearShake}
             />

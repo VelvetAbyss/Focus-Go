@@ -26,6 +26,8 @@ export type CalendarEvent = {
   /** A timed event's start (absent for all-day ones), so it can be read in another time zone. */
   startAt?: number
   kind: CalendarEventKind
+  /** A built-in lunar date annotates the day. Festivals and imported events stay in the agenda. */
+  lunarDateLabel?: string
 }
 
 const sourceOrder: Record<CalendarSourceType, number> = {
@@ -182,13 +184,12 @@ const endOfMonthGrid = (date: Date) => {
 export const getMonthGridDateKeys = (anchorDate: Date): string[] => {
   const start = startOfMonthGrid(anchorDate)
   const end = endOfMonthGrid(anchorDate)
-  const totalDays = Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1
-
-  return Array.from({ length: totalDays }, (_, index) => {
-    const current = new Date(start)
-    current.setDate(start.getDate() + index)
-    return toDateKey(current)
-  })
+  // A local day can be 23 or 25 hours across a daylight-saving transition.
+  const keys: string[] = []
+  for (const day = new Date(start); day <= end; day.setDate(day.getDate() + 1)) {
+    keys.push(toDateKey(day))
+  }
+  return keys
 }
 
 export const formatMonthLabel = (anchorDate: Date, language: 'en' | 'zh' = 'zh') =>

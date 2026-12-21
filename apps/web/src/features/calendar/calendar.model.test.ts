@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildInitialCalendarSubscriptions,
   buildTripEvents,
+  getMonthGridDateKeys,
   TRIPS_SOURCE_ID,
   type CalendarSubscription,
   migrateLegacyLunarFeeds,
@@ -13,6 +14,13 @@ import {
 } from './calendar.model'
 
 describe('calendar.model', () => {
+  it('includes both boundary weeks across a spring clock change', () => {
+    const dates = getMonthGridDateKeys(new Date(2026, 2, 15))
+    expect(dates).toHaveLength(42)
+    expect(dates[0]).toBe('2026-02-23')
+    expect(dates[41]).toBe('2026-04-05')
+  })
+
   it('sorts by order before source fallback', () => {
     const subs = [
       { id: 'custom-us', sourceType: 'custom' as const, name: 'US Holidays (custom)', order: 3 },

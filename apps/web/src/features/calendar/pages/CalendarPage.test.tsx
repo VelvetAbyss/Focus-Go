@@ -629,7 +629,8 @@ describe('CalendarPage', () => {
     expect(scoped.queryByPlaceholderText('Search events')).not.toBeInTheDocument()
     expect(scoped.queryByRole('heading', { name: 'Selected day' })).not.toBeInTheDocument()
     expect(scoped.queryByText('No tasks for this day')).not.toBeInTheDocument()
-    expect(scoped.queryByText('No events')).not.toBeInTheDocument()
+    expect(view.container.querySelector('.calendar-side-panel__events-heading')).toHaveTextContent('No events')
+    expect(view.container.querySelector('[aria-label="Calendar events list"]')).not.toBeVisible()
   })
 
   it('does not create task when title is empty', async () => {
