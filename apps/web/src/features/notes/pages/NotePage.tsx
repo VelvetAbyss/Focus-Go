@@ -283,6 +283,10 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     isLoggedInRef.current = isLoggedIn
   }, [isLoggedIn])
 
+  const notifyRecoveredCopy = useRef<() => void>(() => {})
+  useEffect(() => {
+    notifyRecoveredCopy.current = () => toast.push({ variant: 'info', message: t('tasks.notes.savedCopy') })
+  }, [toast, t])
   const activeRefresh = useRef<symbol | null>(null)
   const refresh = useCallback(async () => {
     const request = Symbol()
@@ -295,9 +299,12 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
         for (const unsaved of unsavedEdits) {
           try {
             const target = localNotes.find((note) => note.id === unsaved.id)
-            if (target && target.updatedAt <= unsaved.at) {
+            if (unsaved.patch.linkedBase || (target && target.updatedAt <= unsaved.at)) {
               const restored = await notesRepo.update(unsaved.id, unsaved.patch)
-              if (restored) unsavedNoteEdits.clear(unsaved.id, unsaved.at)
+              if (restored) {
+                unsavedNoteEdits.clear(unsaved.id, unsaved.at)
+                if (restored.id !== unsaved.id) notifyRecoveredCopy.current()
+              }
             } else if (target && target.updatedAt > unsaved.at) {
               unsavedNoteEdits.clear(unsaved.id, unsaved.at)
             }

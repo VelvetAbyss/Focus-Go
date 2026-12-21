@@ -940,6 +940,7 @@ export type TranslationKey =
   | 'tasks.notes.unlink'
   | 'tasks.notes.deleteNote'
   | 'tasks.notes.openInNotes'
+  | 'tasks.notes.savedCopy'
   | 'tasks.notes.confirmDelete'
   | 'tasks.notes.menu'
   | 'tasks.notes.backToList'

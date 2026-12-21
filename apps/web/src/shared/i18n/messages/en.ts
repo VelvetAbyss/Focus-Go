@@ -937,6 +937,7 @@ export const enMessages: TranslationMessages = {
   'tasks.notes.unlink': 'Unlink (keep note)',
   'tasks.notes.deleteNote': 'Delete note',
   'tasks.notes.openInNotes': 'Open in Notes',
+  'tasks.notes.savedCopy': 'The original changed or moved to Trash. Your edits are saved in a separate note.',
   'tasks.notes.confirmDelete': 'Move this note to Trash and unlink it from this task?',
   'tasks.notes.menu': 'More',
   'tasks.notes.backToList': 'Back to list',

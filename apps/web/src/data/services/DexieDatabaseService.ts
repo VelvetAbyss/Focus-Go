@@ -724,7 +724,10 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       return normalizeNote(note)
     },
     async update(id: string, input: NoteUpdateInput) {
-      const crdt = input.crdtState ? await import('../sync/noteCrdt') : null
+      // Guarded task drafts can contain a recovered rich editor snapshot.
+      // Keep the outer comparison transaction alive while its codec loads.
+      const loadCrdt = input.crdtState ? import('../sync/noteCrdt') : null
+      const crdt = loadCrdt && await (Dexie.currentTransaction ? Dexie.waitFor(loadCrdt) : loadCrdt)
       // Edits and quick actions (e.g. pin) must merge against the latest committed body.
       let event: DomainEvent | undefined
       const next = await db.transaction('rw', db.notes, db.domainEvents, async () => {
@@ -779,7 +782,8 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       // acknowledgement behind RxDB's serialized queue; its next cycle also
       // backfills newer Dexie rows if this background enqueue is interrupted.
       enqueueUpsertInBackground('notes', next)
-      await finalizeDomainEvent(event)
+      if (Dexie.currentTransaction) finalizeDomainEventInBackground(event)
+      else await finalizeDomainEvent(event)
       return next
     },
     async softDelete(id: string) {

@@ -315,4 +315,75 @@ describe('tasksRepo status side effects', () => {
     expect((await db.tasks.get(task.id))?.taskNoteMigratedTo).toBeUndefined()
     expect(await db.taskNoteLinks.get(link.id)).toEqual(link)
   })
+
+  it.each(['trash', 'edit'])('preserves both versions after remote %s and replays the recovery idempotently', async action => {
+    const original = await notesRepo.create({ title: 'Research', contentMd: 'Earlier body' })
+    const linkedBase = { title: original.title, contentMd: original.contentMd, copyId: 'recovery' }
+    if (action === 'trash') await notesRepo.softDelete(original.id)
+    else await notesRepo.update(original.id, { contentMd: 'Remote body' })
+    const remote = await db.notes.get(original.id)
+    const patch = { contentMd: 'Local body', linkedBase }
+    const [a, b] = await Promise.all([notesRepo.update(original.id, patch), notesRepo.update(original.id, patch)])
+    expect(a?.id).toBe(linkedBase.copyId)
+    expect(b?.id).toBe(a?.id)
+    expect(await db.notes.count()).toBe(2)
+    expect(await db.notes.get(original.id)).toEqual(remote)
+    const copy = await db.notes.get(linkedBase.copyId)
+    expect(copy).toMatchObject({ title: 'Research', contentMd: 'Local body', deletedAt: null })
+    expect(copy).not.toHaveProperty('linkedBase')
+    expect(await db.taskNoteLinks.count()).toBe(0)
+    const next = await notesRepo.update(original.id, {
+      linkedBase: { ...linkedBase, targetCopyId: linkedBase.copyId, copyId: 'next', contentMd: 'Local body' },
+      contentMd: 'More typing during recovery',
+    })
+    expect(next).toMatchObject({ id: linkedBase.copyId, contentMd: 'More typing during recovery' })
+    expect(await db.notes.get(original.id)).toEqual(remote)
+  })
+
+  it('merges changes to different linked note fields without producing a copy', async () => {
+    const original = await notesRepo.create({ title: 'Initial', contentMd: 'Text' })
+    await notesRepo.update(original.id, { title: 'Remote title' })
+    const saved = await notesRepo.update(original.id, {
+      contentMd: 'New text', linkedBase: { title: original.title, contentMd: original.contentMd, copyId: 'unused' },
+    })
+    expect(saved).toMatchObject({ id: original.id, title: 'Remote title', contentMd: 'New text' })
+    expect(saved).not.toHaveProperty('linkedBase')
+    expect(await db.notes.count()).toBe(1)
+  })
+
+  it('can acknowledge a committed draft copy after cleanup removes the original', async () => {
+    const original = await notesRepo.create({ title: 'Title', contentMd: 'Text' })
+    const draft = { contentMd: 'Unsent', linkedBase: { title: original.title, contentMd: original.contentMd, copyId: 'copy' } }
+    await notesRepo.softDelete(original.id)
+    await notesRepo.update(original.id, draft)
+    await notesRepo.hardDelete(original.id)
+    expect(await notesRepo.update(original.id, draft)).toMatchObject({ id: 'copy', contentMd: 'Unsent' })
+    expect(await db.notes.count()).toBe(1)
+  })
+
+  it('can replay the next edit after a crash between committing a copy update and acknowledging it', async () => {
+    const original = await notesRepo.create({ title: 'Project', contentMd: 'Local 1' })
+    const copy = await notesRepo.create({ title: 'Project', contentMd: 'Local 2' })
+    const draft = {
+      contentMd: 'Local 3',
+      linkedBase: { title: 'Project', contentMd: 'Local 1', targetCopyId: copy.id, copyId: 'next-copy' },
+    }
+    const saved = await notesRepo.update(original.id, draft)
+    expect(saved).toMatchObject({ id: 'next-copy', contentMd: 'Local 3' })
+    expect(await notesRepo.update(original.id, draft)).toEqual(saved)
+    expect(await db.notes.get(copy.id)).toEqual(copy)
+    expect(await db.notes.get(original.id)).toEqual(original)
+    expect(await db.notes.count()).toBe(3)
+  })
+
+  it('acknowledges a committed task edit again without a second note update', async () => {
+    const note = await notesRepo.create({ title: 'Project', contentMd: 'Local' })
+    const draft = {
+      contentMd: 'Local',
+      linkedBase: { title: 'Project', contentMd: 'Before edit', copyId: 'unused' },
+    }
+    const before = await db.domainEvents.count()
+    expect(await notesRepo.update(note.id, draft)).toEqual(note)
+    expect(await db.domainEvents.count()).toBe(before)
+  })
 })

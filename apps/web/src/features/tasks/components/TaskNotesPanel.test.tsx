@@ -6,10 +6,10 @@ import { prepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
 import { unsavedNoteEdits } from '../../notes/model/unsavedNoteEdits'
 import TaskNotesPanel from './TaskNotesPanel'
 
-const { listByTask, update } = vi.hoisted(() => ({ listByTask: vi.fn(), update: vi.fn() }))
+const { listByTask, update, push } = vi.hoisted(() => ({ listByTask: vi.fn(), update: vi.fn(), push: vi.fn() }))
 vi.mock('../../../data/repositories/taskNoteLinksRepo', () => ({ taskNoteLinksRepo: { listByTask } }))
 vi.mock('../../../data/repositories/notesRepo', () => ({ notesRepo: { update } }))
-vi.mock('../../../shared/ui/toast/toast', () => ({ useToast: () => ({ push: vi.fn() }) }))
+vi.mock('../../../shared/ui/toast/toast', () => ({ useToast: () => ({ push }) }))
 vi.mock('../../../shared/i18n/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key, language: 'en' }) }))
 
 const note = { id: 'n', title: 'Linked note', contentMd: 'Original', updatedAt: 10 }
@@ -19,6 +19,7 @@ describe('task note recovery', () => {
   beforeEach(() => {
     listByTask.mockReset().mockResolvedValue([{ note, link: { id: 'task:n' } }])
     update.mockReset()
+    push.mockReset()
     sessionStorage.clear()
     localStorage.clear()
   })
@@ -44,7 +45,7 @@ describe('task note recovery', () => {
     fireEvent.click(screen.getByText('Draft'))
     fireEvent.change(screen.getByDisplayValue('Alpha'), { target: { value: 'Beta' } })
     await act(async () => { await prepareAppUpdate() })
-    expect(update).toHaveBeenLastCalledWith(note.id, { title: 'Draft', contentMd: 'Beta' })
+    expect(update).toHaveBeenLastCalledWith(note.id, { title: 'Draft', contentMd: 'Beta', linkedBase: expect.any(Object) })
     expect(unsavedNoteEdits.list()).toEqual([])
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -71,7 +72,39 @@ describe('task note recovery', () => {
     update.mockResolvedValue({ ...saved, contentMd: 'Second' })
     open()
     await waitFor(() => expect(unsavedNoteEdits.list()).toEqual([]))
-    expect(update).toHaveBeenLastCalledWith(note.id, { contentMd: 'Second' })
+    expect(update).toHaveBeenLastCalledWith(note.id, { contentMd: 'Second', linkedBase: expect.objectContaining({ contentMd: 'First' }) })
     expect(await screen.findByText('Second')).toBeVisible()
+  })
+
+  it('does not treat an unseen remote body as the base of a queued edit during a title save', async () => {
+    let release!: (saved: typeof note) => void
+    update.mockReturnValueOnce(new Promise<typeof note>(resolve => { release = resolve }))
+      .mockResolvedValue({ ...note, id: 'recovered', contentMd: 'Local' })
+    open()
+    fireEvent.click(await screen.findByText(note.title))
+    fireEvent.change(screen.getByDisplayValue(note.title), { target: { value: 'Rename' } })
+    const saving = prepareAppUpdate()
+    fireEvent.change(screen.getByDisplayValue('Original'), { target: { value: 'Local' } })
+    const [newer] = unsavedNoteEdits.list()
+    expect(newer.patch.linkedBase?.copyId).not.toEqual(update.mock.calls[0][1].linkedBase.copyId)
+    await act(async () => {
+      release({ ...note, title: 'Rename', contentMd: 'From another device' })
+      await saving
+    })
+    expect(update.mock.calls[1][1].linkedBase).toMatchObject({ title: 'Rename', contentMd: 'Original' })
+    expect(await screen.findByText('tasks.notes.savedCopy')).toBeVisible()
+    expect(push).not.toHaveBeenCalled()
+    cleanup()
+    expect(push).toHaveBeenCalledOnce()
+  })
+
+  it('announces a saved copy if the drawer closed before the write finished', async () => {
+    update.mockResolvedValue({ ...note, id: 'recovered', contentMd: 'Local' })
+    const view = open()
+    fireEvent.click(await screen.findByText(note.title))
+    fireEvent.change(screen.getByDisplayValue('Original'), { target: { value: 'Local' } })
+    view.unmount()
+    await waitFor(() => expect(push).toHaveBeenCalledOnce())
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ message: 'tasks.notes.savedCopy' }))
   })
 })

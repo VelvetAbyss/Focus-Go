@@ -17,7 +17,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../../shared/ui/popo
 import { cn } from '@/lib/utils'
 import type { NoteItem, TaskNoteLink } from '../../../data/models/types'
 import { taskNoteLinksRepo } from '../../../data/repositories/taskNoteLinksRepo'
-import { notesRepo } from '../../../data/repositories/notesRepo'
+import { createId } from '../../../shared/utils/ids'
+import { notesRepo, type NoteDraft } from '../../../data/repositories/notesRepo'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import { formatRelativeTime } from '../../../shared/i18n/format'
 import { useToast } from '../../../shared/ui/toast/toast'
@@ -26,7 +27,7 @@ import { onPrepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
 import { SYNC_DATA_UPDATED_EVENT, type SyncDataUpdatedDetail } from '../../../data/sync/constants'
 
 export type NoteSaveState = 'saved' | 'saving' | 'failed'
-type PendingEdit = { patch: Partial<NoteItem>; at: number; backedUp: boolean }
+type PendingEdit = { patch: NoteDraft; at: number; backedUp: boolean }
 
 export type TaskNotesPanelProps = {
   flushRef?: MutableRefObject<(() => Promise<boolean>) | null>
@@ -69,6 +70,31 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
   const inFlight = useRef<Promise<boolean> | null>(null)
   const revision = useRef(0)
   const lastEdit = useRef(0)
+  const notifyCopy = useRef<(id: string) => void>(() => {})
+  useEffect(() => {
+    notifyCopy.current = id => toast.push({
+      variant: 'info', message: t('tasks.notes.savedCopy'),
+      actionLabel: onOpenInNotes ? t('tasks.notes.openInNotes') : undefined,
+      onAction: onOpenInNotes ? () => onOpenInNotes(id) : undefined,
+    })
+  }, [toast, t, onOpenInNotes])
+  const mounted = useRef(false)
+  const recentCopy = useRef<{ id: string; at: number } | null>(null)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      // If the drawer closes before the inline action can be read, carry
+      // that action over to a toast. Never show both surfaces at once.
+      const copy = recentCopy.current
+      if (copy && Date.now() - copy.at < 2500) notifyCopy.current(copy.id)
+      recentCopy.current = null
+    }
+  }, [])
+  const [copyId, setCopyId] = useState<string | null>(null)
+  const copied = useRef(new Map<string, string>())
+  const detached = useRef(new Set<string>())
+  const savedSinceRead = useRef(new Map<string, number>())
   const [loadFailed, setLoadFailed] = useState(false)
   const [failure, setFailure] = useState<'notes.saveFailed' | 'notes.saveFailedNoBackup' | null>(null)
 
@@ -96,16 +122,38 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
             if (latest && latest !== edit) {
               // Our delayed commit can postdate the next keystroke. Keep the
               // newer draft eligible for recovery if its own write fails.
+              if (latest.patch.linkedBase) {
+                latest.patch.linkedBase = {
+                  ...latest.patch.linkedBase,
+                  // Advance only fields that this write actually committed.
+                  // An independent remote field may be new to the editor.
+                  ...(edit.patch.title !== undefined ? { title: saved.title } : {}),
+                  ...(edit.patch.contentMd !== undefined ? { contentMd: saved.contentMd } : {}),
+                  ...(saved.id !== id ? { targetCopyId: saved.id } : {}),
+                }
+              }
               if (latest.at <= saved.updatedAt) {
                 latest.at = Math.max(saved.updatedAt, lastEdit.current) + 1
                 lastEdit.current = latest.at
-                latest.backedUp = unsavedNoteEdits.stash({ id, patch: latest.patch, at: latest.at })
               }
+              latest.backedUp = unsavedNoteEdits.stash({ id, patch: latest.patch, at: latest.at })
               continue
             }
             unsavedNoteEdits.clear(id, edit.at)
             pending.current.delete(id)
-            setItems(previous => previous.map(entry => entry.note.id === id ? { ...entry, note: saved } : entry))
+            savedSinceRead.current.set(id, revision.current)
+            if (saved.id !== id) {
+              copied.current.set(id, saved.id)
+              setItems(previous => previous.filter(entry => entry.note.id !== id))
+              if (mounted.current) {
+                recentCopy.current = { id: saved.id, at: Date.now() }
+                setCopyId(saved.id)
+              } else notifyCopy.current(saved.id)
+            } else if (detached.current.delete(id)) {
+              setItems(previous => previous.filter(entry => entry.note.id !== id))
+            } else {
+              setItems(previous => previous.map(entry => entry.note.id === id ? { ...entry, note: saved } : entry))
+            }
           } catch {
             failed = true
           }
@@ -148,7 +196,7 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
       const rows = fetched.map(entry => {
         const { note } = entry
         const edit = recovered.get(note.id)
-        if (!pending.current.has(note.id) && edit && edit.at >= note.updatedAt) {
+        if (!pending.current.has(note.id) && edit && (edit.patch.linkedBase || edit.at >= note.updatedAt)) {
           pending.current.set(note.id, { ...edit, backedUp: true })
           lastEdit.current = Math.max(lastEdit.current, edit.at)
           replay = true
@@ -157,12 +205,13 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
         return patch ? { ...entry, note: { ...note, ...patch } } : entry
       })
       setLoadFailed(false)
+      detached.current = new Set([...pending.current.keys()].filter(id => !rows.some(row => row.note.id === id)))
       setItems(previous => {
         const byId = new Map(previous.map(item => [item.note.id, item]))
         // A read that started before a save may finish after its ACK.
         const fresh = rows.map(item => {
           const current = byId.get(item.note.id)
-          return current && current.note.updatedAt > item.note.updatedAt ? { ...item, note: current.note } : item
+          return current && (savedSinceRead.current.get(item.note.id) ?? 0) >= request ? { ...item, note: current.note } : item
         })
         // Keep an unsaved draft visible if a remote unlink arrives mid-edit.
         return fresh.concat(previous.filter(item => pending.current.has(item.note.id) && !fresh.some(row => row.note.id === item.note.id)))
@@ -189,14 +238,24 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
       revision.current++
       window.removeEventListener(SYNC_DATA_UPDATED_EVENT, onSync)
     }
-  }, [loadItems])
+  }, [loadItems, copyId])
 
   const scheduleSave = useCallback((id: string, patch: { title?: string; contentMd?: string }) => {
     const previous = pending.current.get(id)?.patch
+    const source = items.find(entry => entry.note.id === id)?.note
+    if (!source) return
+    copied.current.delete(id)
     // Markdown supersedes any rich text, CRDT snapshot and derived stats
     // recovered from the full editor. A title-only edit preserves them.
-    const merged = patch.contentMd === undefined ? { ...previous, ...patch }
+    const merged: NoteDraft = patch.contentMd === undefined ? { ...previous, ...patch }
       : { ...(previous?.title !== undefined ? { title: previous.title } : {}), ...patch }
+    // A different tab may already have replayed the previous draft. Give
+    // each new edit its own retry id, even while updating a prior copy.
+    const base = previous?.linkedBase
+    merged.linkedBase = {
+      title: base?.title ?? source.title, contentMd: base?.contentMd ?? source.contentMd,
+      copyId: createId(), targetCopyId: base?.targetCopyId,
+    }
     const at = Math.max(Date.now(), lastEdit.current + 1)
     lastEdit.current = at
     const backedUp = unsavedNoteEdits.stash({ id, patch: merged, at })
@@ -207,10 +266,14 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
       : entry))
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
     saveTimerRef.current = window.setTimeout(() => { void flushSaves() }, 250)
-  }, [flushSaves, onSaveState])
+  }, [flushSaves, onSaveState, items])
 
   const openInNotes = async (noteId: string) => {
-    if (await flushSaves()) onOpenInNotes?.(noteId)
+    const editing = pending.current.has(noteId)
+    if (!await flushSaves()) return
+    const target = editing ? copied.current.get(noteId) ?? noteId : noteId
+    if (target === recentCopy.current?.id) recentCopy.current = null
+    onOpenInNotes?.(target)
   }
 
   const handleCreate = async () => {
@@ -228,7 +291,8 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
 
   const remove = async (noteId: string, trash: boolean) => {
     if (trash && !window.confirm(t('tasks.notes.confirmDelete'))) return
-    if (!await flushSaves()) return
+    const editing = pending.current.has(noteId)
+    if (!await flushSaves() || (editing && copied.current.has(noteId))) return
     try {
       await taskNoteLinksRepo.removeLink(taskId, noteId, trash)
       revision.current++
@@ -288,6 +352,12 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
         </Button>
       </div>
 
+      {copyId && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-label" role="status">
+          <span>{t('tasks.notes.savedCopy')}</span>
+          {onOpenInNotes && <Button size="sm" variant="outline" onClick={() => void openInNotes(copyId)}>{t('tasks.notes.openInNotes')}</Button>}
+        </div>
+      )}
       {loadFailed && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
           <span>{t('tasks.flow.loadFailed')}</span>
