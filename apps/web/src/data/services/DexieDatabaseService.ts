@@ -53,8 +53,7 @@ import { finalizeDomainEvent } from '../events/domainEventsRepo'
 import { publishDomainEvent } from '../events/publisher'
 import { touch, withBase } from '../repositories/base'
 import { createId } from '../../shared/utils/ids'
-import { areTaskNoteBlocksEqual, normalizeTaskNoteBlocks } from '../../features/tasks/model/taskNote'
-import { resolveTaskNoteRichText } from '../../features/tasks/model/taskNoteRichText'
+import { readStoredTaskNote, resolveTaskNoteRichText } from '../../features/tasks/model/taskNoteRichText'
 import { normalizeTaskRecurrence } from '../../features/tasks/domain/taskRecurrence'
 import { safeSourceUrl } from '../../features/tasks/domain/taskFollowUp'
 import { enqueueSyncOperation, requestSyncHandoff } from '../sync/repository'
@@ -209,11 +208,7 @@ const loadNormalizedNotes = async () => {
 }
 
 const normalizeTask = (task: TaskItem): TaskItem => {
-  const taskNote = resolveTaskNoteRichText({
-    taskNoteBlocks: normalizeTaskNoteBlocks((task as { taskNoteBlocks?: unknown }).taskNoteBlocks, (task as { note?: unknown }).note),
-    taskNoteContentJson: (task as { taskNoteContentJson?: TaskItem['taskNoteContentJson'] }).taskNoteContentJson,
-    taskNoteContentMd: (task as { taskNoteContentMd?: TaskItem['taskNoteContentMd'] }).taskNoteContentMd,
-  })
+  const taskNote = readStoredTaskNote(task)
 
   return {
     ...task,
@@ -267,44 +262,6 @@ const normalizeTask = (task: TaskItem): TaskItem => {
   }
 }
 
-const equalTaskTags = (left: TaskItem['tags'], right: TaskItem['tags']) => {
-  if (left.length !== right.length) return false
-  for (let i = 0; i < left.length; i += 1) {
-    if (left[i] !== right[i]) return false
-  }
-  return true
-}
-
-const equalTaskSubtasks = (left: TaskItem['subtasks'], right: TaskItem['subtasks']) => {
-  if (left.length !== right.length) return false
-  for (let i = 0; i < left.length; i += 1) {
-    const a = left[i]
-    const b = right[i]
-    if (!a || !b) return false
-    if (a.id !== b.id || a.title !== b.title || a.done !== b.done) return false
-  }
-  return true
-}
-
-const equalTaskActivityLogs = (left: TaskItem['activityLogs'], right: TaskItem['activityLogs']) => {
-  if (left.length !== right.length) return false
-  for (let i = 0; i < left.length; i += 1) {
-    const a = left[i]
-    const b = right[i]
-    if (!a || !b) return false
-    if (
-      a.id !== b.id ||
-      a.type !== b.type ||
-      a.message !== b.message ||
-      a.createdAt !== b.createdAt ||
-      a.subtaskId !== b.subtaskId ||
-      a.subtaskTitle !== b.subtaskTitle ||
-      a.subtaskDone !== b.subtaskDone
-    ) return false
-  }
-  return true
-}
-
 const buildSubtaskCompletionLogs = (previous: TaskItem, next: TaskItem, createdAt = Date.now()): TaskActivityLog[] => {
   const previousById = new Map(previous.subtasks.map((subtask) => [subtask.id, subtask]))
   return next.subtasks
@@ -319,37 +276,6 @@ const buildSubtaskCompletionLogs = (previous: TaskItem, next: TaskItem, createdA
       createdAt,
     }))
 }
-
-const getStoredTaskNoteBlocksForComparison = (task: TaskItem) => {
-  const rawBlocks = (task as { taskNoteBlocks?: unknown }).taskNoteBlocks
-  if (Array.isArray(rawBlocks) && rawBlocks.length > 0) {
-    return normalizeTaskNoteBlocks(rawBlocks)
-  }
-  const legacyText = (task as { note?: unknown }).note
-  if (typeof legacyText === 'string' && legacyText.trim().length > 0) {
-    return normalizeTaskNoteBlocks(undefined, legacyText)
-  }
-  return []
-}
-
-const shouldPersistNormalizedTask = (task: TaskItem, next: TaskItem) =>
-  task.title !== next.title ||
-  task.description !== next.description ||
-  task.status !== next.status ||
-  task.priority !== next.priority ||
-  task.pinned !== next.pinned ||
-  task.isToday !== next.isToday ||
-  task.dueDate !== next.dueDate ||
-  task.startDate !== next.startDate ||
-  task.endDate !== next.endDate ||
-  task.reminderAt !== next.reminderAt ||
-  task.reminderFiredAt !== next.reminderFiredAt ||
-  !equalTaskTags(Array.isArray(task.tags) ? task.tags : [], next.tags) ||
-  !equalTaskSubtasks(Array.isArray(task.subtasks) ? task.subtasks : [], next.subtasks) ||
-  !areTaskNoteBlocksEqual(getStoredTaskNoteBlocksForComparison(task), next.taskNoteBlocks) ||
-  JSON.stringify(task.taskNoteContentJson ?? null) !== JSON.stringify(next.taskNoteContentJson ?? null) ||
-  task.taskNoteContentMd !== next.taskNoteContentMd ||
-  !equalTaskActivityLogs(Array.isArray(task.activityLogs) ? task.activityLogs : [], next.activityLogs)
 
 const normalizeBook = (book: BookItem): BookItem => ({
   ...book,
@@ -601,14 +527,33 @@ const enqueueDelete = async <
   await enqueueSyncOperation(entityType, 'delete', { ...payload, deletedAt }, deletedAt)
 }
 
+export const buildNoteRecord = (data?: NoteCreateInput): NoteItem => {
+  const sourceText = data?.contentMd ?? ''
+  const stats = buildNoteStats(sourceText)
+  return withBase({
+    ...(data?.id ? { id: data.id } : {}),
+    title: data?.title ?? '',
+    contentMd: data?.contentMd ?? '',
+    contentJson: data?.contentJson ?? null,
+    crdtState: data?.crdtState,
+    editorMode: 'document',
+    collection: data?.collection ?? DEFAULT_NOTE_COLLECTION,
+    tags: data?.tags ?? [],
+    pinned: data?.pinned === true,
+    excerpt: buildNoteExcerpt(sourceText),
+    ...stats,
+    headings: stats.headings,
+    backlinks: data?.backlinks ?? [],
+    deletedAt: null,
+  })
+}
+
 export const createDexieDatabaseService = (): IDatabaseService => ({
   tasks: {
     async list() {
-      const tasks = await db.tasks.toArray()
-      const normalized = tasks.map((task) => normalizeTask(task))
-      const changed = tasks.some((task, index) => shouldPersistNormalizedTask(task, normalized[index] as TaskItem))
-      if (changed) await db.tasks.bulkPut(normalized)
-      return normalized
+      // A list snapshot can be stale by the time a bulk write runs. Reading
+      // must not enqueue normalizations or restore a concurrently deleted row.
+      return (await db.tasks.toArray()).map(normalizeTask)
     },
     async add(data: TaskCreateInput) {
       const taskNote = resolveTaskNoteRichText({
@@ -678,16 +623,19 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       return task
     },
     async update(task) {
-      const normalized = normalizeTask(task as TaskItem)
-      const previous = await db.tasks.get(normalized.id)
-      const subtaskLogs = previous ? buildSubtaskCompletionLogs(normalizeTask(previous), normalized) : []
-      const next = touch({
-        ...normalized,
-        activityLogs: subtaskLogs.length > 0 ? [...normalized.activityLogs, ...subtaskLogs] : normalized.activityLogs,
+      return db.transaction('rw', db.tasks, async () => {
+        const previous = await db.tasks.get(task.id)
+        const normalized = normalizeTask(task as TaskItem)
+        const subtaskLogs = previous ? buildSubtaskCompletionLogs(normalizeTask(previous), normalized) : []
+        const next = touch({
+          ...normalized,
+          taskNoteMigratedTo: previous?.taskNoteMigratedTo ?? normalized.taskNoteMigratedTo,
+          activityLogs: subtaskLogs.length > 0 ? [...normalized.activityLogs, ...subtaskLogs] : normalized.activityLogs,
+        })
+        await db.tasks.put(next)
+        requestSyncHandoff()
+        return next
       })
-      await db.tasks.put(next)
-      requestSyncHandoff()
-      return next
     },
     async remove(id) {
       await db.tasks.delete(id)
@@ -754,24 +702,7 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       return normalized.filter((note) => Boolean(note.deletedAt))
     },
     async create(data?: NoteCreateInput) {
-      const sourceText = data?.contentMd ?? ''
-      const stats = buildNoteStats(sourceText)
-      const note: NoteItem = withBase({
-        ...(data?.id ? { id: data.id } : {}),
-        title: data?.title ?? '',
-        contentMd: data?.contentMd ?? '',
-        contentJson: data?.contentJson ?? null,
-        crdtState: data?.crdtState,
-        editorMode: 'document',
-        collection: data?.collection ?? DEFAULT_NOTE_COLLECTION,
-        tags: data?.tags ?? [],
-        pinned: data?.pinned === true,
-        excerpt: buildNoteExcerpt(sourceText),
-        ...stats,
-        headings: stats.headings,
-        backlinks: data?.backlinks ?? [],
-        deletedAt: null,
-      })
+      const note = buildNoteRecord(data)
       let event: DomainEvent | undefined
       await db.transaction('rw', db.notes, db.domainEvents, async () => {
         await db.notes.add(note)
@@ -788,7 +719,8 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
         })
       })
       await enqueueUpsert('notes', note)
-      await finalizeDomainEvent(event)
+      if (Dexie.currentTransaction) finalizeDomainEventInBackground(event)
+      else await finalizeDomainEvent(event)
       return normalizeNote(note)
     },
     async update(id: string, input: NoteUpdateInput) {

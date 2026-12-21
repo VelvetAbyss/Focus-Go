@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core'
+import { normalizeTaskNoteBlocks } from './taskNote'
 import type { TaskNoteBlock } from '../../../data/models/types'
 
 type TaskNoteRichTextFields = {
@@ -80,4 +81,15 @@ export const resolveTaskNoteRichText = (task: TaskNoteRichTextFields) => {
   }
 
   return buildTaskNoteRichTextSnapshot(Array.isArray(task.taskNoteBlocks) ? task.taskNoteBlocks : [])
+}
+
+// Older tasks used a note string, then paragraph blocks. Explicitly clearing
+// a modern body must not expose either old representation again.
+export const readStoredTaskNote = (task: TaskNoteRichTextFields & { note?: unknown }) => {
+  const hasBody = typeof task.taskNoteContentMd === 'string' || task.taskNoteContentJson != null
+  return resolveTaskNoteRichText({
+    taskNoteContentMd: task.taskNoteContentMd,
+    taskNoteContentJson: task.taskNoteContentJson,
+    taskNoteBlocks: hasBody ? [] : normalizeTaskNoteBlocks(task.taskNoteBlocks, task.note),
+  })
 }

@@ -168,6 +168,7 @@ export type TaskItem = BaseEntity & {
   tags: string[]
   subtasks: TaskSubtask[]
   taskNoteBlocks: TaskNoteBlock[]
+  taskNoteMigratedTo?: string
   taskNoteContentMd?: string
   taskNoteContentJson?: Record<string, unknown> | null
   activityLogs: TaskActivityLog[]

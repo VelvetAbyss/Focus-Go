@@ -109,6 +109,58 @@ describe('rxdb sync migration', () => {
     expect(body.rows[0].newDocumentState.id).toBe('task-local')
   })
 
+  it.each(['tasks', 'notes'] as const)('keeps an acknowledged %s edit when a slower pull returns its previous server version', async entity => {
+    const service = createDexieDatabaseService()
+    const first = entity === 'tasks'
+      ? await service.tasks.add({ title: 'Earlier title', status: 'todo', priority: null })
+      : await service.notes.create({ title: 'Earlier title', contentMd: 'Earlier body' })
+    const read = () => db.table(entity).get(first.id)
+    let server: Record<string, unknown> | undefined
+    let delayed: Record<string, unknown> | undefined
+    let sequence = 0
+    const writes: string[] = []
+    fetchMock.mockImplementation(async (input, init) => {
+      const body = JSON.parse(String(init?.body))
+      if (String(input).endsWith('/pull')) {
+        const snapshot = body.entityType === entity ? delayed : undefined
+        if (snapshot) {
+          delayed = undefined
+          // The server read the old row before accepting the push.
+          // Deliver the response after the new baseline has been recorded.
+          await new Promise(resolve => setTimeout(resolve, 100))
+        }
+        return { ok: true, json: async () => ({
+          documents: snapshot ? [snapshot] : [],
+          checkpoint: snapshot ? { id: first.id, updatedAt: ++sequence } : body.checkpoint,
+          blobs: [],
+        }) } as Response
+      }
+      if (body.entityType === entity) {
+        const row = body.rows[0]
+        server = row.newDocumentState
+        writes.push(row.newDocumentState.title)
+      }
+      return { ok: true, json: async () => ({ conflicts: [], blobs: [] }) } as Response
+    })
+    await runRxdbSyncCycle([entity])
+    const original = server!
+    delayed = original
+    if (entity === 'tasks') await service.tasks.update({ ...await read(), title: 'Keep this title' })
+    else await service.notes.update(first.id, { title: 'Keep this title', contentMd: 'Keep this body' })
+    await runRxdbSyncCycle([entity])
+    expect(sequence).toBe(1)
+    expect(writes).toEqual(['Earlier title', 'Keep this title'])
+    expect((await read()).title).toBe('Keep this title')
+    if (entity === 'notes') expect((await read()).contentMd).toBe('Keep this body')
+    expect(await db.syncConflicts.count()).toBe(0)
+    expect(await db.pendingSyncChanges.where('entityType').equals(entity).count()).toBe(0)
+    // A real remote revert, even from a slow clock, must still be applied.
+    delayed = { ...original, updatedAt: first.updatedAt - 1000 }
+    await runRxdbSyncCycle([entity])
+    expect((await read()).title).toBe('Earlier title')
+    expect(writes).toHaveLength(2)
+  })
+
   it('keeps task edits and deletes responsive while a stale cloud pull is in flight', async () => {
     const tasks = createDexieDatabaseService().tasks
     const original = await tasks.add({ title: 'Original', status: 'todo', priority: null })

@@ -575,6 +575,9 @@ test('data safety: CRM customers, deals and follow-up tasks sync between two sig
     await pageA.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle())
 
     await pageB.goto('/labs')
+    // The first navigation can still be restoring the session cookie.
+    // Never race that account transition with an explicit sync cycle.
+    await expect(pageB.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
     await pageB.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle())
     await pageB.goto(customerUrl)
     await expect(pageB.getByRole('heading', { name: 'CRM sync example', exact: true })).toBeVisible()
@@ -1117,4 +1120,76 @@ test('data safety: clearing dates and reminders reaches a second device and surv
     await expect.poll(() => read(a)).toEqual({ ...cleared, title: 'Edited on second device' })
     expect(await a.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.tasks.get(id))?.description, id)).toBe('Remote summary')
   } finally { await Promise.all(clients.map(client => client.close())) }
+})
+
+test('data safety: two devices migrating the same task offline converge and respect an unlink', async ({ browser }) => {
+  test.setTimeout(120000)
+  const credentials = { email: `linked-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookies = [await authRequest('sign-up/email', { ...credentials, name: 'Linked Notes' }), await authRequest('sign-in/email', credentials)]
+  const clients = await Promise.all(cookies.map(() => browser.newContext({ serviceWorkers: 'block' })))
+  try {
+    const [a, b] = await Promise.all(clients.map(async (client, i) => {
+      await client.addCookies([cookies[i]])
+      await client.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+      return client.newPage()
+    }))
+    const open = async (page: typeof a) => {
+      await page.goto('/tasks')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 35000 })
+      await page.evaluate(async () => { await import('/src/data/repositories/taskNoteLinksRepo.ts') })
+    }
+    const sync = (page: typeof a) => page.evaluate(async () => {
+      await (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['tasks', 'notes', 'taskNoteLinks', 'domainEvents'])
+    })
+    await open(a)
+    const id = await a.evaluate(async () => {
+      const { tasksRepo } = await import('/src/data/repositories/tasksRepo.ts')
+      const task = await tasksRepo.add({ title: 'Compare options', status: 'todo', priority: null, taskNoteContentMd: 'Original text' })
+      return task.id
+    })
+    await sync(a)
+    await open(b)
+    await sync(b)
+    await Promise.all(clients.map(client => client.setOffline(true)))
+    const migrate = (page: typeof a) => page.evaluate(async id => {
+      const { taskNoteLinksRepo } = await import('/src/data/repositories/taskNoteLinksRepo.ts')
+      return (await taskNoteLinksRepo.listByTask(id)).map(row => row.note.id)
+    }, id)
+    const [local, peer] = await Promise.all([migrate(a), migrate(b)])
+    expect(local).toEqual(['task-note-' + id])
+    expect(peer).toEqual(local)
+    await Promise.all(clients.map(client => client.setOffline(false)))
+    await sync(a)
+    await sync(b)
+    await sync(a)
+    const panel = (page: typeof a) => page.locator('section').filter({ has: page.getByRole('heading', { name: 'Notes', exact: true }) }).last()
+    for (const page of [a, b]) {
+      await page.goto(`/tasks?task=${id}`)
+      await expect(panel(page)).toContainText('Original text', { timeout: 15000 })
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 20000 })
+    }
+    await panel(a).getByRole('button', { name: /Compare options/ }).click()
+    await panel(a).locator('textarea').fill('Updated on the first device')
+    await expect.poll(() => a.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.notes.get(id))?.contentMd, local[0]))
+      .toBe('Updated on the first device')
+    await sync(a)
+    await sync(b)
+    await expect(panel(b)).toContainText('Updated on the first device')
+    await panel(a).getByRole('button', { name: 'More', exact: true }).click()
+    await a.getByRole('button', { name: 'Unlink (keep note)', exact: true }).click()
+    await expect(panel(a)).toContainText('No notes yet')
+    await sync(a)
+    await sync(b)
+    await expect(panel(b)).toContainText('No notes yet')
+    await b.reload()
+    await expect(panel(b)).toContainText('No notes yet', { timeout: 15000 })
+    await sync(b)
+    expect(await migrate(b)).toEqual([])
+    expect(await b.evaluate(async id => {
+      const { db } = await import('/src/data/db/index.ts')
+      return { copy: (await db.notes.get(id))?.contentMd, conflicts: await db.syncConflicts.count() }
+    }, local[0])).toEqual({ copy: 'Updated on the first device', conflicts: 0 })
+  } finally {
+    await Promise.all(clients.map(client => client.close()))
+  }
 })

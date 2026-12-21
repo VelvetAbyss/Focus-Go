@@ -33,15 +33,13 @@ import Dialog from '../../../shared/ui/Dialog'
 import { useToast } from '../../../shared/ui/toast/toast'
 import { createId } from '../../../shared/utils/ids'
 import { useVisibleInterval } from '../../../shared/hooks/usePageActivity'
-import { createUnsavedEditJournal } from '../../../shared/utils/unsavedEdit'
+import { unsavedNoteEdits } from '../model/unsavedNoteEdits'
 import { useOpenRequest } from '../../../shared/navigation/openRequest'
 import '../notes.css'
 import Doodle from '../../../shared/ui/Doodle'
 import { rememberCurrentUserRecentCommandTarget } from '../../../shared/ui/recentCommandTargets'
 import { readReturnPath, withReturnPath } from '../../../shared/navigation/returnPath'
 import { buildNoteDetailRoute, buildTaskDetailRoute } from '../../../app/routes/routes'
-
-const unsavedNoteEdits = createUnsavedEditJournal<Partial<NoteItem>>('focusgo.notes.unsavedEdit')
 
 const DEFAULT_APPEARANCE: NoteAppearanceSettings = {
   id: 'note_appearance',

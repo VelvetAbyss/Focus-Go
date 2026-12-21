@@ -123,8 +123,22 @@ const collectionSchema = {
   required: ['id', 'updatedAt'],
 } as const
 
-const createConflictHandler = (entityType: SyncEntityType) => ({
-  isEqual: (left: SyncDocument, right: SyncDocument) => !syncDocumentsDiffer(left, right, entityType),
+// A pull can read version A just before a concurrent push replaces A with B,
+// then arrive after RxDB has already recorded B as the server baseline.
+// Compare both revisions, not their ordering: device clocks can disagree.
+type AcceptedPushes = Map<string, RxdbPushRow>
+
+const createConflictHandler = (entityType: SyncEntityType, accepted: AcceptedPushes) => ({
+  isEqual: (left: SyncDocument, right: SyncDocument, context: string) => {
+    // Only RxDB's downstream comparison of the incoming row and local fork
+    // may ignore this echo. Never change upstream or conflict comparisons.
+    const row = context === 'downstream-check-if-equal-1' ? accepted.get(left.id) : undefined
+    if (row?.assumedMasterState && left.updatedAt === row.assumedMasterState.updatedAt
+      && right.updatedAt === row.newDocumentState.updatedAt
+      && !syncDocumentsDiffer(left, row.assumedMasterState, entityType)
+      && !syncDocumentsDiffer(right, row.newDocumentState, entityType)) return true
+    return !syncDocumentsDiffer(left, right, entityType)
+  },
   resolve: async (input: { newDocumentState: SyncDocument; realMasterState: SyncDocument; assumedMasterState?: SyncDocument }) => {
     if (rxdbResetRequested || !isCycleAccountCurrent()) throw new Error('Sync account changed')
     const accountId = getAuth()?.user?.id
@@ -157,7 +171,7 @@ const createConflictHandler = (entityType: SyncEntityType) => ({
   },
 })
 
-const openCollection = async (entityType: SyncEntityType) => {
+const openCollection = async (entityType: SyncEntityType, accepted: AcceptedPushes) => {
   const database = await createRxDatabase({
     name: getDatabaseName(entityType),
     storage: getRxStorageDexie(),
@@ -166,7 +180,7 @@ const openCollection = async (entityType: SyncEntityType) => {
   })
   const collectionName = getCollectionName(entityType)
   const collections = await database.addCollections({
-    [collectionName]: { schema: collectionSchema, conflictHandler: createConflictHandler(entityType) },
+    [collectionName]: { schema: collectionSchema, conflictHandler: createConflictHandler(entityType, accepted) },
   } as never)
   return {
     database,
@@ -240,10 +254,11 @@ const normalizeSyncDocument = (entityType: SyncEntityType, document: unknown, so
   return { ...document, _deleted: false } as SyncDocument
 }
 
-const withCollection = async <T>(entityType: SyncEntityType, task: (collection: RxCollection<SyncDocument>) => Promise<T>) => {
-  const { database, collection } = await openCollection(entityType)
+const withCollection = async <T>(entityType: SyncEntityType, task: (collection: RxCollection<SyncDocument>, accepted: AcceptedPushes) => Promise<T>) => {
+  const accepted: AcceptedPushes = new Map()
+  const { database, collection } = await openCollection(entityType, accepted)
   try {
-    return await task(collection)
+    return await task(collection, accepted)
   } finally {
     await closeDatabase(database)
   }
@@ -296,6 +311,11 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
     // A task pull is a complete snapshot. JSON omits cleared optional dates.
     // Keeping a previous local value would re-arm the timer on the next edit.
     if (entityType === 'tasks') {
+      // Task bodies are full snapshots, including the absence of an old
+      // Markdown/JSON reference. Do not overlay old text on a blank body.
+      for (const key of ['taskNoteContentMd', 'taskNoteContentJson', 'taskNoteBlocks', 'bodyRefs', 'note']) {
+        if (!(key in payload)) delete merged[key]
+      }
       for (const key of ['startDate', 'endDate', 'dueDate', 'reminderAt', 'reminderFiredAt', 'reminderSnoozedUntil']) {
         if (payload[key] == null) delete merged[key]
       }
@@ -418,7 +438,7 @@ const pullHandler = async (entityType: SyncEntityType, checkpoint: RxdbCheckpoin
 }
 
 const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>, signal: AbortSignal,
-  deferred: Map<string, SyncDocument>) => {
+  deferred: Map<string, SyncDocument>, accepted: AcceptedPushes) => {
   if (!isCycleAccountCurrent()) throw new Error('Sync account changed')
   // Snapshot operation IDs before the request: a later edit must never be ACKed
   // merely because a previous state of the same record reached the cloud.
@@ -491,6 +511,8 @@ const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>,
       const accountId = getAuth()?.user?.id
       if (!accountId) throw new Error('Cannot preserve sync conflict without an account ID')
       await recordSyncConflict(accountId, entityType, row.newDocumentState, conflict)
+    } else if (row.assumedMasterState) {
+      accepted.set(row.newDocumentState.id, row)
     }
     await acknowledgeOutbox(entityType, row.newDocumentState, outbox)
   }
@@ -517,7 +539,7 @@ const acknowledgeOutbox = async (entityType: SyncEntityType, document: SyncDocum
 }
 
 const syncEntity = async (entityType: SyncEntityType) =>
-  withCollection(entityType, async (collection) => {
+  withCollection(entityType, async (collection, accepted) => {
     const controller = new AbortController()
     const retryIds = await seedCollectionFromDexie(entityType, collection)
     let hasPulls = retryIds.size > 0
@@ -552,7 +574,7 @@ const syncEntity = async (entityType: SyncEntityType) =>
       },
       push: {
         batchSize: RXDB_SYNC_BATCH_SIZE,
-        handler: (rows: Array<RxdbPushRow>) => pushHandler(entityType, rows, controller.signal, deferredNotes),
+        handler: (rows: Array<RxdbPushRow>) => pushHandler(entityType, rows, controller.signal, deferredNotes, accepted),
       },
     } as never)
 

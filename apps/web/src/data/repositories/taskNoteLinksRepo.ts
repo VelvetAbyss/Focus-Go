@@ -1,6 +1,8 @@
 import { db } from '../db'
 import type { NoteItem, TaskNoteLink } from '../models/types'
-import { enqueueSyncOperationInBackground } from '../sync/repository'
+import { enqueueSyncOperationInBackground, requestSyncHandoff } from '../sync/repository'
+import { readStoredTaskNote } from '../../features/tasks/model/taskNoteRichText'
+import { buildNoteRecord } from '../services/DexieDatabaseService'
 import { withBase } from './base'
 import { notesRepo } from './notesRepo'
 import { readLanguage } from '../../shared/prefs/preferences'
@@ -38,13 +40,12 @@ export const taskNoteLinksRepo = {
     const ordered = sortByOrder(links)
     const notes = await db.notes.bulkGet(ordered.map(link => link.noteId))
     const items: Array<{ link: TaskNoteLink; note: NoteItem }> = []
-    const orphanLinkIds: string[] = []
+    // Links and notes arrive independently. An absent note is not evidence
+    // of deletion, and a read must never emit a link tombstone.
     ordered.forEach((link, index) => {
       const note = notes[index]
-      if (!note) orphanLinkIds.push(link.id)
-      else if (!note.deletedAt) items.push({ link, note })
+      if (note && !note.deletedAt) items.push({ link, note })
     })
-    if (orphanLinkIds.length) await db.taskNoteLinks.bulkDelete(orphanLinkIds)
     return items
   },
 
@@ -53,20 +54,12 @@ export const taskNoteLinksRepo = {
   },
 
   async createForTask(taskId: string, taskTitle?: string): Promise<{ link: TaskNoteLink; note: NoteItem }> {
-    const existing = await db.taskNoteLinks.where('taskId').equals(taskId).toArray()
-    const nextOrder = existing.length === 0 ? 0 : Math.max(...existing.map((item) => item.order)) + 1
-    const note = await notesRepo.create({
-      title: taskNoteTitle(taskTitle),
-      contentMd: '',
-      collection: 'all-notes',
+    return db.transaction('rw', [db.tasks, db.notes, db.taskNoteLinks, db.domainEvents, db.pendingSyncChanges], async () => {
+      if (!await db.tasks.get(taskId)) throw new Error('Task no longer exists')
+      const note = await notesRepo.create({ title: taskNoteTitle(taskTitle), contentMd: '', collection: 'all-notes' })
+      const link = await this.linkExistingNote(taskId, note.id)
+      return { link, note }
     })
-    const link: TaskNoteLink = {
-      ...withBase({ taskId, noteId: note.id, order: nextOrder } satisfies Omit<TaskNoteLink, 'id' | 'createdAt' | 'updatedAt'>),
-      id: buildLinkId(taskId, note.id),
-    }
-    await db.taskNoteLinks.put(link)
-    enqueueSyncOperationInBackground('taskNoteLinks', 'upsert', link)
-    return { link, note }
   },
 
   async linkExistingNote(taskId: string, noteId: string): Promise<TaskNoteLink> {
@@ -83,11 +76,21 @@ export const taskNoteLinksRepo = {
     return link
   },
 
-  async removeLink(taskId: string, noteId: string): Promise<void> {
-    const id = buildLinkId(taskId, noteId)
-    const deletedAt = Date.now()
-    await db.taskNoteLinks.delete(id)
-    enqueueSyncOperationInBackground('taskNoteLinks', 'delete', { id, updatedAt: deletedAt, taskId, noteId }, deletedAt)
+  async removeLink(taskId: string, noteId: string, trashNote = false): Promise<void> {
+    await db.transaction('rw', [db.tasks, db.taskNoteLinks, db.notes, db.pendingSyncChanges], async () => {
+      const id = buildLinkId(taskId, noteId)
+      if (!(await db.taskNoteLinks.get(id))) return
+      const task = await db.tasks.get(taskId)
+      if (task && !task.taskNoteMigratedTo && readStoredTaskNote(task).contentMd.trim()
+        && await db.taskNoteLinks.where('taskId').equals(taskId).count() === 1) {
+        // Remember a deliberate last unlink, even for migrations made by an
+        // older client. Keep the original text for backups and Obsidian.
+        await db.tasks.update(taskId, { taskNoteMigratedTo: noteId, updatedAt: Math.max(task.updatedAt + 1, Date.now()) })
+      }
+      if (trashNote && !await notesRepo.softDelete(noteId)) throw new Error('Note no longer exists')
+      await db.taskNoteLinks.delete(id)
+      requestSyncHandoff()
+    })
   },
 
   /** Returns the links it removed, so undoing a task delete can put them back. */
@@ -133,56 +136,39 @@ export const taskNoteLinksRepo = {
 
   async runLegacyMigration(taskId: string): Promise<boolean> {
     const task = await db.tasks.get(taskId)
-    if (!task) return false
-    const md = task.taskNoteContentMd?.trim()
-    if (!md) return false
-    if ((await db.taskNoteLinks.where('taskId').equals(taskId).count()) > 0) return false
-    try {
-      const note = await notesRepo.create({
-        title: taskNoteTitle(task.title),
-        contentMd: task.taskNoteContentMd ?? '',
-        contentJson: task.taskNoteContentJson ?? null,
-        collection: 'all-notes',
-      })
-      const link: TaskNoteLink = {
-        ...withBase({ taskId, noteId: note.id, order: 0 } satisfies Omit<TaskNoteLink, 'id' | 'createdAt' | 'updatedAt'>),
-        id: buildLinkId(taskId, note.id),
-      }
-      await db.taskNoteLinks.put(link)
-      enqueueSyncOperationInBackground('taskNoteLinks', 'upsert', link)
+    if (!task || task.taskNoteMigratedTo || !readStoredTaskNote(task).contentMd.trim()) return false
+    // Wait for the current pull to deliver links and notes before checking
+    // again. Never wait for the network inside the IndexedDB transaction.
+    const { runBetweenSyncCycles } = await import('../sync/rxdb')
+    return runBetweenSyncCycles(() => db.transaction('rw', [db.tasks, db.notes, db.taskNoteLinks, db.pendingSyncChanges], async () => {
+      const current = await db.tasks.get(taskId)
+      if (!current || current.taskNoteMigratedTo || await db.taskNoteLinks.where('taskId').equals(taskId).count()) return false
+      const body = readStoredTaskNote(current)
+      if (!body.contentMd.trim()) return false
+      // Two tabs or offline devices migrating the same legacy field should
+      // refer to one note. Never overwrite an existing or trashed copy.
+      const noteId = 'task-note-' + taskId
+      if (await db.notes.get(noteId)) return false
+      // This is an existing document, not a user creation. Reuse the
+      // source timestamps and title across languages, and avoid emitting
+      // two note.created events with the same dedupe key on offline peers.
+      const { createdAt, updatedAt } = current
+      const note = buildNoteRecord({ id: noteId, title: current.title, contentMd: body.contentMd, contentJson: body.contentJson })
+      await db.notes.add({ ...note, createdAt, updatedAt })
+      await db.taskNoteLinks.add({ id: buildLinkId(taskId, noteId), taskId, noteId, order: 0, createdAt, updatedAt })
+      requestSyncHandoff()
       return true
-    } catch (error) {
-      console.error('[taskNoteLinksRepo] migrateLegacyForTask failed', taskId, error)
-      return false
-    }
+    }))
   },
 
-  /**
-   * Bulk migration utility (optional). Idempotent: skips tasks that already have any link.
-   */
   async migrateLegacyTaskNotes(): Promise<{ migrated: number; skipped: number }> {
-    const [tasks, existingLinks] = await Promise.all([db.tasks.toArray(), db.taskNoteLinks.toArray()])
-    const linkedTaskIds = new Set(existingLinks.map((link) => link.taskId))
+    const tasks = await db.tasks.toArray()
     let migrated = 0
     let skipped = 0
     for (const task of tasks) {
-      if (linkedTaskIds.has(task.id)) continue
-      const md = task.taskNoteContentMd?.trim()
-      if (!md) continue
+      if (task.taskNoteMigratedTo || !readStoredTaskNote(task).contentMd.trim()) continue
       try {
-        const note = await notesRepo.create({
-          title: taskNoteTitle(task.title),
-          contentMd: task.taskNoteContentMd ?? '',
-          contentJson: task.taskNoteContentJson ?? null,
-          collection: 'all-notes',
-        })
-        const link: TaskNoteLink = {
-          ...withBase({ taskId: task.id, noteId: note.id, order: 0 } satisfies Omit<TaskNoteLink, 'id' | 'createdAt' | 'updatedAt'>),
-          id: buildLinkId(task.id, note.id),
-        }
-        await db.taskNoteLinks.put(link)
-        enqueueSyncOperationInBackground('taskNoteLinks', 'upsert', link)
-        migrated += 1
+        if (await this.migrateLegacyForTask(task.id)) migrated += 1
       } catch (error) {
         console.error('[taskNoteLinksRepo] migrate failed for task', task.id, error)
         skipped += 1

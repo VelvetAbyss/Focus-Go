@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db'
 import { syncStateRepo } from '../sync/repository'
 import { resetRxdbSyncDatabase } from '../sync/rxdb'
+import { taskNoteLinksRepo } from './taskNoteLinksRepo'
+import { notesRepo } from './notesRepo'
 import { tasksRepo } from './tasksRepo'
 import { TASK_TRASH_RETENTION_MS, taskTrashRepo } from './taskTrashRepo'
 
@@ -238,5 +240,79 @@ describe('tasksRepo status side effects', () => {
     expect(dropped).toMatchObject({ status: 'dropped', isToday: false, dropReason: 'old' })
     const restored = await tasksRepo.updateStatus(task.id, 'todo')
     expect(restored?.dropReason).toBeUndefined()
+  })
+
+  it('never persists a stale list over a concurrent removal', async () => {
+    const task = await tasksRepo.add({ title: 'Legacy', status: 'todo', priority: null })
+    const other = await tasksRepo.add({ title: 'Other', status: 'todo', priority: null })
+    await db.tasks.put({ ...task, taskNoteContentMd: undefined, taskNoteContentJson: null, note: 'Legacy body' } as typeof task)
+    const rows = await db.tasks.toArray()
+    await tasksRepo.remove(other.id)
+    const spy = vi.spyOn(db.tasks, 'toArray').mockResolvedValueOnce(rows)
+    try {
+      expect(await tasksRepo.list()).toContainEqual(expect.objectContaining({ id: task.id, taskNoteContentMd: 'Legacy body' }))
+      expect(await db.tasks.get(other.id)).toBeUndefined()
+      expect((await db.tasks.get(task.id))?.taskNoteContentMd).toBeUndefined()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it.each([false, true])('migrates once and respects the last unlink even after a stale task edit (trash %s)', async trash => {
+    const task = await tasksRepo.add({ title: 'Legacy', status: 'todo', priority: null, taskNoteContentMd: 'Body' })
+    const [a, b] = await Promise.all([taskNoteLinksRepo.listByTask(task.id), taskNoteLinksRepo.listByTask(task.id)])
+    const noteId = 'task-note-' + task.id
+    expect(a).toEqual(b)
+    expect(a).toMatchObject([{ note: { id: noteId, contentMd: 'Body', createdAt: task.createdAt } }])
+    expect((await db.domainEvents.toArray()).filter(row => row.type === 'note.created')).toHaveLength(0)
+    await taskNoteLinksRepo.removeLink(task.id, noteId, trash)
+    await tasksRepo.update({ ...task, title: 'Updated' })
+    expect(await db.tasks.get(task.id)).toMatchObject({ taskNoteMigratedTo: noteId, taskNoteContentMd: 'Body' })
+    expect(await taskNoteLinksRepo.listByTask(task.id)).toEqual([])
+    expect(await db.notes.count()).toBe(1)
+    expect(Boolean((await db.notes.get(noteId))?.deletedAt)).toBe(trash)
+    if (trash) {
+      await notesRepo.restore(noteId)
+      expect(await taskNoteLinksRepo.listByTask(task.id)).toEqual([])
+      expect((await db.notes.get(noteId))?.contentMd).toBe('Body')
+    }
+  })
+
+  it('keeps a link while the corresponding note is still arriving', async () => {
+    const task = await tasksRepo.add({ title: 'Linked', status: 'todo', priority: null })
+    const link = await taskNoteLinksRepo.linkExistingNote(task.id, 'incoming')
+    expect(await taskNoteLinksRepo.listByTask(task.id)).toEqual([])
+    expect(await db.taskNoteLinks.get(link.id)).toEqual(link)
+    await notesRepo.create({ id: 'incoming', contentMd: 'Ready' })
+    expect(await taskNoteLinksRepo.listByTask(task.id)).toMatchObject([{ note: { contentMd: 'Ready' } }])
+  })
+
+  it('rolls back creation, migration and trash if a link write fails', async () => {
+    const task = await tasksRepo.add({ title: 'Legacy', status: 'todo', priority: null, taskNoteContentMd: 'Body' })
+    const fail = new Error('Link write failed')
+    const put = vi.spyOn(db.taskNoteLinks, 'put').mockRejectedValueOnce(fail)
+    try {
+      await expect(taskNoteLinksRepo.createForTask(task.id)).rejects.toThrow(fail)
+    } finally {
+      put.mockRestore()
+    }
+    const add = vi.spyOn(db.taskNoteLinks, 'add').mockRejectedValueOnce(fail)
+    try {
+      await expect(taskNoteLinksRepo.listByTask(task.id)).rejects.toThrow(fail)
+    } finally {
+      add.mockRestore()
+    }
+    expect(await db.notes.count()).toBe(0)
+    expect((await db.domainEvents.toArray()).filter(row => row.type === 'note.created')).toHaveLength(0)
+    const [{ note, link }] = await taskNoteLinksRepo.listByTask(task.id)
+    const remove = vi.spyOn(db.taskNoteLinks, 'delete').mockRejectedValueOnce(fail)
+    try {
+      await expect(taskNoteLinksRepo.removeLink(task.id, note.id, true)).rejects.toThrow(fail)
+    } finally {
+      remove.mockRestore()
+    }
+    expect((await db.notes.get(note.id))?.deletedAt).toBeNull()
+    expect((await db.tasks.get(task.id))?.taskNoteMigratedTo).toBeUndefined()
+    expect(await db.taskNoteLinks.get(link.id)).toEqual(link)
   })
 })

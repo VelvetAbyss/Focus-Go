@@ -40,6 +40,13 @@ const comparable = (document: Record<string, unknown>, entityType?: SyncEntityTy
   }
   // Body refs and note statistics are transport/derived representations. The
   // decoded content is authoritative; those fields must not create a conflict.
+  if (('taskNoteContentMd' in result || 'taskNoteContentJson' in result) && result.bodyRefs) {
+    const refs = { ...result.bodyRefs as Record<string, unknown> }
+    delete refs.taskNoteContentMd
+    delete refs.taskNoteContentJson
+    if (Object.keys(refs).length) result.bodyRefs = refs
+    else delete result.bodyRefs
+  }
   if ('contentMd' in result || 'contentJson' in result) {
     for (const key of ['bodyRefs', 'excerpt', 'wordCount', 'charCount', 'paragraphCount', 'imageCount', 'fileCount', 'headings', 'backlinks']) delete result[key]
   }

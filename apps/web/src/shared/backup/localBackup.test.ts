@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { installSyncCapture } from '../../data/sync/capture'
+import { readStoredTaskNote } from '../../features/tasks/model/taskNoteRichText'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { createBackupDownload, createTableDatabaseAdapter, exportLocalBackup, importLocalBackup, readBackupFile, type LocalBackupDatabaseAdapter, type LocalBackupStorageAdapter } from './localBackup'
@@ -318,5 +319,22 @@ describe('localBackup', () => {
     const zip = await JSZip.loadAsync(await download.blob.arrayBuffer())
     expect(await zip.file('manifest.json')?.async('string')).toContain('focus-go-local-backup-v2')
     expect(await zip.file('localStorage/settings.json')?.async('string')).toContain('workbench.ui.language')
+  })
+
+  it('preserves old paragraphs and intentional clears through export and restore', async () => {
+    const taskNoteBlocks = [{ id: 'p', type: 'paragraph', text: 'Existing paragraph' }]
+    const db = createDbAdapter({ tasks: [
+      { id: 'a', note: 'Old note' },
+      { id: 'b', taskNoteBlocks, taskNoteContentJson: null },
+      { id: 'c', note: 'Stale', taskNoteBlocks, taskNoteContentMd: '', taskNoteContentJson: null, taskNoteMigratedTo: 'linked' },
+    ] })
+    const storage = createStorageAdapter()
+    const tableNames = ['tasks']
+    const backup = await exportLocalBackup({ db, storage, tableNames, dbName: 'workbench-app', dbVersion: 17 })
+    const restored = createDbAdapter()
+    await importLocalBackup(backup, { db: restored, storage, tableNames })
+    expect(restored.tables.tasks.map(task => readStoredTaskNote(task as never).contentMd))
+      .toEqual(['Old note', 'Existing paragraph', ''])
+    expect(restored.tables.tasks[2]).toMatchObject({ taskNoteMigratedTo: 'linked' })
   })
 })

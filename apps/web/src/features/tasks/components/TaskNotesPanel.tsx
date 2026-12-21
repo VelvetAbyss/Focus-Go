@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import {
   ChevronLeft,
   ExternalLink,
@@ -21,8 +21,16 @@ import { notesRepo } from '../../../data/repositories/notesRepo'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import { formatRelativeTime } from '../../../shared/i18n/format'
 import { useToast } from '../../../shared/ui/toast/toast'
+import { unsavedNoteEdits } from '../../notes/model/unsavedNoteEdits'
+import { onPrepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
+import { SYNC_DATA_UPDATED_EVENT, type SyncDataUpdatedDetail } from '../../../data/sync/constants'
 
-type TaskNotesPanelProps = {
+export type NoteSaveState = 'saved' | 'saving' | 'failed'
+type PendingEdit = { patch: Partial<NoteItem>; at: number; backedUp: boolean }
+
+export type TaskNotesPanelProps = {
+  flushRef?: MutableRefObject<(() => Promise<boolean>) | null>
+  onSaveState?: (state: NoteSaveState) => void
   taskId: string
   taskTitle: string
   onOpenInNotes?: (noteId: string) => void
@@ -48,7 +56,7 @@ const previewOf = (note: NoteItem) => {
   return source.replace(/\n+/g, ' ')
 }
 
-const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes }: TaskNotesPanelProps) => {
+const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveState }: TaskNotesPanelProps) => {
   const { t } = useI18n()
   const toast = useToast()
   const [items, setItems] = useState<LinkedNote[]>([])
@@ -57,102 +65,181 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes }: TaskNotesPanelProp
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
   const [expandedStackIds, setExpandedStackIds] = useState<Set<string>>(new Set())
   const saveTimerRef = useRef<number | null>(null)
-  const pendingSaveRef = useRef<Map<string, { title?: string; contentMd?: string }>>(new Map())
-
-  const loadItems = useCallback(async () => {
-    setLoading(true)
-    try {
-      const fetched = await taskNoteLinksRepo.listByTask(taskId)
-      setItems(fetched)
-    } finally {
-      setLoading(false)
-    }
-  }, [taskId])
+  const pending = useRef(new Map<string, PendingEdit>())
+  const inFlight = useRef<Promise<boolean> | null>(null)
+  const revision = useRef(0)
+  const lastEdit = useRef(0)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [failure, setFailure] = useState<'notes.saveFailed' | 'notes.saveFailedNoBackup' | null>(null)
 
   useEffect(() => {
-    void loadItems()
-  }, [loadItems])
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem(VIEW_STORAGE_KEY, view)
-    }
+    window.sessionStorage.setItem(VIEW_STORAGE_KEY, view)
   }, [view])
 
-  const flushSaves = useCallback(async () => {
-    if (pendingSaveRef.current.size === 0) return
-    const pending = pendingSaveRef.current
-    pendingSaveRef.current = new Map()
-    for (const [noteId, patch] of pending) {
-      try {
-        await notesRepo.update(noteId, patch)
-      } catch (error) {
-        console.error('[TaskNotesPanel] save failed', noteId, error)
+  const flushSaves = useCallback((): Promise<boolean> => {
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = null
+    if (inFlight.current) return inFlight.current
+    if (!pending.current.size) return Promise.resolve(true)
+
+    const drain = async () => {
+      // Keep entries until the corresponding write succeeds. Typing again
+      // during a write replaces the entry and must survive the earlier ACK.
+      let failed = false
+      do {
+        for (const [id, edit] of Array.from(pending.current)) {
+          if (pending.current.get(id) !== edit) continue
+          try {
+            const saved = await notesRepo.update(id, edit.patch)
+            if (!saved) throw new Error('Note unavailable')
+            const latest = pending.current.get(id)
+            if (latest && latest !== edit) {
+              // Our delayed commit can postdate the next keystroke. Keep the
+              // newer draft eligible for recovery if its own write fails.
+              if (latest.at <= saved.updatedAt) {
+                latest.at = Math.max(saved.updatedAt, lastEdit.current) + 1
+                lastEdit.current = latest.at
+                latest.backedUp = unsavedNoteEdits.stash({ id, patch: latest.patch, at: latest.at })
+              }
+              continue
+            }
+            unsavedNoteEdits.clear(id, edit.at)
+            pending.current.delete(id)
+            setItems(previous => previous.map(entry => entry.note.id === id ? { ...entry, note: saved } : entry))
+          } catch {
+            failed = true
+          }
+        }
+      } while (!failed && pending.current.size)
+      const unprotected = Array.from(pending.current.values()).some(edit => !edit.backedUp)
+      setFailure(failed ? (unprotected ? 'notes.saveFailedNoBackup' : 'notes.saveFailed') : null)
+      onSaveState?.(failed ? 'failed' : 'saved')
+      return !failed
+    }
+    inFlight.current = drain().finally(() => { inFlight.current = null })
+    return inFlight.current
+  }, [onSaveState])
+
+  useEffect(() => {
+    if (flushRef) flushRef.current = flushSaves
+    const detach = onPrepareAppUpdate(async () => {
+      if (!await flushSaves()) throw new Error('Task note save failed')
+    })
+    const hide = () => { void flushSaves() }
+    const visibility = () => { if (document.visibilityState === 'hidden') hide() }
+    window.addEventListener('pagehide', hide)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      detach()
+      window.removeEventListener('pagehide', hide)
+      document.removeEventListener('visibilitychange', visibility)
+      if (flushRef) flushRef.current = null
+      hide()
+    }
+  }, [flushRef, flushSaves])
+
+  const loadItems = useCallback(async () => {
+    const request = ++revision.current
+    try {
+      const fetched = await taskNoteLinksRepo.listByTask(taskId)
+      if (request !== revision.current) return
+      const recovered = new Map(unsavedNoteEdits.list().map(edit => [edit.id, edit]))
+      let replay = false
+      const rows = fetched.map(entry => {
+        const { note } = entry
+        const edit = recovered.get(note.id)
+        if (!pending.current.has(note.id) && edit && edit.at >= note.updatedAt) {
+          pending.current.set(note.id, { ...edit, backedUp: true })
+          lastEdit.current = Math.max(lastEdit.current, edit.at)
+          replay = true
+        }
+        const patch = pending.current.get(note.id)?.patch
+        return patch ? { ...entry, note: { ...note, ...patch } } : entry
+      })
+      setLoadFailed(false)
+      setItems(previous => {
+        const byId = new Map(previous.map(item => [item.note.id, item]))
+        // A read that started before a save may finish after its ACK.
+        const fresh = rows.map(item => {
+          const current = byId.get(item.note.id)
+          return current && current.note.updatedAt > item.note.updatedAt ? { ...item, note: current.note } : item
+        })
+        // Keep an unsaved draft visible if a remote unlink arrives mid-edit.
+        return fresh.concat(previous.filter(item => pending.current.has(item.note.id) && !fresh.some(row => row.note.id === item.note.id)))
+      })
+      if (replay) {
+        onSaveState?.('saving')
+        void flushSaves()
       }
+    } catch {
+      if (request === revision.current) setLoadFailed(true)
+    } finally {
+      if (request === revision.current) setLoading(false)
     }
-  }, [])
+  }, [taskId, flushSaves, onSaveState])
 
-  useEffect(() => () => {
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current)
-      void flushSaves()
+  useEffect(() => {
+    const onSync = (event: Event) => {
+      const topic = (event as CustomEvent<SyncDataUpdatedDetail>).detail?.topic
+      if (!topic || topic === 'all' || topic === 'notes' || topic === 'taskNoteLinks' || topic === 'tasks') void loadItems()
     }
-  }, [flushSaves])
+    window.addEventListener(SYNC_DATA_UPDATED_EVENT, onSync)
+    void loadItems()
+    return () => {
+      revision.current++
+      window.removeEventListener(SYNC_DATA_UPDATED_EVENT, onSync)
+    }
+  }, [loadItems])
 
-  const scheduleSave = useCallback((noteId: string, patch: { title?: string; contentMd?: string }) => {
-    const existing = pendingSaveRef.current.get(noteId) ?? {}
-    pendingSaveRef.current.set(noteId, { ...existing, ...patch })
-    setItems((prev) =>
-      prev.map((entry) =>
-        entry.note.id === noteId
-          ? { ...entry, note: { ...entry.note, ...patch, updatedAt: Date.now() } }
-          : entry,
-      ),
-    )
-    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = window.setTimeout(() => {
-      saveTimerRef.current = null
-      void flushSaves()
-    }, 250)
-  }, [flushSaves])
+  const scheduleSave = useCallback((id: string, patch: { title?: string; contentMd?: string }) => {
+    const previous = pending.current.get(id)?.patch
+    // Markdown supersedes any rich text, CRDT snapshot and derived stats
+    // recovered from the full editor. A title-only edit preserves them.
+    const merged = patch.contentMd === undefined ? { ...previous, ...patch }
+      : { ...(previous?.title !== undefined ? { title: previous.title } : {}), ...patch }
+    const at = Math.max(Date.now(), lastEdit.current + 1)
+    lastEdit.current = at
+    const backedUp = unsavedNoteEdits.stash({ id, patch: merged, at })
+    pending.current.set(id, { patch: merged, at, backedUp })
+    onSaveState?.('saving')
+    setItems(previous => previous.map(entry => entry.note.id === id
+      ? { ...entry, note: { ...entry.note, ...patch, ...(patch.contentMd !== undefined ? { excerpt: '' } : {}), updatedAt: at } }
+      : entry))
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = window.setTimeout(() => { void flushSaves() }, 250)
+  }, [flushSaves, onSaveState])
 
-  const openInNotes = (noteId: string) => {
-    void flushSaves().then(() => onOpenInNotes?.(noteId))
+  const openInNotes = async (noteId: string) => {
+    if (await flushSaves()) onOpenInNotes?.(noteId)
   }
 
-  const handleCreate = useCallback(async () => {
+  const handleCreate = async () => {
+    if (!await flushSaves()) return
     try {
       const { link, note } = await taskNoteLinksRepo.createForTask(taskId, taskTitle)
-      setItems((prev) => [...prev, { link, note }])
+      revision.current++
+      setItems(prev => [...prev.filter(item => item.note.id !== note.id), { link, note }])
       setFocusedNoteId(note.id)
       setView('focus')
-    } catch (error) {
-      console.error('[TaskNotesPanel] create failed', error)
-      toast.push({ variant: 'error', title: t('tasks.notes.createNote'), message: '' })
+    } catch {
+      toast.push({ variant: 'error', title: t('tasks.notes.createNote'), message: t('tasks.drawer.retryHint') })
     }
-  }, [t, taskId, taskTitle, toast])
+  }
 
-  const handleUnlink = useCallback(async (noteId: string) => {
+  const remove = async (noteId: string, trash: boolean) => {
+    if (trash && !window.confirm(t('tasks.notes.confirmDelete'))) return
+    if (!await flushSaves()) return
     try {
-      await taskNoteLinksRepo.removeLink(taskId, noteId)
-      setItems((prev) => prev.filter((entry) => entry.note.id !== noteId))
+      await taskNoteLinksRepo.removeLink(taskId, noteId, trash)
+      revision.current++
+      setItems(prev => prev.filter(entry => entry.note.id !== noteId))
       if (focusedNoteId === noteId) setFocusedNoteId(null)
-    } catch (error) {
-      console.error('[TaskNotesPanel] unlink failed', error)
+    } catch {
+      toast.push({ variant: 'error', title: t('tasks.drawer.updateFailed'), message: t('tasks.drawer.retryHint') })
     }
-  }, [focusedNoteId, taskId])
-
-  const handleDelete = useCallback(async (noteId: string) => {
-    if (!window.confirm(t('tasks.notes.confirmDelete'))) return
-    try {
-      await taskNoteLinksRepo.removeLink(taskId, noteId)
-      await notesRepo.softDelete(noteId)
-      setItems((prev) => prev.filter((entry) => entry.note.id !== noteId))
-      if (focusedNoteId === noteId) setFocusedNoteId(null)
-    } catch (error) {
-      console.error('[TaskNotesPanel] delete failed', error)
-    }
-  }, [focusedNoteId, t, taskId])
+  }
+  const handleUnlink = (id: string) => remove(id, false)
+  const handleDelete = (id: string) => remove(id, true)
 
   const toggleStackExpanded = (noteId: string) => {
     setExpandedStackIds((prev) => {
@@ -201,6 +288,18 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes }: TaskNotesPanelProp
         </Button>
       </div>
 
+      {loadFailed && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
+          <span>{t('tasks.flow.loadFailed')}</span>
+          <Button size="sm" variant="outline" onClick={() => void loadItems()}>{t('error.retry')}</Button>
+        </div>
+      )}
+      {failure && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
+          <span>{t(failure)}</span>
+          <Button size="sm" variant="outline" onClick={() => void flushSaves()}>{t('error.retry')}</Button>
+        </div>
+      )}
       <div className="mb-3 inline-flex items-center gap-0.5 rounded-full border border-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] bg-[color:var(--bg-muted)] p-0.5">
         {([
           { key: 'stack', label: t('tasks.notes.viewStack'), Icon: List },
@@ -229,7 +328,7 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes }: TaskNotesPanelProp
         <div className="rounded-[var(--radius-md)] border border-dashed border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color:var(--bg-muted)] px-4 py-6 text-center text-label text-[color:var(--text-secondary)]">
           …
         </div>
-      ) : items.length === 0 ? (
+      ) : loadFailed && !items.length ? null : items.length === 0 ? (
         <div className="rounded-[var(--radius-md)] border border-dashed border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[color:var(--bg-muted)] px-4 py-6 text-center">
           <FileText className="mx-auto h-6 w-6 text-[color:var(--text-secondary)]" />
           <p className="mt-2 text-ui font-semibold text-[color:var(--text-primary)]">
@@ -384,7 +483,7 @@ const CardsView = ({ items, onOpen, onOpenInNotes, onUnlink, onDelete }: CardsVi
               {formatRelativeTime(note.updatedAt, language, { maxDays: 30 })}
             </p>
           </button>
-          <div className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="absolute right-2 top-2 transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100">
             <NoteCardMenu
               onOpenFocus={() => onOpenInNotes?.(note.id)}
               onUnlink={() => onUnlink(note.id)}
