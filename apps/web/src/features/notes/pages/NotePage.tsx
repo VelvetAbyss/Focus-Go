@@ -5,7 +5,7 @@ import { useIsLoggedIn } from '../../../store/auth'
 import type { NoteAppearanceSettings, NoteItem, NoteTag, ProjectItem } from '../../../data/models/types'
 import { noteAppearanceRepo } from '../../../data/repositories/noteAppearanceRepo'
 import { noteTagsRepo } from '../../../data/repositories/noteTagsRepo'
-import { notesRepo } from '../../../data/repositories/notesRepo'
+import { notesRepo, type NoteDraft } from '../../../data/repositories/notesRepo'
 import { projectsRepo } from '../../../data/repositories/projectsRepo'
 import { taskNoteLinksRepo } from '../../../data/repositories/taskNoteLinksRepo'
 import { tasksRepo } from '../../../data/repositories/tasksRepo'
@@ -33,7 +33,7 @@ import Dialog from '../../../shared/ui/Dialog'
 import { useToast } from '../../../shared/ui/toast/toast'
 import { createId } from '../../../shared/utils/ids'
 import { useVisibleInterval } from '../../../shared/hooks/usePageActivity'
-import { unsavedNoteEdits } from '../model/unsavedNoteEdits'
+import { recoveryDraft, unsavedNoteEdits } from '../model/unsavedNoteEdits'
 import { useOpenRequest } from '../../../shared/navigation/openRequest'
 import '../notes.css'
 import Doodle from '../../../shared/ui/Doodle'
@@ -62,6 +62,15 @@ const DEFAULT_TAGS: Array<Pick<NoteTag, 'name' | 'icon' | 'pinned' | 'sortOrder'
   { name: 'Reading Notes', icon: 'book-open', pinned: false, sortOrder: 4 },
   { name: 'Ideas', icon: 'lightbulb', pinned: false, sortOrder: 5 },
 ]
+
+type DisplayedNote = Pick<NoteItem, 'title' | 'contentMd' | 'contentJson'>
+type EditorPatch = NoteDraft & DisplayedNote
+type EditorSave = {
+  id: string
+  patch: EditorPatch & { linkedBase: NonNullable<NoteDraft['linkedBase']> }
+  at: number
+  backedUp: boolean
+}
 
 type NotePanel = 'info' | 'appearance' | 'import' | 'export' | null
 type NoteTaskDraft = { noteId: string; title: string; projectId: string; intent: NoteTaskIntent; waitingOn: string; reminderLocal: string }
@@ -162,6 +171,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
   const [tags, setTags] = useState<NoteTag[]>([])
   const [projectTagLabels, setProjectTagLabels] = useState<Map<string, string>>(new Map())
   const [linkedTaskTitles, setLinkedTaskTitles] = useState<Map<string, string>>(new Map())
+  const taskSourceRef = useRef<string | null>(null)
   const [taskDraft, setTaskDraft] = useState<NoteTaskDraft | null>(null)
   const [taskProjectOptions, setTaskProjectOptions] = useState<ProjectItem[]>([])
   const [isCreatingTask, setIsCreatingTask] = useState(false)
@@ -200,7 +210,9 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     untagged: t('modules.note.collection.untagged'),
     trash: t('modules.note.collection.trash'),
   }
-  const pendingSaveRef = useRef<{ id: string; patch: Partial<NoteItem>; at: number; backedUp: boolean } | null>(null)
+  const pendingSaveRef = useRef<EditorSave | null>(null)
+  const localDrafts = useRef(new Map<string, EditorSave>())
+  const flushEditorRef = useRef<(() => void) | null>(null)
   const saveTimerRef = useRef<number | null>(null)
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve())
   const latestSaveAtRef = useRef(new Map<string, number>())
@@ -283,10 +295,21 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     isLoggedInRef.current = isLoggedIn
   }, [isLoggedIn])
 
-  const notifyRecoveredCopy = useRef<() => void>(() => {})
+  const viewing = useRef<string | null>(null)
+  const notifyRecoveredCopy = useRef<(id: string, open?: boolean) => void>(() => {})
   useEffect(() => {
-    notifyRecoveredCopy.current = () => toast.push({ variant: 'info', message: t('tasks.notes.savedCopy') })
-  }, [toast, t])
+    viewing.current = selectedNoteId
+    notifyRecoveredCopy.current = (id, open) => {
+      const openCopy = () => writeNoteUrl(id, allNotesScope, Boolean(open))
+      if (open) openCopy()
+      toast.push({
+        variant: 'info', message: t('tasks.notes.savedCopy'), replaceKey: 'note-copy-' + id,
+        actionLabel: open ? undefined : t('settings.data.sync.conflicts.openCopy'),
+        onAction: open ? undefined : openCopy,
+      })
+    }
+    return () => { viewing.current = null }
+  }, [selectedNoteId, toast, t, writeNoteUrl])
   const activeRefresh = useRef<symbol | null>(null)
   const refresh = useCallback(async () => {
     const request = Symbol()
@@ -298,15 +321,16 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
         const localNotes = await notesRepo.list()
         for (const unsaved of unsavedEdits) {
           try {
+            // An ordinary sync refresh can run while this page is still
+            // typing or saving. Only another session's edits need replay.
+            if (localDrafts.current.has(unsaved.id)) continue
             const target = localNotes.find((note) => note.id === unsaved.id)
-            if (unsaved.patch.linkedBase || (target && target.updatedAt <= unsaved.at)) {
-              const restored = await notesRepo.update(unsaved.id, unsaved.patch)
-              if (restored) {
-                unsavedNoteEdits.clear(unsaved.id, unsaved.at)
-                if (restored.id !== unsaved.id) notifyRecoveredCopy.current()
-              }
-            } else if (target && target.updatedAt > unsaved.at) {
-              unsavedNoteEdits.clear(unsaved.id, unsaved.at)
+            if (!target && !unsaved.patch.linkedBase) continue
+            const draft = target ? recoveryDraft(unsaved, target) : unsaved.patch
+            const restored = await notesRepo.update(unsaved.id, draft)
+            if (restored) {
+              unsavedNoteEdits.acknowledge(unsaved)
+              if (restored.id !== unsaved.id) notifyRecoveredCopy.current(restored.id)
             }
           } catch (error) {
             console.error(`[notes] recovery failed for ${unsaved.id}; local copy retained`, error)
@@ -387,7 +411,13 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
         setAppearance({ ...DEFAULT_APPEARANCE, ...storedAppearance })
       }
 
-      const visibleNotes = activeNotes.filter((note) => !note.deletedAt)
+      const visibleNotes = activeNotes.filter((note) => !note.deletedAt).map(note => {
+        const draft = localDrafts.current.get(note.id)
+        if (!draft) return note
+        const patch: NoteDraft = { ...draft.patch }
+        delete patch.linkedBase
+        return { ...note, ...patch }
+      })
       const trashedOnly = trashedNotes.filter((note) => Boolean(note.deletedAt))
 
       setTags(recomputeTagCounts(resolvedTags, visibleNotes))
@@ -412,10 +442,40 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       saveTimerRef.current = null
     }
     const write = saveQueueRef.current.catch(() => undefined).then(async () => {
+      if (localDrafts.current.get(pending.id) !== pending) return
       const updated = await notesRepo.update(pending.id, pending.patch)
       if (!updated) throw new Error('Note no longer available')
-      unsavedNoteEdits.clear(pending.id, pending.at)
-      if (latestSaveAtRef.current.get(updated.id) !== pending.at) return
+      const copied = updated.id !== pending.id
+      const original = copied ? await db.notes.get(pending.id) : null
+      // Flush any keystrokes still in the editor before switching its key.
+      if (copied && viewing.current === pending.id) flushEditorRef.current?.()
+      const latest = localDrafts.current.get(pending.id)
+      if (latest && latest !== pending) {
+        // A second edit may already be queued. Advance only the snapshot we
+        // actually committed, and keep writing to a recovered copy if split.
+        latest.patch.linkedBase = {
+          ...latest.patch.linkedBase, title: pending.patch.title, contentMd: pending.patch.contentMd,
+          contentJson: pending.patch.contentJson ?? null,
+          targetCopyId: copied ? updated.id : undefined,
+        }
+        latest.backedUp = unsavedNoteEdits.stash({ id: latest.id, at: latest.at, patch: latest.patch })
+        return
+      }
+      unsavedNoteEdits.acknowledge(pending)
+      localDrafts.current.delete(pending.id)
+      // Prevent a list read started before this commit from undoing the UI.
+      if (activeRefresh.current) void refresh()
+      if (copied) {
+        if (taskSourceRef.current === pending.id) taskSourceRef.current = updated.id
+        setNotes(current => [
+          updated, ...(original && !original.deletedAt ? [original] : []),
+          ...current.filter(note => note.id !== updated.id && note.id !== pending.id),
+        ])
+        if (original?.deletedAt) setTrash(current => [original, ...current.filter(note => note.id !== original.id)])
+        const stillEditing = viewing.current === pending.id && !externalNavigation.current
+        notifyRecoveredCopy.current(updated.id, stillEditing)
+        return
+      }
       setNotes((current) => current.map((note) => (note.id === updated.id ? updated : note)))
       setTrash((current) => current.map((note) => (note.id === updated.id ? updated : note)))
     })
@@ -622,7 +682,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
   useEffect(() => {
     if (activeNoteId) rememberCurrentUserRecentCommandTarget({ kind: 'note', id: activeNoteId })
   }, [activeNoteId])
-  const activeNoteValue = activeNote
+  const activeNoteValue = useMemo(() => activeNote
     ? {
         title: activeNote.title,
         contentMd: activeNote.contentMd,
@@ -631,7 +691,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
         editorMode: activeNote.editorMode,
         tags: activeNote.tags,
       }
-    : { title: '', contentMd: '', contentJson: null, editorMode: 'document' as const, tags: [] }
+    : { title: '', contentMd: '', contentJson: null, editorMode: 'document' as const, tags: [] }, [activeNote])
   const activeNoteForInfo = useMemo(() => {
     if (!activeNote || openPanel !== 'info') return activeNote
     const title = activeNote.title.trim().toLowerCase()
@@ -669,13 +729,17 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     return () => window.clearTimeout(timer)
   }, [activeNote?.id])
 
-  const scheduleSave = (id: string, patch: Partial<NoteItem>) => {
+  const scheduleSave = (id: string, value: EditorPatch, displayed: DisplayedNote) => {
+    const copyId = createId()
+    const base = localDrafts.current.get(id)?.patch.linkedBase ?? { ...displayed, draftId: copyId }
+    const patch = { ...value, linkedBase: { ...base, copyId } }
     const at = Math.max(Date.now(), (latestSaveAtRef.current.get(id) ?? 0) + 1)
     latestSaveAtRef.current.set(id, at)
     // Keep the latest edit synchronously, including when the browser closes before the debounce fires.
     const backedUp = unsavedNoteEdits.stash({ id, patch, at })
     if (pendingSaveRef.current && pendingSaveRef.current.id !== id) void flushPendingSave()
     pendingSaveRef.current = { id, patch, at, backedUp }
+    localDrafts.current.set(id, pendingSaveRef.current)
     if (pageHidingRef.current) {
       void flushPendingSave()
       return
@@ -723,6 +787,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
   const openTaskDraft = (suggestedTitle: string, intent: NoteTaskIntent = 'task') => {
     if (!activeNote || activeCollection === 'trash') return
     const projectId = activeNote.tags.find((tag) => tag.startsWith('project:'))?.slice('project:'.length) ?? ''
+    taskSourceRef.current = activeNote.id
     setTaskDraft({ noteId: activeNote.id, title: suggestedTitle, projectId, intent, waitingOn: '', reminderLocal: '' })
     void projectsRepo.list()
       .then((items) => setTaskProjectOptions(items.filter((item) => item.status !== 'archived')))
@@ -738,6 +803,9 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     setIsCreatingTask(true)
     try {
       if (!await prepareNoteChange()) return
+      // A conflict can redirect an already open dialog while it is saving.
+      if (localDrafts.current.has(draft.noteId)) return
+      const sourceId = taskSourceRef.current ?? draft.noteId
       const created = await createTask({
         title: draft.title.trim(),
         projectId: draft.projectId || undefined,
@@ -745,13 +813,13 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
         ...(draft.intent === 'reminder' ? { reminderAt } : {}),
       })
       try {
-        await taskNoteLinksRepo.linkExistingNote(created.id, draft.noteId)
+        await taskNoteLinksRepo.linkExistingNote(created.id, sourceId)
       } catch {
         toast.push({ variant: 'error', title: t('notes.taskLinkFailed'), message: '' })
       }
       emitTasksChanged('notes:create-linked-task')
       setTaskDraft(null)
-      navigate(withReturnPath(buildTaskDetailRoute(created.id), buildNoteDetailRoute(draft.noteId)))
+      navigate(withReturnPath(buildTaskDetailRoute(created.id), buildNoteDetailRoute(sourceId)))
     } catch {
       toast.push({ variant: 'error', title: t('notes.taskCreateFailed'), message: '' })
     } finally {
@@ -764,7 +832,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     if (!target) return
     const updated = await notesRepo.update(id, { pinned: !target.pinned })
     if (!updated) return
-    setNotes((current) => current.map((note) => (note.id === id ? updated : note)))
+    setNotes((current) => current.map((note) => (note.id === id ? { ...note, pinned: updated.pinned } : note)))
   }
 
   const handleTrashNote = async (id: string) => {
@@ -802,13 +870,13 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     contentJson?: Record<string, unknown> | null
     editorMode: 'document'
     tags: string[]
-  }) => {
+  }, displayed?: DisplayedNote) => {
     // Only a mounted, live note may write. Empty searches and trash previews never create records.
     if (!activeNote || activeCollection === 'trash') return
     const statsSource = buildNoteTextForStats(next.contentMd)
     const stats = buildNoteStats(statsSource)
     const nextTitle = next.title.trim()
-    const patch: Partial<NoteItem> = {
+    const patch: EditorPatch = {
       title: nextTitle,
       contentMd: next.contentMd,
       contentJson: next.contentJson ?? null,
@@ -824,7 +892,9 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       headings: stats.headings,
     }
     setNotes((current) => current.map((note) => note.id === activeNote.id ? { ...note, ...patch } : note))
-    scheduleSave(activeNote.id, patch)
+    scheduleSave(activeNote.id, patch, displayed ?? {
+      title: activeNote.title, contentMd: activeNote.contentMd, contentJson: activeNote.contentJson ?? null,
+    })
   }
 
   const handleNavigateToHeading = (headingId: string, headingText: string, index: number) => {
@@ -1330,6 +1400,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
                       onCreateTask={activeCollection === 'trash' ? undefined : openTaskDraft}
                       taskDialogOpen={Boolean(taskDraft)}
                       onChange={handleUpdateNote}
+                      flushRef={flushEditorRef}
                       onImagePaste={handleImagePaste}
                       autoFocus={focusNoteId === activeNote.id}
                       onReturn={returnPath ? async () => {

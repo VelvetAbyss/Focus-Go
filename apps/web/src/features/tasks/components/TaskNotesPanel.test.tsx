@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createUnsavedEditJournal } from '../../../shared/utils/unsavedEdit'
 import { prepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
 import { unsavedNoteEdits } from '../../notes/model/unsavedNoteEdits'
 import TaskNotesPanel from './TaskNotesPanel'
@@ -35,17 +36,112 @@ describe('task note recovery', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('keeps a compact recovery draft when there is no space for both rich documents', () => {
+    const storage = Storage.prototype.setItem
+    const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (value.includes('large source image')) throw new DOMException('Full', 'QuotaExceededError')
+      return storage.call(this, key, value)
+    })
+    try {
+      const edit = { id: note.id, at: 12, patch: {
+        title: 'Edited', contentMd: 'Edited', contentJson: { type: 'doc' },
+        linkedBase: { title: 'Before', contentMd: 'large source image', draftId: 'active', copyId: 'new' },
+      } }
+      expect(unsavedNoteEdits.stash(edit)).toBe(true)
+      const [saved] = unsavedNoteEdits.list()
+      expect(saved.patch).toMatchObject({
+        contentMd: 'Edited', contentJson: edit.patch.contentJson, linkedBase: { unverified: true, copyId: 'new' },
+      })
+      expect(edit.patch.linkedBase.contentMd).toBe('large source image')
+      unsavedNoteEdits.acknowledge(edit)
+      expect(unsavedNoteEdits.list()).toEqual([])
+    } finally {
+      quota.mockRestore()
+    }
+  })
+
+  it('cannot clear another revision that happened in the same millisecond', () => {
+    const base = { title: 'Project', contentMd: 'Seed', draftId: 'active', copyId: 'first' }
+    const edit = { id: note.id, at: 12, patch: { contentMd: 'First', linkedBase: base } }
+    const next = { ...edit, patch: { contentMd: 'Second', linkedBase: { ...base, copyId: 'second' } } }
+    unsavedNoteEdits.stash(edit)
+    unsavedNoteEdits.stash(next)
+    unsavedNoteEdits.acknowledge(edit)
+    expect(unsavedNoteEdits.list()).toEqual([next])
+  })
+
+  it('keeps a new draft when an older tab rewrites the legacy journal', () => {
+    const edit = { id: note.id, at: 20, patch: { contentMd: 'Unsent', linkedBase: {
+      title: note.title, contentMd: note.contentMd, copyId: 'v1', draftId: 'session-a',
+    } } }
+    unsavedNoteEdits.stash(edit)
+    const old = createUnsavedEditJournal('focusgo.notes.unsavedEdit')
+    old.stash({ id: 'other', at: 21, patch: { title: 'Other' } })
+    old.clear('other', 21)
+    expect(unsavedNoteEdits.list()).toEqual([edit])
+  })
+
+  it('forks a replayed draft before typing so the first tab can keep editing', async () => {
+    const base = { title: note.title, contentMd: note.contentMd, copyId: 'v1', draftId: 'session-a' }
+    const first = { id: note.id, at: 20, patch: { contentMd: 'Unsent', linkedBase: base } }
+    unsavedNoteEdits.stash(first)
+    update.mockRejectedValueOnce(new Error('Failed')).mockResolvedValue({ ...note, title: 'New name' })
+    open()
+    expect(await screen.findByRole('alert')).toHaveTextContent('notes.saveFailed')
+    const next = { id: note.id, at: 21, patch: { contentMd: 'Still writing', linkedBase: { ...base, copyId: 'v2' } } }
+    unsavedNoteEdits.stash(next)
+    fireEvent.click(screen.getByText(note.title))
+    fireEvent.change(screen.getByDisplayValue(note.title), { target: { value: 'New name' } })
+    await act(async () => { await prepareAppUpdate() })
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(unsavedNoteEdits.list()).toEqual([next])
+  })
+
+  it('keeps an unseen failed edit when an already open task changes the title at the same time', async () => {
+    open()
+    fireEvent.click(await screen.findByText(note.title))
+    const previous = { id: note.id, patch: { contentMd: 'Unsent', linkedBase: {
+      title: note.title, contentMd: note.contentMd, copyId: 'other-editor', draftId: 'other-editor',
+    } }, at: Date.now() }
+    unsavedNoteEdits.stash(previous)
+    update.mockResolvedValue({ ...note, title: 'Renamed' })
+    fireEvent.change(screen.getByDisplayValue(note.title), { target: { value: 'Renamed' } })
+    await act(async () => { await prepareAppUpdate() })
+    expect(update).toHaveBeenCalledOnce()
+    expect(unsavedNoteEdits.list()).toEqual([previous])
+  })
+
+  it('does not roll back a peer rename when typing during rich draft recovery', async () => {
+    const old = { title: 'Old title', contentMd: 'Draft', editorMode: 'document' as const,
+      linkedBase: { title: 'Old title', contentMd: 'Original', copyId: 'saved' } }
+    unsavedNoteEdits.stash({ id: note.id, patch: old, at: 11 })
+    let resolve!: (value: typeof note) => void
+    update.mockReturnValueOnce(new Promise<typeof note>(done => { resolve = done }))
+      .mockResolvedValueOnce({ ...note, contentMd: 'Draft plus' })
+    open()
+    fireEvent.click(await screen.findByText('Old title'))
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Draft plus' } })
+    await act(async () => {
+      resolve({ ...note, contentMd: 'Draft' })
+      await prepareAppUpdate()
+    })
+    expect(update.mock.calls[1][1]).not.toHaveProperty('title')
+    expect(unsavedNoteEdits.list()).toEqual([])
+  })
+
   it('keeps the title but drops stale rich text when editing a failed recovery', async () => {
     const patch = { title: 'Draft', contentMd: 'Alpha', excerpt: 'Alpha', contentJson: { type: 'doc' }, crdtState: 'old', wordCount: 5 }
     unsavedNoteEdits.stash({ id: note.id, at: 11, patch })
     update.mockRejectedValueOnce(new Error('Storage full')).mockResolvedValue({ ...note, contentMd: 'Beta' })
     open()
     expect(await screen.findByRole('alert')).toHaveTextContent('notes.saveFailed')
-    expect(update).toHaveBeenCalledWith(note.id, patch)
+    expect(update).toHaveBeenCalledWith(note.id, {
+      ...patch, linkedBase: expect.objectContaining({ unverified: true, copyId: 'recovered-n-11' }),
+    })
     fireEvent.click(screen.getByText('Draft'))
     fireEvent.change(screen.getByDisplayValue('Alpha'), { target: { value: 'Beta' } })
     await act(async () => { await prepareAppUpdate() })
-    expect(update).toHaveBeenLastCalledWith(note.id, { title: 'Draft', contentMd: 'Beta', linkedBase: expect.any(Object) })
+    expect(update).toHaveBeenLastCalledWith(note.id, { title: 'Draft', contentMd: 'Beta', linkedBase: expect.objectContaining({ unverified: true }) })
     expect(unsavedNoteEdits.list()).toEqual([])
     expect(screen.queryByRole('alert')).toBeNull()
   })

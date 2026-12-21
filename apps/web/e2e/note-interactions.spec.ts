@@ -319,3 +319,87 @@ test('Markdown export and reimport retain checked items, link destinations and t
   await expect(editor.locator('a')).toHaveAttribute('href', 'https://example.com/review')
   await expect(editor.locator('span[style*="color"]')).toHaveText('Review draft')
 })
+
+test('a stale rich editor keeps the task-panel version and continues editing a single independent copy', async ({ page }) => {
+  const { noteId } = await createNote(page, 'Shared text')
+  const peer = await page.context().newPage()
+  await peer.route('**/api/auth/get-session', route => route.fulfill({ status: 200, contentType: 'application/json', body: 'null' }))
+  await peer.goto('/tasks')
+  await peer.evaluate(async id => {
+    const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+    await notesRepo.update(id, { contentMd: 'Task panel change' })
+  }, noteId)
+  await peer.close()
+  const editor = page.locator('.note-editor .ProseMirror')
+  await editor.click()
+  await editor.press('ControlOrMeta+End')
+  await editor.press('End')
+  await editor.pressSequentially(' from editor')
+  await expect(page.getByText(/saved in a separate note/)).toBeVisible()
+  const copyId = new URL(page.url()).searchParams.get('note')
+  expect(copyId).toBeTruthy()
+  expect(copyId).not.toBe(noteId)
+  await expect(editor).toHaveText('Shared text from editor')
+  await editor.click()
+  await editor.press('ControlOrMeta+End')
+  await editor.press('End')
+  await editor.pressSequentially(' continued')
+  await expect.poll(async () => page.evaluate(async id => {
+    const { db } = await import('/src/data/db/index.ts')
+    return (await db.notes.get(id!))?.contentMd
+  }, copyId)).toBe('Shared text from editor continued')
+  await page.reload()
+  await expect(editor).toHaveText('Shared text from editor continued')
+  expect(await page.evaluate(async id => {
+    const { db } = await import('/src/data/db/index.ts')
+    return { original: (await db.notes.get(id))?.contentMd, count: await db.notes.count() }
+  }, noteId)).toEqual({ original: 'Task panel change', count: 2 })
+})
+
+test('a successful pin cannot retire a failed body save on the next load', async ({ page }) => {
+  const { noteId } = await createNote(page, 'Earlier text')
+  await page.evaluate(async () => {
+    const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+    const update = notesRepo.update
+    notesRepo.update = async (id, draft) => {
+      if (draft.contentMd !== undefined) throw new DOMException('Simulated disk full', 'QuotaExceededError')
+      return update(id, draft)
+    }
+  })
+  const editor = page.locator('.note-editor .ProseMirror')
+  await editor.fill('Keep this draft')
+  await expect(page.getByText(/A local recovery copy is kept/)).toBeVisible()
+  await page.locator('.note-card [title="Pin"]').click()
+  await expect(page.locator('.note-card [title="Unpin"]')).toBeVisible()
+  await expect(page.locator('.note-card')).toContainText('Keep this draft')
+  await page.reload()
+  await expect(editor).toHaveText('Keep this draft')
+  await expect(page.locator('.note-card [title="Unpin"]')).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('note')).toBe(noteId)
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('focusgo.notes.unsavedEdit')))).toEqual([])
+})
+
+test('creating a task during a conflicting edit links it to the copy that contains the selection', async ({ page }) => {
+  const { noteId } = await createNote(page, 'Prepare draft')
+  await page.evaluate(async id => {
+    const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+    await notesRepo.update(id, { contentMd: 'Remote revision' })
+  }, noteId)
+  const editor = page.locator('.note-editor .ProseMirror')
+  await editor.fill('Prepare a revised draft')
+  await editor.press('ControlOrMeta+A')
+  await page.getByRole('button', { name: 'Create task', exact: true }).click()
+  const dialog = page.locator('.note-task-dialog')
+  await expect(dialog.getByLabel('Task title')).toHaveValue('Prepare a revised draft')
+  await expect(page.getByText(/saved in a separate note/)).toBeVisible()
+  const copyId = new URL(page.url()).searchParams.get('note')
+  expect(copyId).not.toBe(noteId)
+  await dialog.getByRole('button', { name: 'Create and open' }).click()
+  await expect(page).toHaveURL(/\/tasks\?task=[^&]+&from=/)
+  const url = new URL(page.url())
+  expect(url.searchParams.get('from')).toBe('/note?note=' + copyId)
+  expect(await page.evaluate(async id => {
+    const { taskNoteLinksRepo } = await import('/src/data/repositories/taskNoteLinksRepo.ts')
+    return (await taskNoteLinksRepo.listByTask(id!)).map(row => row.note.id)
+  }, url.searchParams.get('task'))).toEqual([copyId])
+})

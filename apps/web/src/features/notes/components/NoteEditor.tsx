@@ -87,7 +87,8 @@ type NoteEditorProps = {
   taskDialogOpen?: boolean
   onReturn?: () => void
   returnLabel?: string
-  onChange: (next: NoteEditorValue) => void
+  onChange: (next: NoteEditorValue, displayed: Pick<NoteEditorValue, 'title' | 'contentMd' | 'contentJson'>) => void
+  flushRef?: RefObject<(() => void) | null>
   onImagePaste?: (done: Promise<boolean>) => void
   isFullscreen?: boolean
   surfaceRef?: RefObject<HTMLDivElement | null>
@@ -155,6 +156,7 @@ const NoteEditor = ({
   onReturn,
   returnLabel,
   onChange,
+  flushRef,
   onImagePaste,
   noteId,
   isFullscreen = false,
@@ -226,13 +228,16 @@ const NoteEditor = ({
   const returnSelectionRef = useRef<{ from: number; to: number } | null>(null)
   const wasTaskDialogOpenRef = useRef(false)
   const localEditRevisionRef = useRef(0)
-  const deferredExternalRef = useRef<{ doc: JSONContent; key: string; revision: number; dirty: boolean } | null>(null)
+  const deferredExternalRef = useRef<{ value: NoteEditorValue; doc: JSONContent; key: string; revision: number; dirty: boolean } | null>(null)
   const scrollSyncFrameRef = useRef<number | null>(null)
   const emitTimerRef = useRef<number | null>(null)
   const tocTimerRef = useRef<number | null>(null)
   const pendingDocRef = useRef<JSONContent | null | undefined>(undefined)
   const lastEditorDocRef = useRef(serializeDoc(initialDoc))
   const lastAppliedExternalDocRef = useRef(serializeDoc(initialDoc))
+  // Props may arrive while the focused editor still shows an older body.
+  // Only advance this baseline after actually applying the incoming text.
+  const displayedRef = useRef(value)
   const changeMetaRef = useRef({ onChange, onImagePaste, value, language })
 
   useEffect(() => {
@@ -253,15 +258,24 @@ const NoteEditor = ({
     const contentMd = crdtSnapshot ? crdtSnapshot.contentMd : richDocToMarkdown(doc)
     lastEditorDocRef.current = serializeDoc(doc)
     const { onChange: handleChange, value: previous, language: currentLanguage } = changeMetaRef.current
-    handleChange({
-      title: deriveEditedNoteTitle(contentMd, previous, currentLanguage),
+    const displayed = displayedRef.current
+    const next: NoteEditorValue = {
+      title: deriveEditedNoteTitle(contentMd, displayed, currentLanguage),
       contentMd,
       contentJson: (doc ?? null) as Record<string, unknown> | null,
       ...(crdtSnapshot ? { crdtState: crdtSnapshot.crdtState } : {}),
       editorMode: 'document',
       tags: previous.tags,
-    })
+    }
+    displayedRef.current = next
+    handleChange(next, { title: displayed.title, contentMd: displayed.contentMd, contentJson: displayed.contentJson ?? null })
   }, [collaborationDoc])
+
+  useEffect(() => {
+    if (!flushRef) return
+    flushRef.current = flushEmitChange
+    return () => { flushRef.current = null }
+  }, [flushRef, flushEmitChange])
 
   const scheduleEmitChange = useCallback(
     (doc: JSONContent | null | undefined) => {
@@ -442,32 +456,37 @@ const NoteEditor = ({
     if (!editor) return
     if (collaborationDoc && value.crdtState && isNoteCrdtSnapshot({ contentJson: value.contentJson, contentMd: value.contentMd, crdtState: value.crdtState }) && hasSameNoteCrdtEpoch(collaborationDoc, value.crdtState)) {
       applyNoteCrdt(collaborationDoc, value.crdtState)
+      displayedRef.current = value
+      deferredExternalRef.current = null
       return
     }
     const nextDoc = ensureRichDoc(value.contentJson, value.contentMd)
     const nextDocKey = serializeDoc(nextDoc)
     if (nextDocKey === serializeDoc(editor.getJSON())) {
+      displayedRef.current = value
       lastAppliedExternalDocRef.current = nextDocKey
       deferredExternalRef.current = null
       return
     }
     if (nextDocKey === lastAppliedExternalDocRef.current) return
     if (nextDocKey === lastEditorDocRef.current) {
+      displayedRef.current = value
       lastAppliedExternalDocRef.current = nextDocKey
       return
     }
     const composing = Boolean(editor.view?.composing)
     const focused = editor.isFocused ?? document.activeElement === editor.view?.dom
     if (focused || composing || pendingDocRef.current !== undefined) {
-      deferredExternalRef.current = { doc: nextDoc, key: nextDocKey, revision: localEditRevisionRef.current, dirty: pendingDocRef.current !== undefined }
+      deferredExternalRef.current = { value, doc: nextDoc, key: nextDocKey, revision: localEditRevisionRef.current, dirty: pendingDocRef.current !== undefined }
       return
     }
     flushEmitChange()
     editor.commands.setContent(nextDoc, { emitUpdate: false })
+    displayedRef.current = value
     lastEditorDocRef.current = nextDocKey
     lastAppliedExternalDocRef.current = nextDocKey
     setTocVersion((version) => version + 1)
-  }, [editor, flushEmitChange, value.contentJson, value.contentMd, value.crdtState, collaborationDoc])
+  }, [editor, flushEmitChange, value, collaborationDoc])
 
   useEffect(() => {
     if (!editor) return
@@ -484,6 +503,7 @@ const NoteEditor = ({
         if (deferred.dirty || deferred.revision !== localEditRevisionRef.current) return
         if (serializeDoc(editor.getJSON()) === deferred.key) return
         editor.commands.setContent(deferred.doc, { emitUpdate: false })
+        displayedRef.current = deferred.value
         lastEditorDocRef.current = deferred.key
         lastAppliedExternalDocRef.current = deferred.key
         setTocVersion((version) => version + 1)

@@ -376,6 +376,124 @@ describe('tasksRepo status side effects', () => {
     expect(await db.notes.count()).toBe(3)
   })
 
+  it('recognizes a manual rename even when it matches the first line', async () => {
+    const original = await notesRepo.create({ title: 'Project', contentMd: 'Seed' })
+    await notesRepo.update(original.id, { title: 'Seed' })
+    const saved = await notesRepo.update(original.id, {
+      title: 'Project', contentMd: 'Project\n\nDetails', editorMode: 'document',
+      linkedBase: { title: 'Project', contentMd: 'Seed', copyId: 'unused' },
+    })
+    expect(saved).toMatchObject({ id: original.id, title: 'Seed', contentMd: 'Project\n\nDetails' })
+  })
+
+  it('keeps an independent task rename when a rich editor sends its previous title', async () => {
+    const original = await notesRepo.create({ title: 'Project', contentMd: 'Seed' })
+    await notesRepo.update(original.id, { title: 'New project' })
+    const saved = await notesRepo.update(original.id, {
+      title: 'Project', contentMd: 'Added details', editorMode: 'document',
+      linkedBase: { title: 'Project', contentMd: 'Seed', copyId: 'unused' },
+    })
+    expect(saved).toMatchObject({ id: original.id, title: 'New project', contentMd: 'Added details' })
+    expect(await db.notes.count()).toBe(1)
+  })
+
+  it.each(['changed', 'trash'])('recovers a formatted local draft once when the task note is %s', async action => {
+    const original = await notesRepo.create({ title: 'Project', contentMd: 'Seed', tags: ['Work'], collection: 'work' })
+    const { createNoteCrdt, noteCrdtProjection } = await import('../sync/noteCrdt')
+    const doc = createNoteCrdt({ type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'My draft', marks: [{ type: 'bold' }] }] },
+    ] })
+    const snapshot = noteCrdtProjection(doc)
+    doc.destroy()
+    const patch = {
+      title: original.title, editorMode: 'document' as const, ...snapshot,
+      linkedBase: { title: original.title, contentMd: original.contentMd, copyId: 'frozen' },
+    }
+    if (action === 'trash') await notesRepo.softDelete(original.id)
+    else await notesRepo.update(original.id, { contentMd: 'Changed from the task panel' })
+    const before = await db.notes.get(original.id)
+    const result = await Promise.all([notesRepo.update(original.id, patch), notesRepo.update(original.id, patch)])
+    expect(result[0]).toMatchObject({ id: 'frozen', ...snapshot, collection: 'work', tags: ['Work'] })
+    expect(result[1]).toEqual(result[0])
+    expect(await db.notes.count()).toBe(2)
+    expect(await db.notes.get(original.id)).toEqual(before)
+    expect(await db.notes.get('frozen')).not.toHaveProperty('linkedBase')
+  })
+
+  it('protects formatting-only changes and recognizes a copy even if sync reordered the keys', async () => {
+    const doc = { type: 'doc', content: [{ type: 'paragraph' }] }
+    const original = await notesRepo.create({ title: 'Project', contentMd: 'Seed', contentJson: doc })
+    const formatted = { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Seed', marks: [{ type: 'textStyle', attrs: { color: 'red' } }] }] },
+    ] }
+    await notesRepo.update(original.id, { contentJson: formatted })
+    const draft = {
+      title: 'Project', editorMode: 'document' as const, contentMd: 'Changed', contentJson: doc,
+      linkedBase: { title: 'Project', contentMd: 'Seed', contentJson: doc, copyId: 'formatted-copy' },
+    }
+    const saved = await notesRepo.update(original.id, draft)
+    expect(saved?.id).toBe('formatted-copy')
+    expect((await db.notes.get(original.id))?.contentJson).toEqual(formatted)
+    await db.notes.update('formatted-copy', { contentJson: { content: doc.content, type: 'doc' } })
+    expect((await notesRepo.update(original.id, draft))?.id).toBe('formatted-copy')
+    expect(await db.notes.count()).toBe(2)
+  })
+
+  it.each([true, false])('merges concurrent rich text exactly once with generated title=%s', async generated => {
+    const { createNoteCrdt, noteCrdtProjection } = await import('../sync/noteCrdt')
+    const body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Seed' }] }] }
+    const a = createNoteCrdt(body)
+    const b = createNoteCrdt(body)
+    const original = await notesRepo.create({ title: generated ? 'Seed' : 'Project', ...noteCrdtProjection(a) })
+    const text = (doc: typeof a) => (doc.getXmlFragment('default').get(0) as import('yjs').XmlElement).get(0) as import('yjs').XmlText
+    text(a).insert(0, 'Left ')
+    text(b).insert(4, ' Right')
+    await notesRepo.update(original.id, { ...noteCrdtProjection(b), title: generated ? 'Seed Right' : 'Project' })
+    const draft = {
+      title: generated ? 'Left Seed' : 'Project', ...noteCrdtProjection(a), editorMode: 'document' as const,
+      linkedBase: { title: original.title, contentMd: 'Seed', copyId: 'unused' },
+    }
+    a.destroy()
+    b.destroy()
+    const saved = await notesRepo.update(original.id, draft)
+    expect(saved).toMatchObject({ id: original.id, title: generated ? 'Left Seed Right' : 'Project', contentMd: 'Left Seed Right' })
+    expect(await notesRepo.update(original.id, draft)).toEqual(saved)
+    expect(await db.notes.count()).toBe(1)
+  })
+
+  it('blocks reset and sign out if only the editor journal contains the new body', async () => {
+    const { unsavedNoteEdits } = await import('../../features/notes/model/unsavedNoteEdits')
+    const { prepareLocalDataRemoval } = await import('../sync/safety')
+    const { clearLocalUserData } = await import('../sync/repository')
+    const owner = vi.spyOn(await import('../../store/auth'), 'getAuth').mockReturnValue({ user: { id: 'note-owner' } } as never)
+    const original = await notesRepo.create({ title: 'Current', contentMd: 'Last saved' })
+    await db.pendingSyncChanges.clear()
+    await syncStateRepo.patch({ lastCloudConfirmedAt: Date.now(), cloudConfirmedAccountId: 'note-owner' })
+    const edit = { id: original.id, at: Date.now(), patch: { contentMd: 'Not written yet' } }
+    try {
+      expect(unsavedNoteEdits.stash(edit)).toBe(true)
+      await expect(prepareLocalDataRemoval(true)).rejects.toThrow('local_data_not_cloud_confirmed')
+      await expect(clearLocalUserData()).rejects.toThrow('local_data_not_cloud_confirmed')
+      expect(await db.notes.get(original.id)).toEqual(original)
+      expect(unsavedNoteEdits.list()).toContainEqual(edit)
+      unsavedNoteEdits.acknowledge(edit)
+      await expect(prepareLocalDataRemoval(true)).resolves.toBeUndefined()
+
+      // The source can be permanently removed while a continued edit
+      // still targets the surviving recovery copy.
+      const continued = { ...edit, id: 'removed', patch: {
+        ...edit.patch, linkedBase: { title: original.title, contentMd: original.contentMd,
+          targetCopyId: original.id, draftId: 'session', copyId: 'further-copy' },
+      } }
+      expect(unsavedNoteEdits.stash(continued)).toBe(true)
+      await expect(prepareLocalDataRemoval(true)).rejects.toThrow('local_data_not_cloud_confirmed')
+      await expect(clearLocalUserData(true)).rejects.toThrow('local_data_not_cloud_confirmed')
+    } finally {
+      unsavedNoteEdits.list().forEach(item => unsavedNoteEdits.acknowledge(item))
+      owner.mockRestore()
+    }
+  })
+
   it('acknowledges a committed task edit again without a second note update', async () => {
     const note = await notesRepo.create({ title: 'Project', contentMd: 'Local' })
     const draft = {
