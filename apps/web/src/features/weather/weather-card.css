@@ -35,13 +35,29 @@
 
 /* Sky ──────────────────────────────────────────────────────────────────── */
 
+@property --weather-top {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --weather-bottom {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
 .weather-sky {
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   border-radius: inherit;
-  transition: background var(--motion-duration-slow) var(--ease-standard);
+  background: linear-gradient(180deg, var(--weather-top), var(--weather-bottom));
+}
+
+.weather-sky[data-status='failed'] {
+  transition: --weather-top var(--motion-duration-slow) ease-out, --weather-bottom var(--motion-duration-slow) ease-out;
 }
 
 .weather-sky__canvas {
@@ -51,7 +67,7 @@
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 700ms var(--ease-standard);
+  transition: opacity var(--motion-duration-medium) var(--ease-standard);
 }
 
 .weather-sky[data-status='ready'] .weather-sky__canvas {
@@ -198,10 +214,10 @@
   font-variant-numeric: tabular-nums lining-nums;
   line-height: 0.92;
   color: var(--wx-ink);
-  animation: weather-card-temp-in var(--motion-duration-medium) var(--ease-emphasized);
 }
 
 .weather-card__temp-value {
+  text-align: right;
   font-size: 56px;
   letter-spacing: -0.02em;
 }
@@ -212,8 +228,13 @@
   opacity: 0.8;
 }
 
-@keyframes weather-card-temp-in {
-  from { opacity: 0; translate: 0 4px; }
+.weather-card__temp-value,
+.weather-card__meta {
+  animation: weather-reading-in var(--motion-duration-base) var(--ease-standard);
+}
+
+@keyframes weather-reading-in {
+  from { opacity: 0.55; transform: translateY(2px); }
 }
 
 .weather-card__meta {
@@ -254,8 +275,9 @@
    raised thumb and repaints the sky. */
 .weather-card__days {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
+  --day-gap: 3px;
+  grid-template-columns: repeat(var(--day-count), minmax(0, 1fr));
+  gap: var(--day-gap);
   margin-top: 11px;
   padding: 3px;
   border: 1px solid var(--wx-rule);
@@ -265,7 +287,21 @@
   backdrop-filter: blur(10px) saturate(120%);
 }
 
+/* The first grid cell gives the thumb the exact button width, including in dense layouts. */
+.weather-card__days::before {
+  content: '';
+  grid-area: 1 / 1;
+  border-radius: 9px;
+  background: var(--wx-glass-active);
+  box-shadow: var(--wx-shadow);
+  pointer-events: none;
+  transform: translateX(calc(var(--selected-day) * (100% + var(--day-gap))));
+  transition: transform var(--motion-duration-medium) var(--ease-standard);
+}
+
 .weather-card__day {
+  position: relative;
+  grid-area: 1 / calc(var(--day-index) + 1);
   display: flex;
   min-width: 0;
   height: 30px;
@@ -284,20 +320,12 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background var(--motion-duration-base) var(--ease-standard),
-    color var(--motion-duration-base) var(--ease-standard),
-    box-shadow var(--motion-duration-base) var(--ease-standard);
+  transition: color var(--motion-duration-base) var(--ease-standard);
 }
 
-.weather-card__day:hover {
-  color: var(--wx-ink);
-}
-
+.weather-card__day:hover,
 .weather-card__day[data-active='true'] {
-  background: var(--wx-glass-active);
   color: var(--wx-ink);
-  box-shadow: var(--wx-shadow);
 }
 
 .weather-card__day svg {
@@ -334,17 +362,20 @@
   }
 }
 
-html[data-motion='reduce'] .weather-card__temp,
-html[data-motion='reduce'] .weather-card__refresh.is-loading svg {
+html[data-motion='reduce'] .weather-card :is(.weather-card__temp-value, .weather-card__meta, .weather-card__refresh.is-loading svg),
+html[data-motion='reduce'] .weather-card :is(.weather-sky, .weather-sky__canvas, .weather-card__day),
+html[data-motion='reduce'] .weather-card__days::before {
   animation: none;
+  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .weather-card__temp,
-  .weather-card__refresh.is-loading svg {
+  .weather-card :is(.weather-card__temp-value, .weather-card__meta, .weather-card__refresh.is-loading svg),
+  .weather-card :is(.weather-sky, .weather-sky__canvas, .weather-card__day),
+  .weather-card__days::before {
     animation: none;
+    transition: none;
   }
 }
-
 
 .weather-card__day .weather-card__day-label { font-size:13px; font-weight:600; }

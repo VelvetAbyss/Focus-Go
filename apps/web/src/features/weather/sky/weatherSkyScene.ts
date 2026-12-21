@@ -44,7 +44,7 @@ uniform vec3 uMoonColor;
 uniform float uStars;
 uniform float uCover;
 uniform vec3 uCloudLit, uCloudShade;
-uniform float uCloudSpeed;
+uniform float uCloudOffset;
 uniform float uFog;
 uniform vec3 uFogColor;
 uniform float uFlash;
@@ -77,9 +77,9 @@ float fbm(vec2 p) {
 }
 
 // A cloud layer: domain-warped fbm, thresholded by cover, lit from above.
-vec4 cloudLayer(vec2 p, float speed, float scale, float cover, float seed) {
-  vec2 q = p * scale + vec2(uTime * speed + seed, seed * 0.37);
-  float warp = fbm(q * 0.6 + vec2(uTime * speed * 0.4, 0.0));
+vec4 cloudLayer(vec2 p, float offset, float scale, float cover, float seed) {
+  vec2 q = p * scale + vec2(offset + seed, seed * 0.37);
+  float warp = fbm(q * 0.6 + vec2(offset * 0.4, 0.0));
   float n = fbm(q + warp * 1.4);
   float lo = 1.0 - cover;
   float density = smoothstep(lo - 0.02, lo + 0.34, n);
@@ -147,8 +147,8 @@ void main() {
   }
 
   // Two cloud layers: a slow high one and a faster, denser low one.
-  vec4 high = cloudLayer(p, uCloudSpeed * 0.55, 1.1, uCover * 0.85, 11.0);
-  vec4 low = cloudLayer(p + vec2(0.0, -0.1), uCloudSpeed, 1.9, uCover, 3.0);
+  vec4 high = cloudLayer(p, uCloudOffset * 0.55, 1.1, uCover * 0.85, 11.0);
+  vec4 low = cloudLayer(p + vec2(0.0, -0.1), uCloudOffset, 1.9, uCover, 3.0);
   col = mix(col, high.rgb, high.a * 0.75);
   col = mix(col, low.rgb, low.a * 0.95);
 
@@ -216,12 +216,13 @@ uniform float uTime;
 uniform float uWind;
 uniform float uDpr;
 uniform float uSpeed;
+uniform float uFall;
 uniform float uSize;
 varying float vAlpha;
 void main() {
   float depth = aSeed.z;
-  float speed = mix(0.07, 0.26, depth) * (0.8 + 0.4 * aSeed.w) * uSpeed;
-  float y = 1.15 - mod(aSeed.y * 2.3 + uTime * speed, 2.3);
+  float speed = mix(0.07, 0.26, depth) * (0.8 + 0.4 * aSeed.w);
+  float y = 1.15 - mod(aSeed.y * 2.3 + uFall * speed, 2.3);
   float sway = sin(uTime * (0.5 + aSeed.w) + aSeed.x * 12.0) * mix(0.008, 0.035, depth) / uSpeed;
   float x = aSeed.x * 1.15 + sway + uWind * 0.12 * (1.15 - y);
   gl_Position = vec4(x, y, 0.0, 1.0);
@@ -310,8 +311,14 @@ const easeInto = (current: Animated, target: Animated, k: number) => {
   }
 }
 
-const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, height, dpr, still }, initial) => {
+const BLEND_SECONDS = 0.4
+const ambientFps = (sky: SkyParams) => sky.rain || sky.snow || sky.hail || sky.storm ? 30 : 20
+
+const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, height, dpr, still, setFps }, initial) => {
   let target = toAnimated(initial)
+  let remaining = 0
+  let restingFps = ambientFps(initial)
+  setFps(restingFps)
   const state = toAnimated(initial)
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
@@ -332,7 +339,7 @@ const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, heigh
     uCover: { value: 0 },
     uCloudLit: { value: new Vector3() },
     uCloudShade: { value: new Vector3() },
-    uCloudSpeed: { value: 0 },
+    uCloudOffset: { value: 0 },
     uFog: { value: 0 },
     uFogColor: { value: new Vector3() },
     uFlash: { value: 0 },
@@ -385,6 +392,7 @@ const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, heigh
     uWind: { value: 0 },
     uDpr: { value: dpr },
     uSpeed: { value: 1 },
+    uFall: { value: 0 },
     uSize: { value: 1 },
     uColor: { value: new Vector3() },
     uIntensity: { value: 0 },
@@ -468,7 +476,7 @@ const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, heigh
     bolt.geometry = boltGeometry
   }
 
-  const applyUniforms = (t: number) => {
+  const applyUniforms = (t: number, dt: number) => {
     skyUniforms.uTime.value = t
     skyUniforms.uTop.value.set(...state.top)
     skyUniforms.uBottom.value.set(...state.bottom)
@@ -482,7 +490,8 @@ const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, heigh
     skyUniforms.uCover.value = state.cloudCover
     skyUniforms.uCloudLit.value.set(...state.cloudLit)
     skyUniforms.uCloudShade.value.set(...state.cloudShade)
-    skyUniforms.uCloudSpeed.value = state.cloudSpeed
+    // Integrate distance, so a wind change never repositions clouds by the entire uptime.
+    skyUniforms.uCloudOffset.value = still ? t * state.cloudSpeed : skyUniforms.uCloudOffset.value + dt * state.cloudSpeed
     skyUniforms.uFog.value = state.fog
     skyUniforms.uFogColor.value.set(...state.fogColor)
     skyUniforms.uFlash.value = flash
@@ -499,8 +508,11 @@ const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, heigh
     flakeUniforms.uWind.value = state.wind
     flakeUniforms.uColor.value.set(...state.precipColor)
     flakeUniforms.uIntensity.value = 1
-    flakeUniforms.uSpeed.value = state.hail > state.snow ? 5 : 1
-    flakeUniforms.uSize.value = state.hail > state.snow ? 0.7 : 1
+    const hailShare = state.hail / (state.hail + state.snow || 1)
+    const speed = 1 + 4 * hailShare
+    flakeUniforms.uSpeed.value = speed
+    flakeUniforms.uFall.value = still ? t * speed : flakeUniforms.uFall.value + dt * speed
+    flakeUniforms.uSize.value = 1 - 0.3 * hailShare
     flakeGeometry.setDrawRange(0, Math.round(MAX_FLAKES * flakeAmount))
 
     boltMaterial.uniforms.uAlpha.value = boltAlpha
@@ -520,11 +532,25 @@ const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, heigh
   const scene: SurfaceScene<SkyParams> = {
     update(next) {
       target = toAnimated(next)
+      if (!target.storm) pendingFlashes.length = 0
+      if (still) {
+        easeInto(state, target, 1)
+        return
+      }
+      restingFps = ambientFps(next)
+      remaining = BLEND_SECONDS
+      setFps(60)
     },
     frame(dt, t) {
-      easeInto(state, target, still ? 1 : 1 - Math.exp(-dt * 2.6))
+      if (remaining > 0) {
+        // Cubic ease-out from the currently painted sky, including interrupted switches.
+        const next = Math.max(0, remaining - dt)
+        easeInto(state, target, 1 - (next / remaining) ** 3)
+        remaining = next
+        if (remaining === 0) setFps(restingFps)
+      }
 
-      if (!still && state.storm > 0.05) {
+      if (!still && target.storm && state.storm > 0.05) {
         if (t >= nextStrikeAt) strike(t)
         for (let i = pendingFlashes.length - 1; i >= 0; i--) {
           if (t >= pendingFlashes[i].at) {
@@ -536,7 +562,7 @@ const createWeatherSkyScene: SceneFactory<SkyParams> = ({ renderer, width, heigh
       flash *= Math.exp(-dt * 9)
       boltAlpha *= Math.exp(-dt * 11)
 
-      applyUniforms(t)
+      applyUniforms(t, dt)
       renderer.autoClear = false
       renderer.clear()
       renderer.render(skyScene, camera)

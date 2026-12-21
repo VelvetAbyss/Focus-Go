@@ -1,7 +1,8 @@
 import { WidgetExpandedContext, useWidgetSummary } from '../widgetPresentation'
-import { lazy, Suspense, useContext, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { lazy, Suspense, useContext, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, Cloud, RotateCcw } from 'lucide-react'
 import Card from '../../../shared/ui/Card'
+import { useMotionPreference } from '../../../shared/prefs/useMotionPreference'
 import { usePreferences } from '../../../shared/prefs/usePreferences'
 import { useThemeMode } from '../../../shared/theme/useThemeMode'
 import { getWeatherIconMeta } from '../../weather/weatherIcons'
@@ -44,6 +45,7 @@ const cityOf = (name?: string) => (name ? name.split(',')[0].trim() : '')
 const WeatherWidgetCard = () => {
   const { t, language } = useI18n()
   const theme = useThemeMode()
+  const { reduceMotion } = useMotionPreference()
   const expanded = useContext(WidgetExpandedContext)
   const { weatherAutoLocationEnabled, weatherManualCity, weatherTemperatureUnit } = usePreferences()
   const snapshot = useSyncExternalStore(subscribeWeatherRuntime, () =>
@@ -113,7 +115,6 @@ const WeatherWidgetCard = () => {
 
   // Read this morning, about tomorrow: only when it changes what to wear or carry.
   const tomorrowNote = useMemo(() => {
-    if (!isToday) return null
     const change = tomorrowChange(rows, weatherTemperatureUnit)
     if (!change) return null
     const swing = change.delta < 0
@@ -121,7 +122,7 @@ const WeatherWidgetCard = () => {
       : change.delta > 0 ? t('weather.tomorrowWarmer', { n: change.delta }) : null
     if (swing && change.rain) return `${swing} · ${t('weather.andRain')}`
     return swing ?? t('weather.tomorrowRain')
-  }, [isToday, rows, t, weatherTemperatureUnit])
+  }, [rows, t, weatherTemperatureUnit])
 
   const metaItems: string[] = []
   if (isToday && current) {
@@ -132,13 +133,20 @@ const WeatherWidgetCard = () => {
     metaItems.push(t('weather.precipitation', { n: selectedDay.precipitationProbability }))
   }
 
-  const selectDay = (index: number) => {
-    const update = () => setSelectedIndex(index)
-    if ('startViewTransition' in document && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      ;(document as Document & { startViewTransition?: (update: () => void) => void }).startViewTransition?.(update)
-      return
+  const navigateDays = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const last = rows.length - 1
+    let next: number
+    switch (event.key) {
+      case 'ArrowLeft': next = index === 0 ? last : index - 1; break
+      case 'ArrowRight': next = index === last ? 0 : index + 1; break
+      case 'Home': next = 0; break
+      case 'End': next = last; break
+      default: return
     }
-    update()
+    event.preventDefault()
+    setSelectedIndex(next)
+    event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus({ preventScroll: true })
   }
 
   const loadingLabel = language === 'zh' ? '正在获取天气…' : 'Loading weather…'
@@ -161,7 +169,7 @@ const WeatherWidgetCard = () => {
     value: typeof temperature === 'number' ? `${Math.round(temperature)}°${unitSymbol}` : undefined,
     detail: summaryLabel,
     shortDetail: hasData && !stale ? place || condition : undefined,
-    items: tomorrowNote && !stale ? [tomorrowNote] : [],
+    items: isToday && tomorrowNote && !stale ? [tomorrowNote] : [],
   })
 
   if (expanded) {
@@ -172,15 +180,20 @@ const WeatherWidgetCard = () => {
     )
   }
 
+  // Reserve the same numeral space for each day, even across a sign or digit change.
+  const digits = Math.max(1, ...rows.map((day, index) =>
+    String(roundTemp(index === 0 && current ? current.temperature : day.tempMax)).length))
+
   return (
     <Card
       className="weather-card dashboard-widget-card--weather"
       data-empty={!hasData || undefined}
+      data-has-outlook={Boolean(tomorrowNote) || undefined}
       data-sky={sky.darkSky ? 'dark' : 'light'}
       data-family={sky.family}
       data-phase={sky.phase}
     >
-      {hasData && <WeatherSky params={sky} />}
+      {hasData && <WeatherSky key={String(reduceMotion)} params={sky} />}
 
       <div className="weather-card__content">
         <header className="weather-card__head">
@@ -202,7 +215,7 @@ const WeatherWidgetCard = () => {
                       <span className="weather-card__sun">{sunEvent}</span>
                     </>
                   ) : null}
-                  {tomorrowNote ? (
+                  {isToday && tomorrowNote ? (
                     <>
                       <span className="weather-card__sep" aria-hidden>·</span>
                       <span className="weather-card__tomorrow">{tomorrowNote}</span>
@@ -228,15 +241,14 @@ const WeatherWidgetCard = () => {
         </header>
 
         {hasData && <section className="weather-card__hero" aria-label={t(dayLabel(selectedIndex))}>
-          <p
-            className="weather-card__temp"
-            key={selectedDay ? `${selectedDay.date}-${typeof temperature === 'number' ? roundTemp(temperature) : ''}` : 'temp-empty'}
-          >
-            <span className="weather-card__temp-value">{typeof temperature === 'number' ? roundTemp(temperature) : '--'}</span>
+          <p className="weather-card__temp">
+            <span className="weather-card__temp-value" key={selectedDay?.date} style={{ minWidth: `${digits}ch` }}>
+              {typeof temperature === 'number' ? roundTemp(temperature) : '--'}
+            </span>
             <span className="weather-card__temp-unit">°{unitSymbol}</span>
           </p>
           {selectedDay ? (
-          <p className="weather-card__meta">
+          <p className="weather-card__meta" key={selectedDay.date}>
             <span className="weather-card__range" aria-label={t('weather.rangeAria', { hi: selectedDay ? roundTemp(selectedDay.tempMax) : '--', lo: selectedDay ? roundTemp(selectedDay.tempMin) : '--' })}>
               <ArrowUp size={11} strokeWidth={2} aria-hidden />
               {selectedDay ? roundTemp(selectedDay.tempMax) : '--'}°
@@ -251,7 +263,12 @@ const WeatherWidgetCard = () => {
         </section>}
 
         {rows.length > 0 ? (
-          <div className="weather-card__days" role="tablist" aria-label={t('weather.threeDayForecast')}>
+          <div
+            className="weather-card__days"
+            role="tablist"
+            aria-label={t('weather.threeDayForecast')}
+            style={{ '--selected-day': selectedIndex, '--day-count': rows.length } as CSSProperties}
+          >
             {rows.map((row, index) => {
               const rowCode = index === 0 && current ? current.weatherCode : row.weatherCode
               const rowCondition = index === 0 && current ? current.condition : row.condition
@@ -268,7 +285,9 @@ const WeatherWidgetCard = () => {
                   data-active={active ? 'true' : 'false'}
                   style={{ '--day-index': index } as CSSProperties}
                   key={row.date}
-                  onClick={() => selectDay(index)}
+                  tabIndex={active ? 0 : -1}
+                  onKeyDown={event => navigateDays(event, index)}
+                  onClick={() => setSelectedIndex(index)}
                 >
                   <span className="weather-card__day-label">
                     {weekday && index === 1 ? (

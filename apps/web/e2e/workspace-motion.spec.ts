@@ -929,3 +929,72 @@ test('mobile navigation keeps the close button in its header after scrolling', a
     await expect(page.locator('.focus-shell__mobile-bar [aria-controls]')).toBeFocused()
   }
 })
+
+test('weather switching keeps the forecast anchored during rapid input and reduced motion', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 30.2936, longitude: 120.1614 })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'startViewTransition', { value: undefined, configurable: true })
+  })
+  const dates = ['2026-12-21', '2026-12-22', '2026-12-23']
+  await page.route('https://api.open-meteo.com/v1/forecast?**', route => route.fulfill({ json: {
+    current: { time: '2026-12-21T13:20', temperature_2m: 13, weather_code: 1, is_day: 1 },
+    daily: { time: dates, weather_code: [1, 63, 73], temperature_2m_max: [15, 8, -2],
+      temperature_2m_min: [10, 4, -7], precipitation_probability_max: [0, 80, 65] },
+    hourly: { time: dates.flatMap(day => Array.from({ length: 24 }, (_, hour) => day + 'T' + String(hour).padStart(2, '0') + ':00')) },
+  } }))
+  await page.goto('/')
+  const card = page.locator('.weather-card')
+  const tabs = card.getByRole('tab')
+  await expect(tabs).toHaveCount(3)
+  const canvas = await card.locator('canvas').elementHandle()
+  const geometry = () => card.evaluate(el => ['hero', 'days'].map(name =>
+    el.querySelector('.weather-card__' + name)!.getBoundingClientRect().top - el.getBoundingClientRect().top))
+  const start = await geometry()
+  await tabs.nth(1).click()
+  await expect(card.locator('.weather-card__temp-value')).toHaveText('8')
+  expect(await geometry()).toEqual(start)
+  const firstFrames = await tabs.evaluateAll(async buttons => {
+    const selections = []
+    for (const index of [2, 1, 0, 1, 2]) {
+      const button = buttons[index] as HTMLButtonElement
+      button.click()
+      await new Promise(requestAnimationFrame)
+      selections.push(button.getAttribute('aria-selected'))
+    }
+    return selections
+  })
+  expect(firstFrames).toEqual(['true', 'true', 'true', 'true', 'true'])
+  await expect(card.locator('.weather-card__temp-value')).toHaveText('-2')
+  await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true')
+  expect(await canvas?.evaluate(el => el.isConnected)).toBe(true)
+  const retained = await tabs.nth(2).evaluate(button => button.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }),
+  ))
+  expect(retained).toBe(true)
+  await tabs.nth(2).press('ArrowRight')
+  await expect(tabs.first()).toBeFocused()
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await tabs.first().press('End')
+  await expect(tabs.last()).toBeFocused()
+  await expect(card.locator('.weather-card__temp-value')).toHaveText('-2')
+  expect(await card.locator('.weather-card__days').evaluate(el =>
+    parseFloat(getComputedStyle(el, '::before').transitionDuration))).toBeLessThanOrEqual(0.001)
+
+  await page.locator('[data-widget=weather] .adaptive-widget__expand').click()
+  const hours = page.locator('.weather-detail__hours')
+  await expect(hours.locator('time').first()).toHaveAttribute('datetime', dates[0] + 'T13:00')
+  const section = await hours.locator('..').elementHandle()
+  await hours.evaluate(el => { el.scrollLeft = 180 })
+  const nextDay = page.locator('.weather-detail__days button').nth(1)
+  await nextDay.click()
+  await expect(hours.locator('time').first()).toHaveAttribute('datetime', dates[1] + 'T00:00')
+  expect(await hours.evaluate(el => el.scrollLeft)).toBe(0)
+  expect(await section?.evaluate(el => el.isConnected)).toBe(true)
+  await page.setViewportSize({ width: 390, height: 510 })
+  await nextDay.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await nextDay.click()
+  await expect(hours).toBeInViewport({ ratio: 0.95 })
+})
