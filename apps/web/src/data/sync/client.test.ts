@@ -38,6 +38,50 @@ describe('syncApi rxdb endpoints', () => {
     await db.delete({ disableAutoOpen: false })
   })
 
+  it.each([
+    ['17', 8, 17],
+    [null, 19, 19],
+    ['invalid', 6, 6],
+    ['Mon, 21 Dec 2026 21:00:12 GMT', null, 12],
+    [null, null, 60],
+    ['-4', -10, 60],
+  ] as const)('honors a sync rate limit header=%s body=%s without exposing the payload', async (header, seconds, wait) => {
+    const at = Date.parse('2026-12-21T21:00:00Z')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at)
+    try {
+      fetchMock.mockResolvedValueOnce(Response.json({ error: 'sync_rate_limited', retryAfterSeconds: seconds }, {
+        status: 429, headers: header ? { 'Retry-After': header } : {},
+      }))
+      await expect(syncApi.rxdbPull({ entityType: 'tasks', checkpoint: null, limit: 10 }))
+        .rejects.toMatchObject({ message: 'Sync rate limited (429)', retryAt: at + wait * 1000 })
+    } finally { clock.mockRestore() }
+  })
+
+  it('stops scheduling requests as soon as a 429 arrives, before an unreadable body', async () => {
+    const gate = { blocked: false, retryAt: 0, onLimit: vi.fn().mockResolvedValue(undefined) }
+    const limited = new Response(new ReadableStream(), { status: 429, headers: { 'retry-after': '18' } })
+    fetchMock.mockResolvedValueOnce(limited)
+    const first = syncApi.rxdbPull({ entityType: 'notes', checkpoint: null, limit: 10 }, gate)
+    await expect(first).rejects.toThrow('429')
+    expect(limited.bodyUsed).toBe(false)
+    expect(gate.onLimit).toHaveBeenCalledWith(gate.retryAt)
+    await expect(syncApi.rxdbPush({ entityType: 'tasks', rows: [], blobs: [] }, gate)).rejects.toThrow('429')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a late 429 after cancelling its replication', async () => {
+    const controller = new AbortController()
+    const gate = { blocked: false, retryAt: 0, onLimit: vi.fn() }
+    fetchMock.mockImplementationOnce(async (_, init) => {
+      expect(init?.signal).toBe(controller.signal)
+      controller.abort()
+      return Response.json({ retryAfterSeconds: 42 }, { status: 429 })
+    })
+    await expect(syncApi.rxdbPull({ entityType: 'notes', checkpoint: null, limit: 10 }, gate, controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(gate.onLimit).not.toHaveBeenCalled()
+  })
+
   it('calls /sync/rxdb/pull and caches returned blobs', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
@@ -125,6 +169,18 @@ describe('sync upload size recovery', () => {
     }))
   })
   afterEach(async () => { vi.unstubAllGlobals(); await db.delete({ disableAutoOpen: false }) })
+
+  it('stops a staged attachment when its first chunk is rate limited', async () => {
+    const gate = { blocked: false, retryAt: 0, onLimit: vi.fn() }
+    const mock = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ hashes: [] }))
+      .mockResolvedValueOnce(Response.json({ retryAfterSeconds: 9 }, { status: 429 }))
+    vi.stubGlobal('fetch', mock)
+    const batch = request([row('one', 'big')], [blob('big', 1_200_000)])
+    await expect(syncApi.rxdbPush(batch, gate)).rejects.toThrow('429')
+    await expect(syncApi.rxdbPush(batch, gate)).rejects.toThrow('429')
+    expect(mock.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual(['known', 'chunk'])
+    expect(gate.onLimit).toHaveBeenCalledOnce()
+  })
 
   it('splits batches by encoded bytes and keeps each row’s new and assumed blob references', async () => {
     const rows = [row('one', 'a'), row('two', 'b'), row('three', 'c')]

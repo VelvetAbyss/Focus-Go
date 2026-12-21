@@ -1,8 +1,10 @@
+import { liveQuery } from 'dexie'
 import { ensureSyncSession, isSyncAuthError, isSyncAuthRequired, pauseSyncForAuth, useSyncAuthRequired } from './auth'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getAuth, refreshAuthProfile, subscribeAuth, useIsLoggedIn } from '../../store/auth'
 import { dispatchSyncDataUpdated, SYNC_DATA_UPDATED_EVENT, SYNC_STATUS_CHANGED_EVENT, type SyncDataUpdatedDetail } from './constants'
 import type { SyncEntityType } from './types'
+import { accountRetryAt, SyncRateLimitError } from './rateLimit'
 import { syncStateRepo } from './repository'
 import type { SyncState } from './types'
 import { usePageActivity } from '../../shared/hooks/usePageActivity'
@@ -15,6 +17,7 @@ import { prepareAppUpdate } from '../../shared/runtime/updateLifecycle'
 
 type SyncContextValue = {
   state: SyncState | null
+  retryAt: number
   enabled: boolean
   setEnabled: (enabled: boolean) => void
   syncNow: () => Promise<void>
@@ -48,8 +51,9 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
   const queuedEntitiesRef = useRef(new Set<SyncEntityType>())
   const fullSyncRequestedRef = useRef(false)
   const manualRequestedRef = useRef(false)
+  const pendingRetryRef = useRef<number | undefined>(undefined)
   const changeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const syncNowRef = useRef<(trigger: string, entities?: SyncEntityType[]) => Promise<void>>(async () => {})
+  const syncNowRef = useRef<(trigger: string, entities?: SyncEntityType[], retryTicket?: number) => Promise<void>>(async () => {})
   const queueSync = useCallback((entities?: SyncEntityType[], delay = 500) => {
     if (!entities) fullSyncRequestedRef.current = true
     else entities.forEach(entity => queuedEntitiesRef.current.add(entity))
@@ -83,10 +87,11 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
 
   const lastSyncEndedAtRef = useRef(0)
   const consecutiveErrorsRef = useRef(0)
-  const syncNow = useCallback(async (trigger: string = 'manual', entities?: SyncEntityType[]) => {
+  const syncNow = useCallback(async (trigger: string = 'manual', entities?: SyncEntityType[], retryTicket?: number) => {
     if (!enabled || !isLoggedIn || isSyncAuthRequired()) return
     if (runningRef.current) {
       if (trigger === 'manual') manualRequestedRef.current = true
+      else if (retryTicket) pendingRetryRef.current = retryTicket
       else if (trigger === 'change' || trigger === 'online') {
         if (!entities) fullSyncRequestedRef.current = true
         else entities.forEach(entity => queuedEntitiesRef.current.add(entity))
@@ -102,7 +107,7 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
       ? 0
       : Math.min(30_000 * 2 ** (consecutiveErrorsRef.current - 1), 300_000)
     const minGapMs = Math.max(trigger === 'change' ? 1000 : 10_000, errorBackoffMs)
-    if (trigger !== 'manual' && trigger !== 'online' && sinceLast < minGapMs) {
+    if (!retryTicket && trigger !== 'manual' && trigger !== 'online' && sinceLast < minGapMs) {
       console.info('[sync] skipping', trigger, 'sinceLast', sinceLast, 'ms', 'errors', consecutiveErrorsRef.current, 'gap', minGapMs)
       if (trigger === 'change') queueSync(entities, minGapMs - sinceLast)
       return
@@ -110,17 +115,31 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
     const startedAt = Date.now()
     console.info('[sync] cycle start', { trigger })
     runningRef.current = true
+    let attempted = false
     let cycleError: unknown = null
     let attemptedToken = getAuth()?.accessToken
     try {
       // A manual retry can beat the editor debounce. Wait for the current
       // draft to reach local storage before taking the outbox snapshot.
       if (trigger === 'manual') await prepareAppUpdate()
+      // Reconnects, other tabs and manual retries share the server's
+      // deadline. Do not refresh credentials or hold a lock while waiting.
+      const saved = await syncStateRepo.get()
+      const deadline = accountRetryAt(saved, getAuth()?.user?.id)
+      if (deadline > Date.now() || (retryTicket && deadline !== retryTicket)) return
+      const ticket = retryTicket ?? (deadline && !saved.rateLimit?.claimed ? deadline : undefined)
+      if (retryTicket && saved.rateLimit?.claimed) return
+      attempted = true
       const { runRxdbSyncCycle } = await loadRxdbSync()
       await ensureSyncSession()
       attemptedToken = getAuth()?.accessToken
-      const runAuthenticatedCycle = async () => {
-        await runRxdbSyncCycle(entities)
+      const runAuthenticatedCycle = async (renewed = false) => {
+        const result = ticket && !renewed ? await runRxdbSyncCycle(undefined, ticket) : await runRxdbSyncCycle(entities)
+        if (result === false) {
+          dispatchSyncDataUpdated('all')
+          if (trigger === 'change') queueSync(entities)
+          return false
+        }
         const accountId = getAuth()?.user?.id
         if (accountId) {
           const symbolic = await db.localSymbolic.where('ownerId').equals(accountId).toArray()
@@ -131,17 +150,23 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
         }
       }
       try {
-        await runAuthenticatedCycle()
+        if (await runAuthenticatedCycle() === false) return
       } catch (error) {
         if (!isSyncAuthError(error)) throw error
         await ensureSyncSession(true)
         attemptedToken = getAuth()?.accessToken
-        await runAuthenticatedCycle()
+        if (await runAuthenticatedCycle(true) === false) return
       }
       await refreshAuthProfile()
       consecutiveErrorsRef.current = 0
     } catch (error) {
       cycleError = error
+      if (error instanceof SyncRateLimitError) {
+        // Replication has already persisted the deadline. The ordinary 30s
+        // error delay could overshoot a short server-provided interval.
+        consecutiveErrorsRef.current = 0
+        return
+      }
       consecutiveErrorsRef.current += 1
       if (getAuth()?.accessToken === attemptedToken) {
         if (isSyncAuthError(error)) pauseSyncForAuth()
@@ -149,7 +174,7 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
       }
     } finally {
       runningRef.current = false
-      lastSyncEndedAtRef.current = Date.now()
+      if (attempted || cycleError) lastSyncEndedAtRef.current = Date.now()
       console.info('[sync] cycle end', {
         trigger,
         durationMs: Date.now() - startedAt,
@@ -160,6 +185,10 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
       if (manualRequestedRef.current) {
         manualRequestedRef.current = false
         void syncNowRef.current('manual')
+      } else if (pendingRetryRef.current) {
+        const pending = pendingRetryRef.current
+        pendingRetryRef.current = undefined
+        void syncNowRef.current('rate-limit', undefined, pending)
       } else if (fullSyncRequestedRef.current || queuedEntitiesRef.current.size) {
         queueSync(fullSyncRequestedRef.current ? undefined : [...queuedEntitiesRef.current])
       }
@@ -168,6 +197,47 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => { syncNowRef.current = syncNow }, [syncNow])
 
+  const deadline = accountRetryAt(state, getAuth()?.user?.id)
+  const retryAt = enabled && !authRequired && isLoggedIn && deadline > Date.now() ? deadline : 0
+  useEffect(() => {
+    if (!enabled || !isLoggedIn || authRequired || !deadline || state?.rateLimit?.claimed) return
+    let timer: ReturnType<typeof setTimeout>
+    const retry = () => {
+      const remaining = deadline - Date.now()
+      if (remaining > 0) {
+        timer = setTimeout(retry, Math.min(remaining, 2_147_483_647))
+        return
+      }
+      // Leave the local edit queue intact. Another tab can consume this
+      // ticket before its owner gets the lock.
+      void syncNowRef.current('rate-limit', undefined, deadline)
+    }
+    timer = setTimeout(retry, Math.min(2_147_483_647, Math.max(0, deadline - Date.now())))
+    return () => clearTimeout(timer)
+  }, [enabled, isLoggedIn, authRequired, deadline, state?.rateLimit?.claimed])
+
+  // Window events only cover this tab. Observe the deadline across tabs
+  // without opening a write transaction inside a Dexie live query.
+  useEffect(() => {
+    if (!enabled || !isLoggedIn) return
+    let previous = 0
+    const subscription = liveQuery(() => db.syncState.get('cloud-sync')).subscribe({
+      next: value => {
+        const accountId = getAuth()?.user?.id
+        const current = accountRetryAt(value, accountId)
+        if (current || previous) {
+          setState(value ?? null)
+          if (previous && !current && !runningRef.current && value?.cloudConfirmedAccountId === accountId) {
+            dispatchSyncDataUpdated('all')
+          }
+        }
+        previous = current
+      },
+      error: () => { void refreshState() },
+    })
+    return () => subscription.unsubscribe()
+  }, [enabled, isLoggedIn, refreshState])
+
   useEffect(() => {
     let token = getAuth()?.accessToken
     let accountId = getAuth()?.user?.id
@@ -175,6 +245,7 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
       const auth = getAuth()
       if (auth?.accessToken === token && auth?.user?.id === accountId) return
       manualRequestedRef.current = false
+      if (accountId !== auth?.user?.id) pendingRetryRef.current = undefined
       token = auth?.accessToken
       accountId = auth?.user?.id
       if (token && !isSyncAuthRequired()) {
@@ -202,6 +273,7 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
       window.removeEventListener(SYNC_LOCAL_COMMIT_EVENT, onCommit)
       clearTimeout(changeTimerRef.current)
       changeTimerRef.current = undefined
+      pendingRetryRef.current = undefined
       queuedEntities.clear()
       fullSyncRequestedRef.current = false
     }
@@ -279,11 +351,12 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
   const value = useMemo<SyncContextValue>(
     () => ({
       state,
+      retryAt,
       enabled,
       setEnabled,
       syncNow: () => syncNow('manual'),
     }),
-    [enabled, setEnabled, state, syncNow],
+    [enabled, setEnabled, state, syncNow, retryAt],
   )
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>
@@ -323,6 +396,7 @@ export const useSyncActions = () => {
   const context = useContext(SyncContext)
   if (!context) {
     return {
+      retryAt: 0,
       enabled: true,
       setEnabled: () => {},
       syncNow: async () => {},
@@ -330,6 +404,7 @@ export const useSyncActions = () => {
   }
   return {
     enabled: context.enabled,
+    retryAt: context.retryAt,
     setEnabled: context.setEnabled,
     syncNow: context.syncNow,
   }

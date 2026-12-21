@@ -85,6 +85,7 @@ import {
   type ParsedLocalBackup,
 } from '../../shared/backup/localBackup'
 import { BACKUP_SUMMARY_KINDS, countLocalData, summarizeBackup, type BackupCounts } from '../../shared/backup/backupSummary'
+import { syncRetryMessage } from '../../data/sync/rateLimit'
 import { useSyncActions, useSyncStatus } from '../../data/sync/service'
 import { restampLocalSnapshotForRestore } from '../../data/sync/repository'
 import DataSafetyNotice from '../layout/DataSafetyNotice'
@@ -687,7 +688,8 @@ const SettingsRoute = () => {
   const syncState = useSyncStatus()
   const [syncConflicts, setSyncConflicts] = useState<SyncConflictRecord[]>([])
   const [restoringConflictId, setRestoringConflictId] = useState<string | null>(null)
-  const { enabled: cloudSyncEnabled, setEnabled: setCloudSyncEnabled, syncNow } = useSyncActions()
+  const { enabled: cloudSyncEnabled, setEnabled: setCloudSyncEnabled, syncNow, retryAt = 0 } = useSyncActions()
+  const waitingForSync = cloudSyncEnabled && !syncAuthRequired && retryAt > Date.now()
   const sectionParam = new URLSearchParams(location.search).get('section')
   const activeSection = SECTION_META_KEYS.find(({ key }) => key !== 'legal' && key === sectionParam)?.key
     ?? (location.hash === '#sounds' ? 'experience' : 'appearance')
@@ -1208,25 +1210,6 @@ const SettingsRoute = () => {
         }))
         if (blobEntries.length > 0) await db.syncBlobCache.bulkPut(blobEntries)
       }
-      const now = Date.now()
-      await db.syncState.put({
-        id: 'cloud-sync',
-        status: 'idle',
-        lastPulledAt: null,
-        lastPushedAt: null,
-        lastError: null,
-        firstSyncResolved: true,
-        pendingFirstSync: false,
-        pendingEntityPush: false,
-        pendingBlobPush: false,
-        missingBlobPull: false,
-        migrationVersion: 3,
-        restoreIntegrityStatus: 'ready',
-        pendingLocalRecordCount: 0,
-        pendingRemoteRecordCount: 0,
-        createdAt: now,
-        updatedAt: now,
-      })
       // Let the browser take over the safety download before the page goes away.
       await new Promise((resolve) => window.setTimeout(resolve, 1200))
       window.location.reload()
@@ -1859,21 +1842,21 @@ const SettingsRoute = () => {
                                   aria-label={t('settings.data.sync.toggle')}
                                 />
                               </label>
-                              <div className="text-sm text-muted-foreground">{syncAuthRequired ? t('settings.data.sync.authStatus') : syncStatusLabel}</div>
+                              <div className="text-sm text-muted-foreground">{syncAuthRequired ? t('settings.data.sync.authStatus') : waitingForSync ? syncRetryMessage(retryAt, language === 'zh') : syncStatusLabel}</div>
                               <div className="text-xs text-muted-foreground">{lastSyncedLabel}</div>
                               {cloudSyncQuota ? <div className="text-xs text-muted-foreground">{t('settings.data.sync.quota', { used: (cloudSyncQuota.usedBytes / 1024 / 1024).toFixed(1), limit: (cloudSyncQuota.limitBytes / 1024 / 1024).toFixed(0) })}</div> : null}
                               {cloudSyncEnabled && syncState?.status === 'blocked' && syncConflicts.some((item) => item.accountId === getAuth()?.user?.id && !item.resolvedAt) ? (
                                 <div className="max-w-[360px] text-right text-xs text-destructive">
                                   {t('settings.data.sync.conflicts.attention', { count: String(syncConflicts.filter((item) => item.accountId === getAuth()?.user?.id && !item.resolvedAt).length) })}
                                 </div>
-                              ) : cloudSyncEnabled && syncState?.status === 'error' && syncState.lastError ? (
+                              ) : cloudSyncEnabled && !waitingForSync && syncState?.status === 'error' && syncState.lastError ? (
                                 <div className="max-w-[360px] text-right text-xs text-destructive">
                                   {syncAuthRequired ? t('settings.data.sync.authRequired') : t('settings.data.sync.error', { message: syncState.lastError })}
                                 </div>
                               ) : null}
                               <Button
                                 variant="outline"
-                                disabled={!syncAuthRequired && (!cloudSyncEnabled || syncState?.status === 'syncing')}
+                                disabled={!syncAuthRequired && (!cloudSyncEnabled || waitingForSync || syncState?.status === 'syncing')}
                                 onClick={() => { if (syncAuthRequired) setShowLoginModal(true); else void syncNow() }}
                               >
                                 {syncAuthRequired ? t('settings.data.sync.signInAgain') : t('settings.data.sync.action')}

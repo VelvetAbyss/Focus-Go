@@ -8,9 +8,9 @@ import SettingsRoute from './SettingsRoute'
 import { THEME_BEFORE_MODE_TOGGLE_EVENT, clearThemePackPreview, getThemePalette } from '../../shared/theme/themePack'
 import { applyTheme, writeStoredThemePreference } from '../../shared/theme/theme'
 
-const syncMocks = vi.hoisted(() => ({ expired: false, sync: vi.fn() }))
+const syncMocks = vi.hoisted(() => ({ expired: false, retryAt: 0, sync: vi.fn() }))
 vi.mock('../../data/sync/auth', () => ({ useSyncAuthRequired: () => syncMocks.expired }))
-vi.mock('../../data/sync/service', () => ({ useSyncActions: () => ({ enabled: true, setEnabled: vi.fn(), syncNow: syncMocks.sync }), useSyncStatus: () => syncMocks.expired ? ({ status: 'error', lastError: 'internal error repeated', lastSyncedAt: null }) : null }))
+vi.mock('../../data/sync/service', () => ({ useSyncActions: () => ({ retryAt: syncMocks.retryAt, enabled: true, setEnabled: vi.fn(), syncNow: syncMocks.sync }), useSyncStatus: () => syncMocks.expired || syncMocks.retryAt ? ({ status: 'error', lastError: 'internal error repeated', lastSyncedAt: null }) : null }))
 vi.mock('../layout/LoginModal', () => ({ default: () => <div role="dialog" aria-label="Reauthenticate" /> }))
 
 const mockDashboardGet = vi.fn()
@@ -137,6 +137,20 @@ describe('SettingsRoute theme pack preview', () => {
     cleanup()
     clearThemePackPreview()
     vi.clearAllMocks()
+  })
+
+  it('shows the next retry time instead of repeated server errors while rate limited', async () => {
+    const { setAuth } = await import('../../store/auth')
+    setAuth({ accessToken: 'retry-test', user: { id: 'same-account' } })
+    syncMocks.retryAt = Date.now() + 60_000
+    const user = userEvent.setup()
+    renderRoute()
+    try {
+      await user.click(screen.getByRole('tab', { name: /settings.module.data.title/ }))
+      expect(await screen.findByText(/retry automatically at/)).toBeVisible()
+      expect(screen.getByRole('button', { name: 'settings.data.sync.action' })).toBeDisabled()
+      expect(screen.queryByText('settings.data.sync.error')).not.toBeInTheDocument()
+    } finally { syncMocks.retryAt = 0; setAuth(null) }
   })
 
   it('replaces repeated auth errors with a safe re-login action', async () => {

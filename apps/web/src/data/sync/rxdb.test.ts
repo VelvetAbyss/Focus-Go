@@ -54,6 +54,93 @@ describe('rxdb sync migration', () => {
     await db.delete({ disableAutoOpen: false })
   })
 
+  it('stops a limited cycle and a queued tab without clearing the outbox or advancing confirmation', async () => {
+    const service = createDexieDatabaseService()
+    const note = await service.notes.create({ title: 'Keep', contentMd: 'Local change' })
+    await ensureRxdbSyncReady()
+    await db.syncState.update('cloud-sync', { lastCloudConfirmedAt: 123, cloudConfirmedAccountId: 'test-account' })
+    const at = Date.now()
+    fetchMock.mockImplementation(async () => Response.json({ retryAfterSeconds: 30 }, { status: 429 }))
+    const first = runRxdbSyncCycle()
+    const second = runRxdbSyncCycle(['tasks'])
+    await expect(first).rejects.toThrow('429')
+    const count = fetchMock.mock.calls.length
+    await expect(second).rejects.toThrow('429')
+    expect(count).toBeGreaterThan(0)
+    expect(count).toBeLessThanOrEqual(6)
+    expect(fetchMock).toHaveBeenCalledTimes(count)
+    const state = await db.syncState.get('cloud-sync')
+    expect(state).toMatchObject({ status: 'error', lastError: 'Sync rate limited (429)', lastCloudConfirmedAt: 123 })
+    expect(state?.rateLimit?.accountId).toBe('test-account')
+    expect(state?.rateLimit?.retryAt).toBeGreaterThanOrEqual(at + 30_000)
+    expect((await db.pendingSyncChanges.toArray()).some(row => row.entityId === note.id)).toBe(true)
+    expect((await db.notes.get(note.id))?.contentMd).toBe('Local change')
+  })
+
+  it('does not send a second queued retry when the first recovery attempt fails', async () => {
+    await ensureRxdbSyncReady()
+    const retryAt = Date.now() - 1000
+    await db.syncState.update('cloud-sync', { rateLimit: { accountId: 'test-account', retryAt } })
+    fetchMock.mockImplementation(async () => Response.json({}, { status: 503 }))
+    const first = runRxdbSyncCycle(undefined, retryAt)
+    const second = runRxdbSyncCycle(undefined, retryAt)
+    await expect(first).rejects.toThrow('503')
+    const count = fetchMock.mock.calls.length
+    expect(count).toBeGreaterThan(0)
+    await second
+    expect(fetchMock).toHaveBeenCalledTimes(count)
+    expect((await db.syncState.get('cloud-sync'))?.status).toBe('error')
+  })
+
+  it('retains a newer deadline written while a previous pull was still in flight', async () => {
+    await ensureRxdbSyncReady()
+    const rateLimit = { accountId: 'test-account', retryAt: Date.now() + 55_000 }
+    fetchMock.mockImplementation(async () => {
+      await db.syncState.update('cloud-sync', { rateLimit, status: 'error', lastCloudConfirmedAt: 123 })
+      return Response.json({ documents: [], checkpoint: null, conflicts: [], blobs: [] })
+    })
+    await expect(runRxdbSyncCycle(['tasks'])).rejects.toThrow('429')
+    expect(await db.syncState.get('cloud-sync')).toMatchObject({ rateLimit, status: 'error', lastCloudConfirmedAt: 123 })
+  })
+
+  it('retries an interrupted deadline write without dropping the wait', async () => {
+    await ensureRxdbSyncReady()
+    const put = db.syncState.put.bind(db.syncState)
+    let failed = false
+    vi.spyOn(db.syncState, 'put').mockImplementation(value => {
+      if (!failed && value.rateLimit) {
+        failed = true
+        throw new Error('Write interrupted')
+      }
+      return put(value)
+    })
+    fetchMock.mockImplementation(async () => Response.json({ retryAfterSeconds: 30 }, { status: 429 }))
+    await expect(runRxdbSyncCycle(['tasks'])).rejects.toThrow('429')
+    expect(failed).toBe(true)
+    expect((await db.syncState.get('cloud-sync'))?.rateLimit?.retryAt).toBeGreaterThan(Date.now())
+  })
+
+  it('forces a full pull before confirming the first partial request after a rate limit', async () => {
+    await ensureRxdbSyncReady()
+    const expired = { accountId: 'test-account', retryAt: Date.now() - 1000 }
+    await db.syncState.update('cloud-sync', { rateLimit: expired, lastCloudConfirmedAt: 123, cloudConfirmedAccountId: 'test-account' })
+    const pulled = new Set<string>()
+    fetchMock.mockImplementation(async (_, init) => {
+      const body = JSON.parse(String(init?.body))
+      pulled.add(body.entityType)
+      return Response.json({ documents: [], checkpoint: null, conflicts: [], blobs: [] })
+    })
+    await runRxdbSyncCycle(['tasks'])
+    expect(pulled.has('notes')).toBe(true)
+    expect(pulled.has('tasks')).toBe(true)
+    const state = await db.syncState.get('cloud-sync')
+    expect(state?.lastCloudConfirmedAt).toBeGreaterThan(123)
+    expect(state?.rateLimit).toBeFalsy()
+    const count = fetchMock.mock.calls.length
+    await runRxdbSyncCycle(undefined, expired.retryAt)
+    expect(fetchMock).toHaveBeenCalledTimes(count)
+  })
+
   it('stops launching entities on 401, shows one error, and retains pending local edits', async () => {
     const { SYNC_AUTH_REQUIRED } = await import('./auth')
     await db.pendingSyncChanges.add({ accountId: 'test-account', entityType: 'notes', entityId: 'local', op: 'upsert', payload: { id: 'local', title: 'Keep me', updatedAt: 1, createdAt: 1 }, createdAt: 1 } as never)

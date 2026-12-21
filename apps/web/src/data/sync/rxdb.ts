@@ -7,7 +7,8 @@ import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie'
 import { db } from '../db'
 import { createBlobMap, decodeSyncPayload, encodeSyncPayload } from './content'
 import { dispatchSyncDataUpdated, SYNC_ENTITY_TABLES, SYNC_STATUS_CHANGED_EVENT } from './constants'
-import { syncApi } from './client'
+import { syncApi, type SyncRequestGate } from './client'
+import { accountRetryAt, SYNC_RATE_LIMITED, SyncRateLimitError } from './rateLimit'
 import { getAuth } from '../../store/auth'
 import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
 import { runDomainEventProjections } from '../events/projections'
@@ -71,7 +72,7 @@ const emitWindowEvent = (eventName: string) => {
   window.dispatchEvent(new Event(eventName))
 }
 
-const buildStatePatch = async (patch: Partial<SyncState>) => {
+const buildStatePatch = async (patch: Partial<SyncState>, finish?: { retryAt: number; full: boolean }) => {
   const next = await db.transaction('rw', [db.syncState, db.pendingSyncChanges], async () => {
     const current = await db.syncState.get('cloud-sync')
     const timestamp = now()
@@ -96,6 +97,21 @@ const buildStatePatch = async (patch: Partial<SyncState>) => {
       createdAt: current?.createdAt ?? timestamp,
       id: 'cloud-sync',
       updatedAt: timestamp,
+    }
+    // Multiple in-flight responses may arrive in reverse order. Never
+    // shorten a newer window or confirm through a concurrent tab's 429.
+    if (patch.rateLimit && current?.rateLimit?.accountId === patch.rateLimit.accountId
+      && current.rateLimit.retryAt > patch.rateLimit.retryAt) next.rateLimit = current.rateLimit
+    if (finish) {
+      if (!isCycleAccountCurrent()) throw new Error('Sync account changed')
+      const retryAt = accountRetryAt(current, cycleAccountId)
+      if (retryAt && retryAt !== finish.retryAt) throw new SyncRateLimitError(retryAt)
+      if (retryAt) next.rateLimit = null
+      if (patch.status === 'idle' && !pending.length && !next.pendingRemoteRecordCount && !next.pendingBlobPush && !next.missingBlobPull
+        && (finish.full || (next.lastCloudConfirmedAt && next.cloudConfirmedAccountId === cycleAccountId))) {
+        next.lastCloudConfirmedAt = timestamp
+        next.cloudConfirmedAccountId = cycleAccountId
+      }
     }
     await db.syncState.put(next)
     return next
@@ -513,13 +529,13 @@ const seedCollectionFromDexie = async (entityType: SyncEntityType, collection: R
   return { retryIds, interrupted: new Map(Object.entries(recovery?.changes ?? {})) }
 }
 
-const pullHandler = async (entityType: SyncEntityType, checkpoint: RxdbCheckpoint | undefined, batchSize: number) => {
+const pullHandler = async (entityType: SyncEntityType, checkpoint: RxdbCheckpoint | undefined, batchSize: number, gate: SyncRequestGate, signal: AbortSignal) => {
   if (!isCycleAccountCurrent()) throw new Error('Sync account changed')
   const response = await syncApi.rxdbPull({
     entityType,
     checkpoint: checkpoint ?? null,
     limit: batchSize,
-  })
+  }, gate, signal)
   const blobMap = createBlobMap(response.blobs)
   const documents: SyncDocument[] = []
   let invalidDocument = false
@@ -549,7 +565,7 @@ const pullHandler = async (entityType: SyncEntityType, checkpoint: RxdbCheckpoin
 }
 
 const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>, signal: AbortSignal,
-  deferred: Map<string, SyncDocument>, accepted: AcceptedPushes) => {
+  deferred: Map<string, SyncDocument>, accepted: AcceptedPushes, gate: SyncRequestGate) => {
   if (!isCycleAccountCurrent()) throw new Error('Sync account changed')
   // Snapshot operation IDs before the request: a later edit must never be ACKed
   // merely because a previous state of the same record reached the cloud.
@@ -585,11 +601,12 @@ const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>,
     }),
   )
 
+  if (signal.aborted || !isCycleAccountCurrent()) throw new Error('Sync account changed')
   const response = await syncApi.rxdbPush({
     entityType,
     rows: encodedRows,
     blobs: Array.from(blobMap.values()),
-  })
+  }, gate, signal)
   if (signal.aborted || !isCycleAccountCurrent()) throw new Error('Sync account changed')
   const conflictBlobMap = createBlobMap(response.blobs)
   const conflicts: SyncDocument[] = []
@@ -649,7 +666,7 @@ const acknowledgeOutbox = async (entityType: SyncEntityType, document: SyncDocum
     await db.pendingSyncChanges.bulkDelete(ids)
 }
 
-const syncEntity = async (entityType: SyncEntityType) =>
+const syncEntity = async (entityType: SyncEntityType, gate: SyncRequestGate) =>
   withCollection(entityType, async (collection, accepted) => {
     const controller = new AbortController()
     const { retryIds, interrupted } = await seedCollectionFromDexie(entityType, collection)
@@ -674,7 +691,7 @@ const syncEntity = async (entityType: SyncEntityType) =>
       pull: {
         batchSize: RXDB_SYNC_BATCH_SIZE,
         handler: async (checkpoint: RxdbCheckpoint | undefined, batchSize: number) => {
-          const page = await pullHandler(entityType, checkpoint, batchSize)
+          const page = await pullHandler(entityType, checkpoint, batchSize, gate, controller.signal)
           if (page.documents.length) {
             const updated = await trackRemoteApplies(entityType, page.documents, controller.signal)
             for (const id of updated) tracked.add(id)
@@ -692,7 +709,7 @@ const syncEntity = async (entityType: SyncEntityType) =>
       },
       push: {
         batchSize: RXDB_SYNC_BATCH_SIZE,
-        handler: (rows: Array<RxdbPushRow>) => pushHandler(entityType, rows, controller.signal, deferredNotes, accepted),
+        handler: (rows: Array<RxdbPushRow>) => pushHandler(entityType, rows, controller.signal, deferredNotes, accepted, gate),
       },
     } as never)
 
@@ -816,18 +833,35 @@ export const ensureRxdbSyncReady = async () =>
     syncValidationErrors = []
   })
 
-export const runRxdbSyncCycle = async (requestedEntities?: SyncEntityType[]) =>
+export const runRxdbSyncCycle = async (requestedEntities?: SyncEntityType[], retryTicket?: number) =>
   runQueued(async () => {
     cycleAccountId = getAuth()?.user?.id ?? null
     cycleAccessToken = getAuth()?.accessToken
     await handoffPendingSyncChanges()
-    await ensureSyncStateReady()
+    const ready = await ensureSyncStateReady()
     syncValidationErrors = []
 
     if (!getAuth()?.accessToken) {
       const error = new SyncAuthError()
       await setStatus('error', error.message)
       throw error
+    }
+
+    // Check after acquiring the account lock: a different tab may have
+    // received a 429 or already completed the scheduled retry while we waited.
+    const retryAt = accountRetryAt(ready, cycleAccountId)
+    if (retryAt > now()) throw new SyncRateLimitError(retryAt)
+    if (retryTicket && (retryTicket !== retryAt || ready.rateLimit?.claimed)) return false
+    // Claim a single automatic attempt, even if the next failure is a 5xx.
+    // Keep the marker for a full catch-up on the next ordinary cycle.
+    if (retryAt && !ready.rateLimit?.claimed) {
+      const claimed = await db.transaction('rw', db.syncState, async () => {
+        const current = await db.syncState.get('cloud-sync')
+        if (!current?.rateLimit || accountRetryAt(current, cycleAccountId) !== retryAt || current.rateLimit.claimed) return false
+        await db.syncState.update('cloud-sync', { rateLimit: { ...current.rateLimit, claimed: true } })
+        return true
+      })
+      if (!claimed) return false
     }
 
     // No remote request can succeed in a known-offline browser. Keep RxDB's local
@@ -838,6 +872,18 @@ export const runRxdbSyncCycle = async (requestedEntities?: SyncEntityType[]) =>
       throw new Error(message)
     }
 
+    const owner = cycleAccountId
+    let persistedUntil = 0
+    const gate: SyncRequestGate = {
+      blocked: false, retryAt: 0,
+      async onLimit(until) {
+        if (!owner || getAuth()?.user?.id !== owner || rxdbResetRequested) return
+        // Persist before RxDB wraps the error, including if the tab reloads
+        // while the other workers are still draining.
+        await buildStatePatch({ status: 'error', lastError: SYNC_RATE_LIMITED, rateLimit: { accountId: owner, retryAt: until } })
+        persistedUntil = Math.max(persistedUntil, until)
+      },
+    }
     await setStatus('syncing')
     const entityErrors: string[] = []
     let authFailed = false
@@ -849,16 +895,18 @@ export const runRxdbSyncCycle = async (requestedEntities?: SyncEntityType[]) =>
     const dirty = (await db.pendingSyncChanges.toArray()).map(change => change.entityType)
     const recovery = (await db.syncState.get('cloud-sync'))?.pendingRemoteApplies
     for (const type of SYNC_ENTITY_TYPES) if (recovery?.[type]) dirty.push(type)
-    const queue = requestedEntities
+    // A failed pull may not have returned any documents. A change-only
+    // cycle cannot establish confirmation for the skipped collections.
+    const queue = requestedEntities && !retryAt
       ? [...new Set([...requestedEntities, ...dirty])].filter(entity => SYNC_ENTITY_TYPES.includes(entity))
       : [...SYNC_ENTITY_TYPES]
     const runWorker = async () => {
       while (queue.length > 0) {
-        if (rxdbResetRequested || authFailed) return
+        if (rxdbResetRequested || authFailed || gate.blocked) return
         const entityType = queue.shift()
         if (!entityType) return
         try {
-          await syncEntity(entityType)
+          await syncEntity(entityType, gate)
         } catch (error) {
           if (isSyncAuthError(error)) authFailed = true
           else entityErrors.push(`${entityType}: ${extractSyncErrorMessage(error)}`)
@@ -872,11 +920,14 @@ export const runRxdbSyncCycle = async (requestedEntities?: SyncEntityType[]) =>
 
     if (rxdbResetRequested) return
 
+    // Retry a failed state write before relying on the durable deadline.
+    if (gate.retryAt > persistedUntil) await gate.onLimit(gate.retryAt)
     if (authFailed) {
       const error = new SyncAuthError()
       await setStatus('error', error.message)
       throw error
     }
+    if (gate.retryAt) throw new SyncRateLimitError(gate.retryAt)
     const errors = [...new Set([...entityErrors, ...syncValidationErrors])]
     if (errors.length > 0) {
       const message = errors.join('; ')
@@ -887,17 +938,12 @@ export const runRxdbSyncCycle = async (requestedEntities?: SyncEntityType[]) =>
     const openConflicts = typeof accountId === 'string' && accountId
       ? await listOpenSyncConflicts(accountId)
       : []
-    if (openConflicts.length > 0) {
-      await setStatus('blocked', `${openConflicts.length} sync conflict${openConflicts.length === 1 ? '' : 's'} need review`)
-      return
-    }
-    await setStatus('idle')
-    const pending = await db.pendingSyncChanges.count()
-    const state = await db.syncState.get('cloud-sync')
-    if (isCycleAccountCurrent() && pending === 0 && !state?.pendingRemoteRecordCount && !state?.pendingBlobPush && !state?.missingBlobPull
-      && (!requestedEntities || (state?.lastCloudConfirmedAt && state.cloudConfirmedAccountId === accountId))) {
-      await buildStatePatch({ lastCloudConfirmedAt: now(), cloudConfirmedAccountId: accountId })
-    }
+    if (!isCycleAccountCurrent()) throw new Error('Sync account changed')
+    // Clear the consumed deadline and update confirmation in one transaction.
+    await buildStatePatch(openConflicts.length ? {
+      status: 'blocked',
+      lastError: `${openConflicts.length} sync conflict${openConflicts.length === 1 ? '' : 's'} need review`,
+    } : { status: 'idle', lastError: null }, { retryAt, full: !requestedEntities || !!retryAt })
   })
 
 export const enqueueRxdbSyncChange = async <T extends SyncEntityType>(
