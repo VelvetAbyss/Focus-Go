@@ -5,7 +5,14 @@ type UseAddInputComposerOptions = {
 }
 
 export const useAddInputComposer = ({ onSubmit }: UseAddInputComposerOptions) => {
-  const [value, setValue] = useState('')
+  const [value, updateValue] = useState('')
+  const revision = useRef(0)
+  const pending = useRef(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const setValue = useCallback((next: string) => {
+    revision.current++
+    updateValue(next)
+  }, [])
   const [isShaking, setIsShaking] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -22,22 +29,39 @@ export const useAddInputComposer = ({ onSubmit }: UseAddInputComposerOptions) =>
   }, [])
 
   const submit = useCallback(async () => {
+    if (pending.current) return false
     if (!canSubmit) {
       triggerShake()
       inputRef.current?.focus()
       return false
     }
 
-    await onSubmit(trimmedValue)
-    setValue('')
-    requestAnimationFrame(() => inputRef.current?.focus())
-    return true
-  }, [canSubmit, onSubmit, trimmedValue, triggerShake])
+    const submitted = revision.current
+    pending.current = true
+    setIsSubmitting(true)
+    try {
+      await onSubmit(trimmedValue)
+      // Typing again or switching dates starts a new draft, even for identical text.
+      if (revision.current !== submitted) return false
+      setValue('')
+      const cleared = revision.current
+      requestAnimationFrame(() => {
+        if (revision.current === cleared && document.activeElement === document.body) {
+          inputRef.current?.focus()
+        }
+      })
+      return true
+    } finally {
+      pending.current = false
+      setIsSubmitting(false)
+    }
+  }, [canSubmit, onSubmit, setValue, trimmedValue, triggerShake])
 
   return {
     value,
     setValue,
-    canSubmit,
+    canSubmit: canSubmit && !isSubmitting,
+    isSubmitting,
     isShaking,
     clearShake,
     inputRef,

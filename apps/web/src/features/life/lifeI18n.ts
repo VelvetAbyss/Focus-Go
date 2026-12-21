@@ -288,6 +288,9 @@ export type LifeKey =
   | 'life.trips.detail.stayHint'
   | 'life.trips.detail.foodHint'
   | 'life.trips.detail.firstRestaurant'
+  | 'life.trips.detail.dayDate'
+  | 'life.trips.detail.dayLabel'
+  | 'life.trips.activity.unscheduled'
   | 'life.trips.detail.dayOptions'
   | 'life.trips.detail.notesHint'
   | 'life.trips.detail.planned'
@@ -742,6 +745,9 @@ const en: Record<LifeKey, string> = {
   'life.trips.detail.stayHint': 'No stays yet. Add a hotel with check-in and check-out dates.',
   'life.trips.detail.foodHint': 'Save a restaurant with its neighborhood and cuisine.',
   'life.trips.detail.firstRestaurant': 'Add first restaurant',
+  'life.trips.detail.dayDate': 'Date',
+  'life.trips.detail.dayLabel': 'Day label',
+  'life.trips.activity.unscheduled': 'Time pending',
   'life.trips.detail.dayOptions': 'Day options',
   'life.trips.detail.notesHint': 'Write notes in plain text or Markdown.',
   'life.trips.detail.planned': 'Budget limit',
@@ -1191,6 +1197,9 @@ const zh: Record<LifeKey, string> = {
   'life.trips.detail.stayHint': '尚未添加住宿。填写酒店名称、入住日期和离店日期。',
   'life.trips.detail.foodHint': '记下想去的餐厅、街区与菜系。',
   'life.trips.detail.firstRestaurant': '添加第一家餐厅',
+  'life.trips.detail.dayDate': '日期',
+  'life.trips.detail.dayLabel': '当日主题',
+  'life.trips.activity.unscheduled': '时间待定',
   'life.trips.detail.dayOptions': '当日操作',
   'life.trips.detail.notesHint': '记录行程备忘，支持纯文本和 Markdown。',
   'life.trips.detail.planned': '预算上限',
