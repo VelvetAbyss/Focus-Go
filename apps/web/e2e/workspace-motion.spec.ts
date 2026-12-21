@@ -843,3 +843,34 @@ test('trip journal traps focus and action menus fit narrow and short screens', a
   await journal.click()
   await expect(dialog.getByRole('textbox').first()).toHaveValue('Evening walk')
 })
+
+test('desktop sidebar fits default links at laptop heights and keeps focus during resize', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/note')
+  const nav = page.locator('.focus-sidebar__nav:not(.focus-sidebar__nav--system)')
+  const toggle = page.locator('.focus-sidebar__toggle')
+  await expect(nav.locator('a[href="/labs"]')).toBeVisible()
+  for (const height of [800, 768, 720]) {
+    await page.setViewportSize({ width: 1280, height })
+    for (const expanded of [true, false]) {
+      if (await toggle.getAttribute('aria-expanded') !== String(expanded)) await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', String(expanded))
+      await expect.poll(() => nav.evaluate(el => {
+        const bounds = el.getBoundingClientRect()
+        return [...el.querySelectorAll('a')].every(a => {
+          const r = a.getBoundingClientRect()
+          return r.top >= bounds.top + 4 && r.bottom <= bounds.bottom - 4 && r.height >= 34
+            && a.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        })
+      })).toBe(true)
+    }
+  }
+  await toggle.click()
+  await page.setViewportSize({ width: 1280, height: 520 })
+  await page.goto('/labs')
+  const search = page.locator('.focus-sidebar__search')
+  await search.focus()
+  await page.setViewportSize({ width: 1280, height: 501 })
+  await expect(search).toBeFocused()
+  await expect(search).toBeInViewport({ ratio: 1 })
+})

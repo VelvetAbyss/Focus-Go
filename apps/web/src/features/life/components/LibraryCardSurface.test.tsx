@@ -30,7 +30,9 @@ describe('LibraryCardSurface', () => {
           model={buildLibraryPresentationModel([])}
           books={[]}
           selectedBook={null}
-          selectedBookId={null}
+          visibleBooks={[]}
+          shelf="all"
+          onShelfChange={() => {}}
           open={false}
           loading
           query=""
@@ -63,7 +65,9 @@ describe('LibraryCardSurface', () => {
           model={buildLibraryPresentationModel([item])}
           books={[item]}
           selectedBook={item}
-          selectedBookId={item.id}
+          visibleBooks={[item]}
+          shelf="all"
+          onShelfChange={() => {}}
           open={false}
           loading={false}
           query=""
@@ -98,7 +102,9 @@ describe('LibraryCardSurface', () => {
           model={buildLibraryPresentationModel([])}
           books={[]}
           selectedBook={null}
-          selectedBookId={null}
+          visibleBooks={[]}
+          shelf="all"
+          onShelfChange={() => {}}
           open={false}
           loading={false}
           query="creative"

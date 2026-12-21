@@ -380,6 +380,9 @@ export type LifeKey =
   | 'life.library.bookCount'
   | 'life.library.searchPlaceholder'
   | 'life.library.searchResults'
+  | 'life.library.filter'
+  | 'life.library.noMatches'
+  | 'life.library.showAll'
   | 'life.library.all'
   | 'life.library.add'
   | 'life.library.added'
@@ -843,6 +846,9 @@ const en: Record<LifeKey, string> = {
   'life.library.bookCount': '{{count}} books',
   'life.library.searchPlaceholder': 'Title, author, or ISBN...',
   'life.library.searchResults': 'Search Results',
+  'life.library.filter': 'Filter by reading status',
+  'life.library.noMatches': 'No books with this status',
+  'life.library.showAll': 'Show all books',
   'life.library.all': 'All',
   'life.library.add': 'Add',
   'life.library.added': 'Added',
@@ -1301,6 +1307,9 @@ const zh: Record<LifeKey, string> = {
   'life.library.bookCount': '{{count}} 本书',
   'life.library.searchPlaceholder': '书名、作者或 ISBN...',
   'life.library.searchResults': '搜索结果',
+  'life.library.filter': '按阅读状态筛选',
+  'life.library.noMatches': '这个分类里还没有书',
+  'life.library.showAll': '查看全部书籍',
   'life.library.all': '全部',
   'life.library.add': '添加',
   'life.library.added': '已添加',

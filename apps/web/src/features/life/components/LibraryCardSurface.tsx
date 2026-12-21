@@ -1,6 +1,6 @@
 import { BookMarked, BookOpen, CheckCheck, ChevronRight, Clock, Plus, Search, Trash2, X } from 'lucide-react'
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Dialog from '../../../shared/ui/Dialog'
 import ImeTextarea from '../../../shared/ui/ImeTextarea'
 import { AppNumber } from '../../../shared/ui/AppNumber'
@@ -21,7 +21,9 @@ type Props = {
   model: LibraryPresentationModel
   books: BookItem[]
   selectedBook: BookItem | null
-  selectedBookId: string | null
+  visibleBooks: BookItem[]
+  shelf: 'all' | BookItem['status']
+  onShelfChange: (shelf: 'all' | BookItem['status']) => void
   open: boolean
   loading: boolean
   query: string
@@ -37,7 +39,7 @@ type Props = {
   onClearResults: () => void
   onSelectBook: (id: string) => void
   onAddBook: (id: string) => void
-  onPatchBook: (patch: Partial<BookItem>) => void
+  onPatchBook: (patch: Partial<BookItem>) => Promise<void> | void
   onRemoveBook: (id: string) => void
 }
 
@@ -114,11 +116,50 @@ const CardRow = ({ book }: { book: LibraryPresentationModel['previewRows'][numbe
   </div>
 )
 
+const BookProgress = ({ book, onChange }: { book: BookItem; onChange: (progress: number) => Promise<void> | void }) => {
+  const { t } = useLifeI18n()
+  const [preview, setPreview] = useState<number | null>(null)
+  const [pending, setPending] = useState<number | null>(null)
+  const latest = useRef(0)
+  const progress = preview ?? pending ?? book.progress
+  const commit = async (value: number) => {
+    const request = ++latest.current
+    setPending(value)
+    try {
+      await onChange(value)
+    } finally {
+      if (request === latest.current) setPending(null)
+    }
+  }
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <p style={{ ...inter(11, 500, mutedText), letterSpacing: '0.07em', textTransform: 'uppercase' }}>{t('life.library.readingProgress')}</p>
+        <span style={inter(12, 600)}>{progress}%</span>
+      </div>
+      <ProgressTrack
+        value={progress}
+        onPreview={setPreview}
+        onChange={commit}
+        label={t('life.library.readingProgress')}
+        showLabel={false}
+        color={statusConfig[book.status].color}
+      />
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+        <span style={inter(10, 400, 'var(--text-tertiary)')}>0%</span>
+        <span style={inter(10, 400, 'var(--text-tertiary)')}>50%</span>
+        <span style={inter(10, 400, 'var(--text-tertiary)')}>100%</span>
+      </div>
+    </div>
+  )
+}
+
 const SidebarBookItem = ({ book, selected, onClick, onRemove }: { book: BookItem; selected: boolean; onClick: () => void; onRemove: (id: string) => void }) => (
   <div className="life-sidebar-item">
     <button
       type="button"
       onClick={onClick}
+      aria-current={selected}
       style={{
         width: '100%',
         display: 'flex',
@@ -170,7 +211,9 @@ export const LibraryCardSurface = ({
   model,
   books,
   selectedBook,
-  selectedBookId,
+  visibleBooks,
+  shelf,
+  onShelfChange,
   open,
   loading,
   query,
@@ -193,6 +236,19 @@ export const LibraryCardSurface = ({
   const sidebarRef = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const openButton = useRef<HTMLButtonElement>(null)
+  const lastControl = useRef<HTMLElement | null>(null)
+
+  // Moving a book to another shelf can remove the focused slider or button.
+  useLayoutEffect(() => {
+    const panel = sidebarRef.current
+    if (!open || !panel || !lastControl.current || lastControl.current.isConnected) return
+    lastControl.current = null
+    if (document.activeElement !== document.body || panel.closest('[inert]')) return
+    const target = panel.querySelector<HTMLElement>('[aria-current="true"]')
+      ?? panel.querySelector<HTMLElement>('.life-library-filters [aria-pressed="true"]')
+      ?? searchInput.current
+    target?.focus()
+  })
 
   useEffect(() => {
     if (!open) return
@@ -233,7 +289,12 @@ export const LibraryCardSurface = ({
   const wantToReadCount = books.filter((book) => book.status === 'want-to-read').length
   const previewBooks = model.previewRows
 
-  const filteredBooks = useMemo(() => books, [books])
+  const filters = [
+    { key: 'all', label: t('life.library.all'), count: books.length },
+    { key: 'reading', label: t('life.library.reading'), count: readingCount },
+    { key: 'finished', label: t('life.library.finished'), count: finishedCount },
+    { key: 'want-to-read', label: t('life.library.wantToRead'), count: wantToReadCount },
+  ] as const
 
   return (
     <>
@@ -368,7 +429,7 @@ export const LibraryCardSurface = ({
             </button>
           </div>
 
-          <div className="life-detail-split" style={{ display: 'flex', minHeight: 0, flex: 1 }}>
+          <div className="life-detail-split life-library-split" onFocusCapture={event => { lastControl.current = event.target }} style={{ display: 'flex', minHeight: 0, flex: 1 }}>
             <div ref={sidebarRef} style={{ width: 300, display: 'flex', flexDirection: 'column', flexShrink: 0, borderRight: `1px solid ${subtleBorder}`, background: 'var(--bg-muted)' }}>
               <div style={{ padding: '20px 16px 12px' }}>
                 <form
@@ -449,63 +510,37 @@ export const LibraryCardSurface = ({
 
               {error ? <p role="status" style={{ ...inter(12, 400, 'var(--tone-urgent)'), padding: '0 20px 12px' }}>{error}</p> : null}
 
-              <div style={{ padding: '0 16px 12px' }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {[
-                    { key: 'all', label: t('life.library.all'), count: books.length },
-                    { key: 'reading', label: t('life.library.reading'), count: readingCount },
-                    { key: 'finished', label: t('life.library.finished'), count: finishedCount },
-                    { key: 'want-to-read', label: t('life.library.wantToRead'), count: wantToReadCount },
-                  ].map((item, index) => (
-                    <div
-                      key={item.key}
-                      style={{
-                        ...inter(11, 500, index === 0 ? ink : mutedText),
-                        padding: '4px 10px',
-                        borderRadius: 999,
-                        background: index === 0 ? 'color-mix(in srgb, var(--text-primary) 8%, transparent)' : 'transparent',
-                        border: index === 0 ? '1px solid color-mix(in srgb, var(--text-primary) 10%, transparent)' : '1px solid transparent',
-                      }}
+              {books.length > 0 && (
+                <div role="group" className="life-library-filters" lang={language} aria-label={t('life.library.filter')}>
+                  {filters.map(({ key, label, count }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={shelf === key}
+                      onClick={() => onShelfChange(key)}
                     >
-                      {item.label} {item.count}
-                    </div>
+                      {label} <span>{count}</span>
+                    </button>
                   ))}
                 </div>
-              </div>
-
-              <div style={{ minHeight: 0, flex: 1, overflowY: 'auto', padding: '0 12px 16px' }}>
-                {loading ? (
-                  <LifePanelLoader />
-                ) : filteredBooks.length === 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '48px 24px', textAlign: 'center' }}>
-                    <div style={{ width: 56, height: 56, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 20, borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 5%, transparent)' }}>
-                      <BookOpen size={20} color="color-mix(in srgb, var(--text-primary) 25%, transparent)" />
-                    </div>
-                    <p style={{ ...playfair(16, 500, 'color-mix(in srgb, var(--text-primary) 60%, transparent)'), marginBottom: 6 }}>{t('life.library.shelfEmpty')}</p>
-                    <p style={{ ...inter(12, 400, 'var(--text-tertiary)'), lineHeight: 1.65, marginBottom: 16 }}>{t('life.library.searchAbove')}</p>
-                    <button type="button" onClick={onSearch} style={{ ...inter(12, 500), display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 999, background: 'color-mix(in srgb, var(--text-primary) 7%, transparent)', border: '1px solid color-mix(in srgb, var(--text-primary) 12%, transparent)', cursor: 'pointer' }}>
-                      <Search size={12} />
-                      <span>{t('life.library.searchForBooks')}</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {filteredBooks.map((book) => (
-                      <SidebarBookItem key={book.id} book={book} selected={selectedBookId === book.id} onClick={() => onSelectBook(book.id)} onRemove={onRemoveBook} />
-                    ))}
-                  </div>
-                )}
-              </div>
+              )}
+              {loading ? <LifePanelLoader /> : visibleBooks.length > 0 && (
+                <div className="life-library-rows" key={shelf}>
+                  {visibleBooks.map(book => (
+                    <SidebarBookItem key={book.id} book={book} selected={selectedBook?.id === book.id} onClick={() => onSelectBook(book.id)} onRemove={onRemoveBook} />
+                  ))}
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', minWidth: 0, minHeight: 0, flex: 1, flexDirection: 'column', overflow: 'hidden' }}>
               {selectedBook ? (
-                <div style={{ display: 'flex', minHeight: 0, flex: 1, flexDirection: 'column', overflowY: 'auto' }}>
-                  <div style={{ position: 'relative', display: 'flex', gap: 32, padding: '40px 40px 32px', borderBottom: `1px solid ${subtleBorder}` }}>
+                <div key={selectedBook.id} className="life-library-book">
+                  <div className="life-library-heading">
                     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', opacity: 0.07 }}>
                       {selectedBook.coverUrl ? <img src={selectedBook.coverUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(24px)', transform: 'scale(1.1)' }} /> : null}
                     </div>
-                    <div style={{ position: 'relative', width: 110, height: 158, flexShrink: 0, overflow: 'hidden', borderRadius: 5, boxShadow: '0 3px 10px rgb(0 0 0 / 12%)' }}>
+                    <div className="life-library-cover">
                       <Cover title={selectedBook.title} src={selectedBook.coverUrl} large />
                     </div>
                     <div style={{ position: 'relative', display: 'flex', minWidth: 0, flex: 1, flexDirection: 'column', justifyContent: 'flex-end' }}>
@@ -529,7 +564,7 @@ export const LibraryCardSurface = ({
                     </div>
                   </div>
 
-                  <div style={{ padding: '24px 40px', borderBottom: `1px solid ${subtleBorder}` }}>
+                  <div className="life-library-section">
                     <div className="life-library-status" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
                       <p style={{ ...inter(11, 500, mutedText), marginRight: 8, letterSpacing: '0.07em', textTransform: 'uppercase' }}>{t('life.library.status')}</p>
                       {(['want-to-read', 'reading', 'finished'] as BookItem['status'][]).map((status) => {
@@ -561,33 +596,15 @@ export const LibraryCardSurface = ({
                       })}
                     </div>
 
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <p style={{ ...inter(11, 500, mutedText), letterSpacing: '0.07em', textTransform: 'uppercase' }}>{t('life.library.readingProgress')}</p>
-                        <span style={inter(12, 600)}>{selectedBook.progress}%</span>
-                      </div>
-                      <ProgressTrack
-                        value={selectedBook.progress}
-                        onChange={(progress) => onPatchBook({ progress })}
-                        label={t('life.library.readingProgress')}
-                        showLabel={false}
-                        color={statusConfig[selectedBook.status].color}
-                      />
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-                        <span style={inter(10, 400, 'var(--text-tertiary)')}>0%</span>
-                        <span style={inter(10, 400, 'var(--text-tertiary)')}>50%</span>
-                        <span style={inter(10, 400, 'var(--text-tertiary)')}>100%</span>
-                      </div>
-                    </div>
+                    <BookProgress book={selectedBook} onChange={progress => onPatchBook({ progress })} />
                   </div>
 
-                  <div style={{ padding: '24px 40px', borderBottom: `1px solid ${subtleBorder}` }}>
+                  <div className="life-library-section">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                       <span style={{ color: mutedText }}><BookMarked size={13} /></span>
                       <p style={{ ...inter(11, 500, mutedText), letterSpacing: '0.07em', textTransform: 'uppercase' }}>{t('life.library.myReflection')}</p>
                     </div>
                     <ImeTextarea
-                      key={selectedBook.id}
                       value={selectedBook.reflection ?? ''}
                       onChange={(val) => onPatchBook({ reflection: val })}
                       placeholder={language === 'zh' ? '记下打动你的一句话，或读完后想继续探索的问题…' : 'A passage, a thought, a question this book left open…'}
@@ -609,7 +626,7 @@ export const LibraryCardSurface = ({
                   </div>
 
                   {(selectedBook.description || selectedBook.summary) ? (
-                    <div style={{ padding: '24px 40px', borderBottom: `1px solid ${subtleBorder}` }}>
+                    <div className="life-library-section">
                       <p style={{ ...inter(11, 500, mutedText), letterSpacing: '0.07em', textTransform: 'uppercase', marginBottom: 12 }}>{t('life.library.aboutBook')}</p>
                       {selectedBook.summary ? <p style={{ ...playfair(14, 400, 'color-mix(in srgb, var(--text-primary) 75%, transparent)'), lineHeight: 1.65, marginBottom: 12 }}>"{selectedBook.summary}"</p> : null}
                       {selectedBook.description ? <p style={{ ...inter(13, 400, 'color-mix(in srgb, var(--text-primary) 60%, transparent)'), lineHeight: 1.75 }}>{selectedBook.description}</p> : null}
@@ -625,7 +642,7 @@ export const LibraryCardSurface = ({
                     </div>
                   ) : null}
 
-                  <div style={{ padding: '24px 40px' }}>
+                  <div className="life-library-section">
                     <button
                       type="button"
                       onClick={() => onRemoveBook(selectedBook.id)}
@@ -646,13 +663,18 @@ export const LibraryCardSurface = ({
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div style={{ display: 'flex', height: '100%', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '0 32px', textAlign: 'center' }}>
-                  <div style={{ width: 64, height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 24, borderRadius: 18, background: 'color-mix(in srgb, var(--text-primary) 5%, transparent)', border: `1px solid ${subtleBorder}` }}>
-                    <BookMarked size={22} color="color-mix(in srgb, var(--text-primary) 25%, transparent)" />
-                  </div>
-                  <p style={{ ...playfair(18, 500, 'var(--text-tertiary)'), marginBottom: 8 }}>{t('life.library.selectBook')}</p>
-                  <p style={{ ...inter(13, 400, 'var(--text-tertiary)'), lineHeight: 1.65, maxWidth: 280 }}>{t('life.library.selectBookDesc')}</p>
+              ) : !loading && (
+                <div className="life-library-empty">
+                  <BookOpen size={22} aria-hidden="true" />
+                  <p role="status">{t(books.length ? 'life.library.noMatches' : 'life.library.shelfEmpty')}</p>
+                  {books.length ? (
+                    <button type="button" onClick={() => onShelfChange('all')}>{t('life.library.showAll')}</button>
+                  ) : (
+                    <button type="button" onClick={() => searchInput.current?.focus()}>
+                      <Search size={14} aria-hidden="true" />
+                      {t('life.library.searchForBooks')}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
