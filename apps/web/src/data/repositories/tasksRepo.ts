@@ -97,7 +97,9 @@ export const tasksRepo = {
     if (!updated) return updated
     return applyStatusSideEffects(updated)
   },
-  listReminders: readScheduledTasks,
+  listReminders() {
+    return readScheduledTasks()
+  },
   async applyReminder(
     expected: Pick<TaskItem, 'id' | 'reminderAt' | 'reminderFiredAt' | 'reminderSnoozedUntil'>,
     action: { type: 'fire'; at: number } | { type: 'snooze'; until: number } | { type: 'complete' },
