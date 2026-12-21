@@ -13,6 +13,7 @@ const todayKey = toDateKey()
 const { diaryRepoMock, resetMock } = vi.hoisted(() => {
   const entries: DiaryEntry[] = []
   const mock = {
+    list: vi.fn(async () => [...entries]),
     listByRange: vi.fn(async () => [...entries]),
     listActive: vi.fn(async () => [...entries]),
     add: vi.fn(async (data: Omit<DiaryEntry, 'id' | 'createdAt' | 'updatedAt'>) => {
@@ -29,7 +30,8 @@ const { diaryRepoMock, resetMock } = vi.hoisted(() => {
       entries.push(entry)
       return entry
     }),
-    update: vi.fn(async (entry: DiaryEntry) => ({ ...entry, updatedAt: Date.now() })),
+    discardIfBlank: vi.fn(async () => null),
+    update: vi.fn<(entry: DiaryEntry, guard?: DiaryEditGuard) => Promise<DiaryEntry>>(async entry => ({ ...entry, updatedAt: Date.now() })),
     softDeleteById: vi.fn(async () => null),
     getByDate: vi.fn(async () => undefined),
   }
@@ -37,7 +39,7 @@ const { diaryRepoMock, resetMock } = vi.hoisted(() => {
 })
 
 vi.mock('../../../data/repositories/diaryRepo', () => ({
-  diaryRepo: diaryRepoMock,
+  diaryRepo: { ...diaryRepoMock, replay: diaryRepoMock.update },
 }))
 
 vi.mock('../../../shared/i18n/useI18n', async () => {
@@ -61,6 +63,8 @@ vi.mock('../components/DiaryEditor', () => ({
 }))
 
 import DiaryPage from './DiaryPage'
+import { prepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
+import { unsavedDiaryEdits, type DiaryEditGuard } from '../unsavedDiaryEdits'
 
 const renderPage = () =>
   render(
@@ -111,14 +115,52 @@ describe('DiaryPage', () => {
     renderPage()
     fireEvent.click(await screen.findByText('Original'))
     fireEvent.change(await screen.findByTestId('diary-editor'), { target: { value: 'Still here' } })
-    await waitFor(() => expect(localStorage.getItem('focusgo.diary.unsavedEdit')).toContain('Still here'))
+    await waitFor(() => expect(unsavedDiaryEdits.list()[0]?.patch.contentMd).toBe('Still here'))
     fireEvent.click(screen.getByText('Second'))
     await waitFor(() => expect(screen.getByTestId('diary-editor')).toHaveValue('Second'))
     fireEvent.click(screen.getByText('Original'))
     await waitFor(() => expect(screen.getByTestId('diary-editor')).toHaveValue('Still here'))
     fireEvent.change(screen.getByTestId('diary-editor'), { target: { value: 'Saved now' } })
-    await waitFor(() => expect(localStorage.getItem('focusgo.diary.unsavedEdit')).toBeNull())
+    await waitFor(() => expect(unsavedDiaryEdits.list()).toHaveLength(0))
     expect(diaryRepoMock.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('serializes three edits against their immediate predecessor, even when the first save splits', async () => {
+    const original = await diaryRepoMock.add({ contentMd: 'Seed', tags: [], dateKey: todayKey, entryAt: now })
+    let release!: (value: DiaryEntry) => void
+    diaryRepoMock.update.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    renderPage()
+    fireEvent.click(await screen.findByText('Seed'))
+    const editor = await screen.findByTestId('diary-editor')
+    for (const value of ['One', 'Two', 'Three']) fireEvent.change(editor, { target: { value } })
+    expect(diaryRepoMock.update).toHaveBeenCalledTimes(1)
+    expect(unsavedDiaryEdits.list().map(e => e.patch.contentMd)).toEqual(['Three'])
+    const ready = prepareAppUpdate()
+    release({ ...original, id: 'copy', contentMd: 'One' })
+    await ready
+    await waitFor(() => expect(unsavedDiaryEdits.list()).toHaveLength(0))
+    expect(diaryRepoMock.update.mock.calls.map(([row, guard]) =>
+      [row.id, row.contentMd, guard?.base.contentMd])).toEqual([
+      [original.id, 'One', 'Seed'], ['copy', 'Two', 'One'], ['copy', 'Three', 'Two'],
+    ])
+  })
+
+  it('does not reuse a failed replay slot another editor is still writing to', async () => {
+    const base = await diaryRepoMock.add({ contentMd: 'Seed', tags: [], dateKey: todayKey, entryAt: now })
+    const guard = { base, owner: null, draftId: 'peer', copyId: 'diary-copy-1' }
+    const edit = { id: base.id, at: now, patch: { contentMd: 'From peer', guard } }
+    unsavedDiaryEdits.stash(edit)
+    diaryRepoMock.update.mockRejectedValueOnce(new Error('device unavailable'))
+    renderPage()
+    fireEvent.click(await screen.findByText('Seed'))
+    const editor = await screen.findByTestId('diary-editor')
+    expect(editor).toHaveValue('From peer')
+    const newer = { ...edit, at: now + 1, patch: {
+      contentMd: 'Newer in peer', guard: { ...guard, copyId: 'diary-copy-2' },
+    } }
+    unsavedDiaryEdits.stash(newer)
+    fireEvent.change(editor, { target: { value: 'My own edit' } })
+    await waitFor(() => expect(unsavedDiaryEdits.list()).toEqual([newer]))
   })
 
   it('renders the stats panel', async () => {

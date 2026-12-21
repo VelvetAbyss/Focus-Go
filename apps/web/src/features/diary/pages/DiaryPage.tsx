@@ -9,20 +9,20 @@ import { getWeatherCodeMeta } from '../../weather/weatherCodeMeta'
 import { getWeatherIconMeta } from '../../weather/weatherIcons'
 import DiaryEditor from '../components/DiaryEditor'
 import type { DiaryEditorValue } from '../components/DiaryEditor'
-import { ChevronLeft, ChevronRight, Ellipsis, Plus, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Ellipsis, Plus, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { readDiaryFont } from '../../../shared/prefs/preferences'
 import ActiveIndicator from '../../../shared/motion/ActiveIndicator'
 import { SELECTED_TAB } from '../../../shared/motion/indicatorSelectors'
 import { markdownToPreview } from '../../../shared/utils/markdownPreview'
-import { createUnsavedEditJournal } from '../../../shared/utils/unsavedEdit'
+import { createId } from '../../../shared/utils/ids'
+import { onPrepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
+import { diaryOwner, unsavedDiaryEdits, type DiaryEdit, type DiaryEditGuard } from '../unsavedDiaryEdits'
 import Doodle from '../../../shared/ui/Doodle'
 import { rememberCurrentUserRecentCommandTarget } from '../../../shared/ui/recentCommandTargets'
 import { pickMonthAgoEntry } from '../monthAgo'
 import './diary-page.css'
-
-const unsavedDiaryEdit = createUnsavedEditJournal<DiaryEditorValue>('focusgo.diary.unsavedEdit')
 
 type ViewMode = 'day' | 'week' | 'month'
 
@@ -198,6 +198,10 @@ const DiaryPage = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [editorValue, setEditorValue] = useState<DiaryEditorValue>({ contentMd: '', contentJson: null })
   const [saveError, setSaveError] = useState<'backup' | 'failed' | null>(null)
+  const [owner] = useState(diaryOwner)
+  const [recovered, setRecovered] = useState<DiaryEntry | null>(null)
+  const flushEditorRef = useRef<(() => void) | null>(null)
+  const mounted = useRef(true)
   const entryWritesRef = useRef<Map<string, Promise<DiaryEntry>>>(new Map())
   const selectedIdRef = useRef<string | null>(null)
   const selectedEntryRef = useRef<DiaryEntry | null>(null)
@@ -206,6 +210,8 @@ const DiaryPage = () => {
   const [entriesReady, setEntriesReady] = useState(false)
   const handledDiarySearchRef = useRef<string | null>(null)
   const selectionRequestRef = useRef(0)
+  const leaving = useRef(0)
+  const replayed = useRef(new WeakSet<DiaryEdit>())
 
   const writeDiaryUrl = useCallback((entryId: string | null, nextView: ViewMode, dateKey: string, replace = false) => {
     selectionRequestRef.current += 1
@@ -218,31 +224,12 @@ const DiaryPage = () => {
     setSearchParams(next, { replace })
   }, [setSearchParams])
 
-  // Saves are async; a reload or quit can land before the write does. While the page is
-  // hiding, the in-flight edit is also stashed synchronously (replayed on next load). The
-  // editor flushes on the same events, so both listener orders are covered.
-  const pageHidingRef = useRef(false)
-  const inflightWrites = useRef(new Map<string, { id: string; patch: DiaryEditorValue; at: number }>())
+  // Each editing session owns a separate journal slot. Stash before
+  // starting the async write, including during navigation or pagehide.
+  const inflightWrites = useRef(new Map<string, DiaryEdit>())
   useEffect(() => {
-    const onHide = () => {
-      pageHidingRef.current = true
-      for (const write of inflightWrites.current.values()) unsavedDiaryEdit.stash(write)
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') onHide()
-      else pageHidingRef.current = false
-    }
-    const onShow = () => {
-      pageHidingRef.current = false
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('pagehide', onHide)
-    window.addEventListener('pageshow', onShow)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('pagehide', onHide)
-      window.removeEventListener('pageshow', onShow)
-    }
+    mounted.current = true
+    return () => { mounted.current = false }
   }, [])
 
   // Keep refs in sync
@@ -267,15 +254,13 @@ const DiaryPage = () => {
         } catch {
           return // Keep the draft if saving failed.
         }
-        const latest = (await diaryRepo.listActive()).find((entry) => entry.id === previousId)
-        if (!latest || latest.contentMd.trim() || inflightWrites.current.has(previousId)) return
-        await diaryRepo.softDeleteById(previousId)
+        if (inflightWrites.current.has(previousId) || !await diaryRepo.discardIfBlank(previousId, owner)) return
         allEntriesRevisionRef.current += 1
         setEntries((prev) => prev.filter((entry) => entry.id !== previousId))
         setAllEntries((prev) => prev.filter((entry) => entry.id !== previousId))
-      })()
+      })().catch(() => setSaveError('failed'))
     }, 0)
-  }, [selectedId])
+  }, [owner, selectedId])
 
   // Load range entries for timeline
   useEffect(() => {
@@ -293,18 +278,26 @@ const DiaryPage = () => {
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      const edits = unsavedDiaryEdit.list()
+      const edits = unsavedDiaryEdits.list()
       if (edits.length) {
-        const active = await diaryRepo.listActive()
+        const rows = edits.some(edit => !edit.patch.guard) ? await diaryRepo.list() : []
         for (const edit of edits) {
           if (cancelled) return
-          const target = active.find(entry => entry.id === edit.id)
-          if (!target || target.updatedAt > edit.at || typeof edit.patch.contentMd !== 'string') continue
+          const target = edit.patch.guard?.base ?? rows.find(entry => entry.id === edit.id)
+          // Old unscoped journals have no evidence of who owned a missing row.
+          if (!target) continue
+          const guard = edit.patch.guard ?? {
+            base: target, owner, copyId: 'diary-copy-' + edit.id + '-' + edit.at, unverified: true,
+          }
           try {
-            await diaryRepo.update({ ...target, contentMd: edit.patch.contentMd, contentJson: edit.patch.contentJson ?? null })
-            unsavedDiaryEdit.clear(edit.id, edit.at)
+            const saved = await diaryRepo.replay({
+              ...target, contentMd: edit.patch.contentMd, contentJson: edit.patch.contentJson ?? null,
+            }, guard)
+            unsavedDiaryEdits.acknowledge(edit)
+            if (!cancelled && saved && saved.id !== edit.id) setRecovered(saved)
           } catch {
             if (cancelled) return
+            replayed.current.add(edit)
             inflightWrites.current.set(edit.id, edit)
             setSaveError('backup')
           }
@@ -326,12 +319,17 @@ const DiaryPage = () => {
       setEntriesReady(true)
     })
     return () => { cancelled = true }
-  }, [])
+  }, [owner])
 
-  // The editor already emitted the write. Do not send a duplicate on navigation.
-  const flushSave = useCallback(async () => {
-    const id = selectedEntryRef.current?.id
-    if (id) await entryWritesRef.current.get(id)?.catch(() => undefined)
+  const flushSave = useCallback(async (switching = false) => {
+    if (switching) leaving.current++
+    try {
+      flushEditorRef.current?.()
+      const id = selectedEntryRef.current?.id
+      if (id) await entryWritesRef.current.get(id)?.catch(() => undefined)
+    } finally {
+      if (switching) leaving.current--
+    }
   }, [])
 
   const showEntry = useCallback((entry: DiaryEntry) => {
@@ -345,8 +343,9 @@ const DiaryPage = () => {
   }, [])
 
   const selectEntry = useCallback(async (entry: DiaryEntry, syncUrl = true) => {
+    if (selectedEntryRef.current?.id === entry.id) return
     const request = ++selectionRequestRef.current
-    await flushSave()
+    await flushSave(true)
     if (request !== selectionRequestRef.current) return
     showEntry(entry)
     if (syncUrl) writeDiaryUrl(entry.id, view, selectedDateKey)
@@ -377,14 +376,14 @@ const DiaryPage = () => {
     setView(resolvedView)
     setSelectedDateKey(nextDate)
     if (entry) {
-      void flushSave().then(() => {
+      void flushSave(true).then(() => {
         if (request !== selectionRequestRef.current) return
         showEntry(entry)
         setFocusEntryId(entry.id)
         window.requestAnimationFrame(() => document.querySelector<HTMLElement>('.diary-page .ProseMirror')?.focus())
       })
     } else if (selectedEntryRef.current) {
-      void flushSave().then(() => {
+      void flushSave(true).then(() => {
         if (request !== selectionRequestRef.current) return
         selectedEntryRef.current = null
         setSelectedId(null)
@@ -415,37 +414,100 @@ const DiaryPage = () => {
     return () => window.removeEventListener('popstate', onHistory)
   }, [applyDiarySearch, entriesReady])
 
-  const handleEditorChange = useCallback((visibleEntry: DiaryEntry, next: DiaryEditorValue) => {
-    const entryId = visibleEntry.id
-    if (selectedEntryRef.current?.id === entryId) setEditorValue(next)
-    const entry = allEntriesRef.current.find((item) => item.id === entryId) ?? visibleEntry
-    const previous = inflightWrites.current.get(entryId)
-    const write = { id: entryId, patch: next, at: Math.max(Date.now(), (previous?.at ?? 0) + 1) }
-    inflightWrites.current.set(entryId, write)
-    if (pageHidingRef.current) unsavedDiaryEdit.stash(write)
-
-    // Serialize writes for the same entry. Other entries can still save independently.
-    const save = () => diaryRepo.update({ ...entry, contentMd: next.contentMd, contentJson: next.contentJson ?? null })
+  const persistEdit = useCallback((write: DiaryEdit, previous?: DiaryEdit) => {
+    const { id: entryId, patch: next } = write
+    const guard = next.guard
+    if (!guard) return
+    // Only compare against what the editor actually showed. A list refresh
+    // may already contain a different version or a different editor's text.
+    const save = () => diaryRepo.update({
+      ...guard.base, contentMd: next.contentMd, contentJson: next.contentJson ?? null,
+    }, guard)
     const pending = entryWritesRef.current.get(entryId)
-    const promise = pending ? pending.then(save, save) : save()
+    const promise = pending ? pending.then(updated => {
+      // Advance each link, even if a third edit arrived during the first.
+      guard.base = updated
+      guard.unverified = false
+      return save()
+    }, save) : save()
     entryWritesRef.current.set(entryId, promise)
     void promise.then((updated) => {
-      if (inflightWrites.current.get(entryId) !== write) return
+      const copied = updated.id !== entryId
+      if (copied && selectedEntryRef.current?.id === entryId) flushEditorRef.current?.()
+      const latest = inflightWrites.current.get(entryId)
+      if (latest && latest !== write && latest.patch.guard) {
+        // A subsequent edit is already queued. Advance its base to our own
+        // acknowledged version, including the target id if we split.
+        latest.patch.guard.base = updated
+        latest.patch.guard.unverified = false
+        unsavedDiaryEdits.stash(latest)
+      }
+      unsavedDiaryEdits.acknowledge(write)
+      if (previous) unsavedDiaryEdits.acknowledge(previous)
+      if (latest !== write) return
       inflightWrites.current.delete(entryId)
-      unsavedDiaryEdit.clear(entryId, write.at)
-      if (previous) unsavedDiaryEdit.clear(entryId, previous.at)
-      if (selectedEntryRef.current?.id === entryId) selectedEntryRef.current = updated
+      if (!mounted.current) return
+      if (selectedEntryRef.current?.id === entryId) {
+        selectedEntryRef.current = updated
+        if (copied) {
+          setSelectedId(updated.id)
+          setFocusEntryId(updated.id)
+          if (!leaving.current) writeDiaryUrl(updated.id, view, selectedDateKey, true)
+        }
+      }
       allEntriesRevisionRef.current += 1
-      setEntries((prev) => prev.map((e) => e.id === updated.id ? updated : e))
-      setAllEntries((prev) => prev.map((e) => e.id === updated.id ? updated : e))
-      if (!inflightWrites.current.size && !unsavedDiaryEdit.list().length) setSaveError(null)
+      if (copied) {
+        blankDraftIdsRef.current.delete(entryId)
+        setRecovered(updated)
+        const replace = (rows: DiaryEntry[]) => [updated, ...rows.filter(row => row.id !== entryId && row.id !== updated.id)]
+        setEntries(replace)
+        setAllEntries(replace)
+        setRangeRevision(value => value + 1)
+        const revision = allEntriesRevisionRef.current
+        void diaryRepo.listActive().then(rows => {
+          if (allEntriesRevisionRef.current === revision) setAllEntries(rows)
+        }).catch(() => setSaveError('failed'))
+      } else {
+        const replace = (rows: DiaryEntry[]) => rows.map(row => row.id === updated.id ? updated : row)
+        setEntries(replace)
+        setAllEntries(replace)
+      }
+      if (!inflightWrites.current.size && !unsavedDiaryEdits.list().length) setSaveError(null)
     }).catch(() => {
       if (inflightWrites.current.get(entryId) !== write) return
-      setSaveError(unsavedDiaryEdit.stash(write) ? 'backup' : 'failed')
+      setSaveError(unsavedDiaryEdits.stash(write) ? 'backup' : 'failed')
     }).finally(() => {
       if (entryWritesRef.current.get(entryId) === promise) entryWritesRef.current.delete(entryId)
     })
-  }, [])
+  }, [selectedDateKey, view, writeDiaryUrl])
+
+  const handleEditorChange = useCallback((visibleEntry: DiaryEntry, next: DiaryEditorValue) => {
+    const entryId = visibleEntry.id
+    if (selectedEntryRef.current?.id === entryId) setEditorValue(next)
+    const previous = inflightWrites.current.get(entryId)
+    const displayed = selectedEntryRef.current?.id === entryId ? selectedEntryRef.current : visibleEntry
+    const guard: DiaryEditGuard = {
+      base: previous?.patch.guard?.base ?? displayed, owner,
+      draftId: previous && !replayed.current.has(previous) ? previous.patch.guard?.draftId ?? createId() : createId(),
+      copyId: 'diary-copy-' + createId(),
+      unverified: previous ? previous.patch.guard?.unverified ?? !previous.patch.guard : false,
+    }
+    const write = { id: entryId, patch: { ...next, guard }, at: Math.max(Date.now(), (previous?.at ?? 0) + 1) }
+    inflightWrites.current.set(entryId, write)
+    unsavedDiaryEdits.stash(write)
+    persistEdit(write, previous)
+  }, [owner, persistEdit])
+
+  useEffect(() => onPrepareAppUpdate(async () => {
+    flushEditorRef.current?.()
+    // Retry settled failures from this editor without asking the user to
+    // type again. A failed replay may still be owned by a different tab.
+    for (const edit of inflightWrites.current.values()) {
+      if (!entryWritesRef.current.has(edit.id) && !replayed.current.has(edit)) persistEdit(edit)
+    }
+    await Promise.all(entryWritesRef.current.values())
+    if (inflightWrites.current.size) throw new Error('Diary draft not saved on this device')
+  }), [persistEdit])
 
   const captureWeatherSnapshot = (): DiaryWeatherSnapshot | null => {
     const ws = getWeatherSnapshot()
@@ -463,7 +525,7 @@ const DiaryPage = () => {
   }
 
   const handleNewEntry = useCallback(async () => {
-    await flushSave()
+    await flushSave(true)
     const now = Date.now()
     const weatherSnapshot = captureWeatherSnapshot()
     const newEntry = await diaryRepo.add({
@@ -489,14 +551,22 @@ const DiaryPage = () => {
   }, [selectedDateKey, flushSave, view, writeDiaryUrl])
 
   const handleDeleteEntry = useCallback(async (id: string) => {
+    const wasSelected = id === selectedIdRef.current
+    if (wasSelected) await flushSave()
+    else await entryWritesRef.current.get(id)?.catch(() => undefined)
+    // A failed save must not be replaced by a deletion. If the edit
+    // just split, it no longer belongs to the row that was clicked.
+    if (inflightWrites.current.has(id)) return
+    if (wasSelected && selectedEntryRef.current?.id !== id) return
+    blankDraftIdsRef.current.delete(id)
     if (id === selectedIdRef.current) {
-      await flushSave()
       selectedEntryRef.current = null
       setSelectedId(null)
       writeDiaryUrl(null, view, selectedDateKey, true)
       setEditorValue({ contentMd: '', contentJson: null })
     }
     await diaryRepo.softDeleteById(id)
+    setRecovered(entry => entry?.id === id ? null : entry)
     allEntriesRevisionRef.current += 1
     setEntries((prev) => prev.filter((e) => e.id !== id))
     setAllEntries((prev) => prev.filter((e) => e.id !== id))
@@ -512,12 +582,9 @@ const DiaryPage = () => {
     const id = selectedIdRef.current
     if (!id || !blankDraftIdsRef.current.has(id)) return
     window.setTimeout(() => {
-      void diaryRepo.listActive().then((rows) => {
-        const entry = rows.find((row) => row.id === id)
-        if (entry && !entry.contentMd.trim() && !inflightWrites.current.has(id)) void diaryRepo.softDeleteById(id)
-      })
+      if (!inflightWrites.current.has(id)) void diaryRepo.discardIfBlank(id, owner).catch(() => undefined)
     }, 1000)
-  }, [])
+  }, [owner])
 
   // Stats
   const stats = useMemo(() => {
@@ -634,6 +701,15 @@ const DiaryPage = () => {
           ? (language === 'zh' ? '日记保存失败，已保留本机草稿。重新打开日记时会重试。' : 'Diary save failed. A local draft will be retried when you reopen Diary.')
           : (language === 'zh' ? '日记读写失败，请保持页面打开并复制未保存的内容。' : 'Diary storage is unavailable. Keep this page open and copy any unsaved text.')}
       </p>}
+      {recovered && <div role="status" className="diary-page__recovery">
+        <span>{language === 'zh' ? '原文有变，已另存副本。' : 'The original entry changed. Your edit was saved separately.'}</span>
+        {selectedId !== recovered.id && <button type="button" onClick={() => {
+          setSearchParams(new URLSearchParams({ entry: recovered.id, view: 'day', date: recovered.dateKey }))
+        }}>{language === 'zh' ? '打开副本' : 'Open copy'}</button>}
+        <button type="button" aria-label={language === 'zh' ? '关闭提示' : 'Dismiss'} onClick={() => setRecovered(null)}>
+          <X size={15} aria-hidden="true" />
+        </button>
+      </div>}
       {/* Header */}
       <header className="diary-page__header z-10 shrink-0 bg-transparent px-4 py-5 md:px-6 md:py-6">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
@@ -930,6 +1006,7 @@ const DiaryPage = () => {
               <DiaryEditor
                 key={selectedEntry.id}
                 value={editorValue}
+                flushRef={flushEditorRef}
                 placeholder={t('diary.pagePlaceholder')}
                 onChange={(next) => handleEditorChange(selectedEntry, next)}
                 autoFocusKey={selectedId === focusEntryId ? focusEntryId : null}

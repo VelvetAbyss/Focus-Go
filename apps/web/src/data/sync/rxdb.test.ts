@@ -296,13 +296,19 @@ describe('rxdb sync migration', () => {
     await checkRacingEdit('notes', 'twice')
   })
 
-  async function checkRacingEdit(entity: 'tasks' | 'notes', action: 'rename' | 'overlap' | 'deleted' | 'retry' | 'touch' | 'clear' | 'pin' | 'trash' | 'untrash' | 'migration' | 'expiry' | 'twice') {
+  it.each(['rename', 'overlap', 'deleted', 'retry', 'trash'] as const)('preserves diary edits during a delayed pull (%s)', async action => {
+    await checkRacingEdit('diaryEntries', action)
+  })
+
+  async function checkRacingEdit(entity: 'tasks' | 'notes' | 'diaryEntries', action: 'rename' | 'overlap' | 'deleted' | 'retry' | 'touch' | 'clear' | 'pin' | 'trash' | 'untrash' | 'migration' | 'expiry' | 'twice') {
     const service = createDexieDatabaseService()
     const field = entity === 'tasks' ? 'taskNoteContentMd' : 'contentMd'
     const first = entity === 'tasks'
       ? await service.tasks.add({ title: 'Plan', status: 'todo', priority: null, taskNoteContentMd: 'Draft', projectId: 'project' })
-      : await service.notes.create({ title: 'Plan', contentMd: 'Draft' })
-    const table = db.table(entity)
+      : entity === 'diaryEntries'
+        ? await service.diary.add({ dateKey: '2026-12-22', entryAt: Date.now(), tags: ['Old'], contentMd: 'Draft', contentJson: { type: 'doc', content: [] } })
+        : await service.notes.create({ title: 'Plan', contentMd: 'Draft' })
+    const table = db.table(entity === 'diaryEntries' ? 'diary_entries' : entity)
     if (action === 'migration') await table.update(first.id, { taskNoteMigratedTo: 'prior-link' })
     if (action === 'untrash') await service.notes.softDelete(first.id)
     if (action === 'expiry') await table.update(first.id, { deletedAt: Date.now() - 8 * 86400000 })
@@ -339,6 +345,7 @@ describe('rxdb sync migration', () => {
       ? { id: first.id, _deleted: true, deletedAt: first.updatedAt + 1, updatedAt: first.updatedAt + 1 }
       : { ...cloud, [field]: 'Peer version', updatedAt: first.updatedAt + 1 }
     if (entity === 'tasks' && !cloud._deleted) cloud.taskNoteContentJson = null
+    if (entity === 'diaryEntries') delete cloud.contentJson
     if (action === 'clear') delete cloud.projectId
     if (action === 'migration') delete cloud.taskNoteMigratedTo
     if (action === 'untrash' || action === 'expiry') cloud.deletedAt = null
@@ -350,7 +357,9 @@ describe('rxdb sync migration', () => {
       release()
       await expect(cycle).rejects.toThrow('save failed')
     }
-    const edit = action === 'overlap' ? { [field]: 'Local version' } : { title: 'Renamed' }
+    const edit = entity === 'diaryEntries'
+      ? action === 'overlap' || action === 'deleted' ? { contentMd: 'Local version' } : { tags: ['New'] }
+      : action === 'overlap' ? { [field]: 'Local version' } : { title: 'Renamed' }
     if (action === 'expiry') {
       await service.notes.list()
       expect(await table.get(first.id)).toBeUndefined()
@@ -358,7 +367,8 @@ describe('rxdb sync migration', () => {
       await service.notes.update(first.id, { title: 'Renamed' })
       await service.notes.update(first.id, { pinned: true })
     } else if (action === 'trash') {
-      await service.notes.softDelete(first.id)
+      if (entity === 'diaryEntries') await service.diary.softDeleteById(first.id)
+      else await service.notes.softDelete(first.id)
     } else {
       await table.update(first.id, { ...(action === 'touch' ? {} : edit), updatedAt: first.updatedAt + 2 })
     }
@@ -397,7 +407,10 @@ describe('rxdb sync migration', () => {
       expect((await db.syncState.get('cloud-sync'))?.status).toBe('blocked')
     } else {
       for (const row of [cloud, await table.get(first.id)]) {
-        expect(row).toMatchObject({ title: action === 'touch' || action === 'trash' ? 'Plan' : 'Renamed', [field]: 'Peer version' })
+        if (entity === 'diaryEntries') {
+          expect(row).toMatchObject({ tags: action === 'trash' ? ['Old'] : ['New'], contentMd: 'Peer version' })
+          expect(row.contentJson).toBeUndefined()
+        } else expect(row).toMatchObject({ title: action === 'touch' || action === 'trash' ? 'Plan' : 'Renamed', [field]: 'Peer version' })
         if (action === 'clear') expect(row.projectId).toBeUndefined()
         if (action === 'migration') expect(row.taskNoteMigratedTo).toBe('prior-link')
         if (action === 'pin') expect(row.pinned).toBe(true)

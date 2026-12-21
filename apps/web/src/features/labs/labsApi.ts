@@ -74,36 +74,6 @@ const FEATURE_META: FeatureMeta[] = [
   },
 ]
 
-const upsertSubscription = async (tier: SubscriptionTier, role: AccountRole = CURRENT_ACCOUNT_ROLE) => {
-  const now = Date.now()
-  const existing = await db.userSubscriptions.where('userId').equals(CURRENT_USER_ID).first()
-  if (!existing) {
-    const created: UserSubscriptionRecord = {
-      id: `subscription:${CURRENT_USER_ID}`,
-      userId: CURRENT_USER_ID,
-      tier,
-      role,
-      expiresAt: null,
-      createdAt: now,
-      updatedAt: now,
-    }
-    await db.userSubscriptions.put(created)
-    enqueueSyncOperationInBackground('userSubscriptions', 'upsert', created)
-    return created
-  }
-
-  const next: UserSubscriptionRecord = {
-    ...existing,
-    tier,
-    role: existing.role ?? role,
-    expiresAt: null,
-    updatedAt: now,
-  }
-  await db.userSubscriptions.put(next)
-  enqueueSyncOperationInBackground('userSubscriptions', 'upsert', next)
-  return next
-}
-
 const readInstallations = async () => {
   const rows = await db.featureInstallations.where('userId').equals(CURRENT_USER_ID).toArray()
   const rssRows = rows.filter((item) => (item as { featureKey: string }).featureKey === 'rss')
@@ -121,18 +91,19 @@ const readInstallations = async () => {
   return rows.filter(row => !rssRows.includes(row))
 }
 
-const readAuthPlan = (): SubscriptionTier => 'free'
-
-const readSubscription = async () => {
+const readSubscription = async (): Promise<UserSubscriptionRecord> => {
   const current = await db.userSubscriptions.where('userId').equals(CURRENT_USER_ID).first()
-  if (!current) {
-    return upsertSubscription(readAuthPlan())
+  // An account clear invalidates the live catalog while the outgoing
+  // owner is still bound. Rendering defaults must never refill its queue.
+  return {
+    id: current?.id ?? `subscription:${CURRENT_USER_ID}`,
+    userId: CURRENT_USER_ID,
+    tier: 'free',
+    role: current?.role ?? CURRENT_ACCOUNT_ROLE,
+    expiresAt: null,
+    createdAt: current?.createdAt ?? 0,
+    updatedAt: current?.updatedAt ?? 0,
   }
-  const tier = readAuthPlan()
-  if (current.tier !== tier || !current.role) {
-    return upsertSubscription(tier, CURRENT_ACCOUNT_ROLE)
-  }
-  return current as UserSubscriptionRecord
 }
 
 export const loadLabsSnapshot = async () => {

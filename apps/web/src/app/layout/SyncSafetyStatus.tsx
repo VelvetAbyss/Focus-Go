@@ -37,7 +37,7 @@ export default function SyncSafetyStatus() {
   const loggedIn = useIsLoggedIn()
   const authRequired = useSyncAuthRequired()
   const { enabled, syncNow, retryAt = 0 } = useSyncActions()
-  const { safety, failed, online, now } = useSyncSafety()
+  const { safety, failed, online, now, diaryPending } = useSyncSafety()
   const { language } = useI18n()
   const zh = language === 'zh'
   const pending = safety?.pendingCount ?? 0
@@ -47,7 +47,7 @@ export default function SyncSafetyStatus() {
   const deadline = Math.max(retryAt, accountRetryAt(safety?.state ?? null, getAuth()?.user?.id))
   const waiting = canSync && deadline > Date.now()
   const busy = safety?.state?.status === 'syncing'
-  const problem = failed || waiting || authRequired || (recovering > 0 && !busy) || safety?.state?.status === 'error' || safety?.state?.status === 'blocked'
+  const problem = failed || diaryPending || waiting || authRequired || (recovering > 0 && !busy) || safety?.state?.status === 'error' || safety?.state?.status === 'blocked'
     || !!safety?.conflictCount || (pending > 0 && ((delayed && !busy) || !online || !enabled || !loggedIn))
   const confirmed = !problem && safety?.state?.status === 'idle' && safety && pending === 0 && !!safety.state?.lastCloudConfirmedAt
     && loggedIn && safety.state.cloudConfirmedAccountId === getAuth()?.user?.id
@@ -58,6 +58,8 @@ export default function SyncSafetyStatus() {
     : (zh ? '尚未获得云端确认' : 'Awaiting cloud confirmation')
   const recoveryHint = recovering && !busy
     ? (zh ? '部分云端内容尚未保存到本机' : 'Some cloud changes are not yet saved on this device.') : ''
+  const diaryHint = diaryPending
+    ? (zh ? '日记草稿还在本机，尚未上传。重新打开日记可重试。' : 'Diary draft on this device only. Reopen Diary to retry.') : ''
   const reason = authRequired ? (zh ? '登录已过期，请重新登录原账号继续同步' : 'Session expired. Sign in to the same account to resume sync.')
     : !loggedIn ? (zh ? '登录后才能上传' : 'Sign in to upload')
     : !enabled ? (zh ? '云同步已暂停' : 'Cloud sync paused')
@@ -80,7 +82,7 @@ export default function SyncSafetyStatus() {
     : !loggedIn ? (zh ? '尚未登录' : 'Not signed in')
     : !enabled ? (zh ? '同步已暂停' : 'Sync paused')
     : syncing ? (zh ? '正在同步' : 'Syncing') : label
-  const summary = [title, title !== label ? label : '', reason, recoveryHint].filter(Boolean).join(' · ')
+  const summary = [title, title !== label ? label : '', reason, recoveryHint, diaryHint].filter(Boolean).join(' · ')
   const retry = async () => {
     setRetrying(true)
     setRetryFailed(false)
@@ -113,6 +115,7 @@ export default function SyncSafetyStatus() {
           {title !== label && <p>{label}</p>}
           {reason && <p>{reason}</p>}
           {recoveryHint && <p>{recoveryHint}</p>}
+          {diaryHint && <p className="sidebar-sync__warning">{diaryHint}</p>}
           {!!safety?.conflictCount && <p>{zh ? `待核对的冲突 · ${safety.conflictCount} 项` : `Conflicts to review · ${safety.conflictCount}`}</p>}
           {retryFailed && <p role="alert">{zh ? '暂时无法同步，请稍后重试。' : 'Could not sync. Please try again shortly.'}</p>}
           {confirmed && <p>{zh ? '最近确认' : 'Last confirmed'} · {new Date(safety.state!.lastCloudConfirmedAt!).toLocaleString(zh ? 'zh-CN' : 'en-US')}</p>}

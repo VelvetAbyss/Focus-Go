@@ -1,7 +1,7 @@
 import type { IDatabaseService } from '@focus-go/core'
 import { db } from '../db'
 import { getAuth } from '../../store/auth'
-import type { TaskItem } from '../models/types'
+import type { DiaryEntry, TaskItem } from '../models/types'
 import { createDexieDatabaseService } from './DexieDatabaseService'
 import { createIPCDatabaseService, type ElectronDatabaseApi } from './IPCDatabaseService'
 
@@ -23,6 +23,24 @@ export const dbService: IDatabaseService = resolveDatabaseService(api)
 // Only the local adapter can group its writes in this IndexedDB transaction.
 export const withFocusStartTransaction = <T>(write: () => Promise<T>) =>
   api?.invokeDb ? write() : db.transaction('rw', db.focusSessions, db.domainEvents, db.focusSettings, write)
+
+// Only the local service can serialize an edit with the row, the sync
+// capture and the event that proves a particular recovery was committed.
+export const withDiarySnapshot = <T>(
+  id: string,
+  copyId: string | null,
+  apply: (current?: DiaryEntry, copy?: DiaryEntry, incoming?: boolean, committed?: boolean) => Promise<T>,
+) => {
+  if (api?.invokeDb) return dbService.diary.list().then(rows =>
+    apply(rows.find(row => row.id === id), rows.find(row => row.id === copyId)))
+  return db.transaction('rw', [db.diaryEntries, db.domainEvents, db.pendingSyncChanges, db.syncState], async () => {
+    const current = await db.diaryEntries.get(id)
+    const copy = copyId ? await db.diaryEntries.get(copyId) : undefined
+    const pending = (await db.syncState.get('cloud-sync'))?.pendingRemoteApplies?.diaryEntries
+    const event = copyId ? await db.domainEvents.where('dedupeKey').equals('diary.created:' + copyId).first() : undefined
+    return apply(current, copy, pending?.ids.includes(id), event?.subject.id === copyId)
+  })
+}
 
 // A timer must never recreate a deleted row or overwrite a newer task.
 // Read and apply in the same local transaction, including automatic outbox

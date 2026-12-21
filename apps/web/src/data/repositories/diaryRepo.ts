@@ -1,5 +1,38 @@
 import type { DiaryEntry } from '../models/types'
-import { dbService } from '../services/dbService'
+import { dbService, withDiarySnapshot } from '../services/dbService'
+import { stableStringify } from '../sync/content'
+import { diaryOwner, type DiaryEditGuard } from '../../features/diary/unsavedDiaryEdits'
+
+const sameBody = (a: DiaryEntry, b: DiaryEntry) => a.contentMd === b.contentMd
+  && stableStringify(a.contentJson ?? null) === stableStringify(b.contentJson ?? null)
+
+// The check and write share one transaction with sync capture. A tab
+// finishing an old edit cannot overwrite a peer or revive a deleted row.
+const saveDraft = (entry: DiaryEntry, guard: DiaryEditGuard, replay: boolean) =>
+  withDiarySnapshot(guard.base.id, guard.copyId, async (current, copy, incoming, committed) => {
+    const { base, copyId, owner } = guard
+    if (owner === undefined || owner !== diaryOwner()) throw new Error('Diary account changed')
+    // A copy id belongs to one specific revision. Another tab may already
+    // have edited or deleted that copy after its transaction committed.
+    if (copy) {
+      if (!copy.deletedAt && !copy.expiredAt && ((replay && committed) || sameBody(copy, entry))) return copy
+      if (replay && committed) return undefined
+      throw new Error('Recovered diary entry changed')
+    }
+    if (committed && replay) return undefined
+    const body = { contentMd: entry.contentMd, contentJson: entry.contentJson ?? null }
+    if (current && !current.deletedAt && !current.expiredAt && !incoming) {
+      if (sameBody(current, entry)) return current
+      if (!guard.unverified && sameBody(current, base)) return dbService.diary.update({ ...current, ...body })
+    }
+    // The deterministic id makes replay after a committed but unacknowledged
+    // save idempotent. Only copy user fields, never draft or delete metadata.
+    const recovered = {
+      id: copyId, dateKey: base.dateKey, entryAt: base.entryAt, tags: base.tags,
+      weatherSnapshot: base.weatherSnapshot ?? null, deletedAt: null, expiredAt: null, ...body,
+    }
+    return dbService.diary.add(recovered)
+  })
 
 export const diaryRepo = {
   async list() {
@@ -27,6 +60,13 @@ export const diaryRepo = {
   async softDeleteById(id: string) {
     return dbService.diary.softDeleteById(id)
   },
+  async discardIfBlank(id: string, owner: DiaryEditGuard['owner']) {
+    return withDiarySnapshot(id, null, async (current, _, incoming) => {
+      if (owner === undefined || owner !== diaryOwner() || !current || incoming || current.deletedAt || current.expiredAt
+        || current.contentMd.trim() || current.contentJson) return null
+      return dbService.diary.softDeleteById(id)
+    })
+  },
   async restoreByDate(dateKey: string) {
     return dbService.diary.restoreByDate(dateKey)
   },
@@ -45,7 +85,13 @@ export const diaryRepo = {
   async add(data: Omit<DiaryEntry, 'id' | 'createdAt' | 'updatedAt'>) {
     return dbService.diary.add(data)
   },
-  async update(entry: DiaryEntry) {
-    return dbService.diary.update(entry)
+  async replay(entry: DiaryEntry, guard: DiaryEditGuard) {
+    return saveDraft(entry, guard, true)
+  },
+  async update(entry: DiaryEntry, guard?: DiaryEditGuard) {
+    if (!guard) return dbService.diary.update(entry)
+    const saved = await saveDraft(entry, guard, false)
+    if (!saved) throw new Error('Diary entry unavailable')
+    return saved
   },
 }

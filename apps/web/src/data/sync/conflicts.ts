@@ -84,11 +84,11 @@ export const changedSyncFields = (before: Record<string, unknown>, after: Record
 }
 
 export const combineIndependentEdits = (
-  entity: 'tasks' | 'notes', local: Record<string, unknown>, remote: Record<string, unknown>,
+  entity: 'tasks' | 'notes' | 'diaryEntries', local: Record<string, unknown>, remote: Record<string, unknown>,
   localFields: string[], remoteFields: string[],
 ) => {
   if (local._deleted || remote._deleted || local.deletedAt || remote.deletedAt) return null
-  const bodyKeys = entity === 'notes' ? noteBody : taskBody
+  const bodyKeys = entity === 'diaryEntries' ? ['contentMd', 'contentJson'] : entity === 'notes' ? noteBody : taskBody
   const group = (key: string) => {
     if (bodyKeys.includes(key)) return 'body'
     if (entity === 'tasks' && reminder.includes(key)) return 'reminder'

@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { canTransferDiaryJournal, isDiaryJournal, unsavedDiaryEdits } from '../../features/diary/unsavedDiaryEdits'
 import { collectBlobRefs, createBlobMap, encodeSyncPayload, decodeSyncPayload, encodeBackupBlobBytes } from '../../data/sync/content'
 import { SYNC_ENTITY_TABLES } from '../../data/sync/constants'
 import { suppressSyncCapture } from '../../data/sync/capture'
@@ -102,7 +103,7 @@ type TableDatabaseLike = {
   transaction?: (mode: 'rw', tableNames: string[], work: () => Promise<void>) => Promise<void>
 }
 
-type StorageLike = Pick<Storage, 'length' | 'key' | 'getItem' | 'clear' | 'setItem'>
+type StorageLike = Pick<Storage, 'length' | 'key' | 'getItem' | 'removeItem' | 'setItem'>
 
 type ExportOptions = {
   db: LocalBackupDatabaseAdapter
@@ -271,7 +272,7 @@ export const exportLocalBackup = async ({
       ),
     },
     localStorage: Object.fromEntries(
-      Object.entries(storage.readAll()).filter(([key]) => !isProtectedStorageKey(key)),
+      Object.entries(storage.readAll()).filter(([key, value]) => !isProtectedStorageKey(key) && canTransferDiaryJournal(key, value)),
     ),
     blobs: Object.fromEntries(Array.from(blobMap.values()).map((blob) => [blob.hash, blob])),
   }
@@ -361,6 +362,13 @@ export const readBackupFile = async (file: File, tableNames: string[] = Object.v
 
 export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storage, tableNames }: ImportOptions) => {
   validateBackup(payload, tableNames)
+  if (tableNames.includes(TABLES.diaryEntries)) {
+    await unsavedDiaryEdits.beforeRestore(async () => {
+      const current = await db.exportTables([TABLES.diaryEntries])
+      return new Set((current[TABLES.diaryEntries] ?? []).flatMap(row =>
+        isPlainObject(row) && typeof row.id === 'string' ? [row.id] : []))
+    })
+  }
   if (isLegacyPayload(payload)) {
     const knownTables = new Set(tableNames)
     const restoredTables = Object.fromEntries(
@@ -372,11 +380,11 @@ export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storag
     await db.replaceTables(restoredTables)
     const currentStorageEntries = storage.readAll()
     const protectedStorageEntries = Object.fromEntries(
-      Object.entries(currentStorageEntries).filter(([key, value]) => isProtectedStorageKey(key) && typeof value === 'string'),
+      Object.entries(currentStorageEntries).filter(([key, value]) => (isProtectedStorageKey(key) || isDiaryJournal(key)) && typeof value === 'string'),
     ) as Record<string, string>
     const nextStorageEntries = {
       ...Object.fromEntries(
-        Object.entries(payload.localStorage).filter(([key, value]) => !isProtectedStorageKey(key) && typeof value === 'string'),
+        Object.entries(payload.localStorage).filter(([key, value]) => !isProtectedStorageKey(key) && typeof value === 'string' && canTransferDiaryJournal(key, value)),
       ),
       ...protectedStorageEntries,
     }
@@ -406,10 +414,10 @@ export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storag
 
   const currentStorageEntries = storage.readAll()
   const protectedStorageEntries = Object.fromEntries(
-    Object.entries(currentStorageEntries).filter(([key, value]) => isProtectedStorageKey(key) && typeof value === 'string'),
+    Object.entries(currentStorageEntries).filter(([key, value]) => (isProtectedStorageKey(key) || isDiaryJournal(key)) && typeof value === 'string'),
   ) as Record<string, string>
   storage.replaceAll({
-    ...Object.fromEntries(Object.entries(payload.localStorage).filter(([key, value]) => !isProtectedStorageKey(key) && typeof value === 'string')),
+    ...Object.fromEntries(Object.entries(payload.localStorage).filter(([key, value]) => !isProtectedStorageKey(key) && typeof value === 'string' && canTransferDiaryJournal(key, value))),
     ...protectedStorageEntries,
   })
 }
@@ -441,6 +449,11 @@ export const downloadBackupFile = (download: BackupDownload) => {
   window.setTimeout(() => URL.revokeObjectURL(download.url), 60000)
 }
 
+// Reviewed conflicts remain on a shared device after an account switch.
+// Both snapshots may contain the complete text of a private document.
+const belongsToConflictOwner = (row: unknown, owner: string): row is Record<string, unknown> =>
+  owner !== 'guest' && isPlainObject(row) && row.accountId === owner && typeof row.id === 'string'
+
 export const createTableDatabaseAdapter = (
   database: TableDatabaseLike,
   tableNames: string[],
@@ -450,6 +463,7 @@ export const createTableDatabaseAdapter = (
     const entries = await Promise.all(
       names.map(async (name) => {
         const rows = await database.table(name).toArray()
+        if (name === TABLES.syncConflicts) return [name, rows.filter(row => belongsToConflictOwner(row, owner))] as const
         return [name, name === TABLES.localSymbolic ? rows.filter(row => isPlainObject(row) && row.ownerId === owner && row.kind !== 'sync-meta').map(row => {
           return Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([key]) => !['revision', 'dirty', 'operationId', 'pending', 'conflict'].includes(key)))
         }) : rows] as const
@@ -479,6 +493,16 @@ export const createTableDatabaseAdapter = (
       for (const name of tableNames) {
         if (name === TABLES.localSymbolic) continue
         const table = database.table(name)
+        if (name === TABLES.syncConflicts) {
+          // Older archives may contain multiple accounts. Only bring in
+          // missing records, leaving local review state and other owners intact.
+          const rows = tables[name]
+          if (!rows?.length || owner === 'guest') continue
+          const ids = new Set((await table.toArray()).filter(isPlainObject).map(row => row.id))
+          const incoming = rows.filter(row => belongsToConflictOwner(row, owner) && !ids.has(row.id))
+          if (incoming.length) await table.bulkPut(incoming)
+          continue
+        }
         if (name === TABLES.syncState) {
           // Never import another device's confirmations or bypass this
           // account's active retry window while replacing the local data.
@@ -534,7 +558,16 @@ export const createBrowserStorageAdapter = (storage: StorageLike): LocalBackupSt
     return entries
   },
   replaceAll(entries) {
-    storage.clear()
-    Object.entries(entries).forEach(([key, value]) => storage.setItem(key, value))
+    // A quota error halfway through a restore must not erase the only
+    // surviving copy of an edit, or the account it belongs to.
+    const preserve = (key: string) => isProtectedStorageKey(key) || isDiaryJournal(key)
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i)
+      if (key && !preserve(key) && !Object.hasOwn(entries, key)) storage.removeItem(key)
+    }
+    for (const [key, value] of Object.entries(entries)) {
+      if (preserve(key) && storage.getItem(key) !== null) continue
+      storage.setItem(key, value)
+    }
   },
 })

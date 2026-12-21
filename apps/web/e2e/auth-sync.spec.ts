@@ -1282,3 +1282,151 @@ test('data safety: two devices migrating the same task offline converge and resp
     await Promise.all(clients.map(client => client.close()))
   }
 })
+
+test('data safety: a stale diary editor keeps both its text and the deletion from another device', async ({ browser }) => {
+  test.setTimeout(120000)
+  const credentials = { email: `diary-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookies = [await authRequest('sign-up/email', { ...credentials, name: 'Diary Sync Test' }), await authRequest('sign-in/email', credentials)]
+  const clients = await Promise.all(cookies.map(() => browser.newContext({ serviceWorkers: 'block' })))
+  try {
+    const [a, b] = await Promise.all(clients.map(async (client, i) => {
+      await client.addCookies([cookies[i]])
+      await client.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+      const page = await client.newPage()
+      await page.goto('/diary')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+      return page
+    }))
+    const sync = (page: typeof a) => page.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['diaryEntries']))
+    const rows = (page: typeof a) => page.evaluate(async () => {
+      const { db } = await import('/src/data/db/index.ts')
+      return (await db.diaryEntries.toArray()).map(row => ({
+        text: row.contentMd, id: row.id, deleted: !!row.deletedAt, rich: !!row.contentJson,
+      })).sort((x, y) => x.text.localeCompare(y.text))
+    })
+    const editor = a.locator('.diary-page .ProseMirror')
+    await a.locator('.diary-page__new').click()
+    await editor.fill('Before deletion')
+    await expect.poll(() => rows(a)).toMatchObject([{ text: 'Before deletion' }])
+    const id = new URL(a.url()).searchParams.get('entry')
+    await sync(a)
+    await sync(b)
+    await b.goto(a.url())
+    await expect(b.locator('.diary-page .ProseMirror')).toHaveText('Before deletion')
+    await b.locator('.diary-entry-actions button').click()
+    await b.locator('[data-radix-popper-content-wrapper]').getByRole('button', { name: 'Delete entry', exact: true }).click()
+    await expect.poll(() => rows(b)).toMatchObject([{ id, deleted: true }])
+    await sync(b)
+    await sync(a)
+    await expect.poll(() => rows(a)).toMatchObject([{ id, deleted: true }])
+    await editor.fill('Still writing')
+    await expect(a.locator('.diary-page__recovery')).toContainText('saved separately')
+    const copyId = new URL(a.url()).searchParams.get('entry')
+    expect(copyId).toBeTruthy()
+    expect(copyId).not.toBe(id)
+    const expected = [
+      { id, text: 'Before deletion', deleted: true, rich: true },
+      { id: copyId, text: 'Still writing', deleted: false, rich: true },
+    ]
+    for (const page of [a, b, a, b]) {
+      await sync(page)
+      await expect.poll(() => rows(page)).toEqual(expected)
+      await expect.poll(() => page.evaluate(async () => {
+        const { db } = await import('/src/data/db/index.ts')
+        return (await db.pendingSyncChanges.toArray()).filter(row => row.entityType === 'diaryEntries').length
+      })).toBe(0)
+    }
+    await b.goto(a.url())
+    await expect(b.locator('.diary-page .ProseMirror')).toHaveText('Still writing')
+  } finally {
+    await Promise.all(clients.map(client => client.close()))
+  }
+})
+
+test('data safety: manual sync retries a failed diary save before confirming the cloud', async ({ browser }) => {
+  test.setTimeout(90000)
+  const credentials = { email: `diary-retry-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookie = await authRequest('sign-up/email', { ...credentials, name: 'Diary Retry Test' })
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addCookies([cookie])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    await page.goto('/diary')
+    const status = page.getByTestId('sync-safety-status')
+    await expect(status).toContainText('Cloud confirmed', { timeout: 45000 })
+    await page.locator('.diary-page__new').click()
+    const editor = page.locator('.diary-page .ProseMirror')
+    await expect(editor).toBeFocused()
+    await expect(status).toContainText('Cloud confirmed', { timeout: 30000 })
+    const id = new URL(page.url()).searchParams.get('entry')!
+    const body = 'My interrupted diary entry'
+    await page.evaluate(async () => {
+      const { diaryRepo } = await import('/src/data/repositories/diaryRepo.ts')
+      const update = diaryRepo.update
+      diaryRepo.update = async () => {
+        diaryRepo.update = update
+        throw new DOMException('Simulated local save failure', 'QuotaExceededError')
+      }
+    })
+    await editor.fill(body)
+    const warning = page.locator('.diary-page [role=alert]')
+    await expect(warning).toBeVisible()
+    const stored = () => page.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.diaryEntries.get(id))?.contentMd, id)
+    expect(await stored()).toBe('')
+    await expect(status).toContainText('Diary draft')
+    await expect(status).not.toContainText('Cloud confirmed')
+    await page.getByTestId('sync-status-trigger').click()
+    await page.locator('.sidebar-sync__popover').getByRole('button', { name: 'Retry upload' }).click()
+    await expect.poll(stored).toBe(body)
+    await expect(warning).toHaveCount(0)
+    await expect(status).toContainText('Cloud confirmed', { timeout: 30000 })
+    await page.reload()
+    await expect(editor).toHaveText(body)
+    await expect(page.locator('.diary-page__timeline-preview')).toHaveCount(1)
+  } finally { await context.close() }
+})
+
+test('data safety: switching accounts leaves a usable outbox and private conflict exports', async ({ browser }) => {
+  test.setTimeout(120000)
+  const account = (name: string) => authRequest('sign-up/email', {
+    name, email: `switch-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234',
+  })
+  const [first, second] = [await account('First Test'), await account('Second Test')]
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    const owner = () => page.evaluate(() => localStorage.getItem('focusgo:local-account-owner'))
+    const inspect = async (cookie: typeof first, text: string) => {
+      await context.addCookies([cookie])
+      await page.goto('/workspace/settings?section=data')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+      const id = await owner()
+      expect(id).toBeTruthy()
+      await page.evaluate(async ({ accountId, text }) => {
+        const { recordSyncConflict, listOpenSyncConflicts, markSyncConflictReviewed } = await import('/src/data/sync/conflicts.ts')
+        const entry = { id: 'sample', contentMd: text, dateKey: '2026-12-21', entryAt: 100, createdAt: 100, updatedAt: 101, tags: [] }
+        await recordSyncConflict(accountId, 'diaryEntries', entry, { ...entry, contentMd: 'Another version' })
+        const [conflict] = await listOpenSyncConflicts(accountId)
+        await markSyncConflictReviewed(accountId, conflict.id)
+      }, { accountId: id!, text })
+      const downloaded = page.waitForEvent('download')
+      await page.getByRole('button', { name: 'Export ZIP', exact: true }).click()
+      const zip = await (await import('jszip')).default.loadAsync(await readFile((await (await downloaded).path())!))
+      const manifest = JSON.parse(await zip.file('manifest.json')!.async('string'))
+      expect(manifest.db.tables.sync_conflicts).toEqual([
+        expect.objectContaining({ accountId: id, localDocument: expect.objectContaining({ contentMd: text }) }),
+      ])
+      return id
+    }
+    const firstId = await inspect(first, 'Private draft')
+    await page.locator('.sidebar-user-panel').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Switch Account', exact: true }).click()
+    await expect.poll(owner).toBeNull()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.goto('about:blank')
+    await context.clearCookies()
+    expect(await inspect(second, 'Second draft')).not.toBe(firstId)
+  } finally { await context.close() }
+})

@@ -66,7 +66,7 @@ export const installSyncCapture = (database: Dexie) => {
               const previous = before[index]
               // A replay after a crash can no longer read this pre-edit row.
               // Retain only the changed field names, never a second copy of the body.
-              const changedFields = previous && !deleting && (entityType === 'notes' || entityType === 'tasks')
+              const changedFields = previous && !deleting && (entityType === 'notes' || entityType === 'tasks' || entityType === 'diaryEntries')
                 ? [...new Set([...Object.keys(previous), ...Object.keys(value)])].filter(key => !same(previous[key], value[key]))
                 : undefined
               return [{ entityType, ...(changedFields ? { changedFields } : {}), entityId: value.id, op: deleting ? 'delete' : 'upsert', payload,

@@ -1,3 +1,4 @@
+import type { RefObject } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extension-placeholder'
 import { Selection } from '@tiptap/extensions'
@@ -38,6 +39,7 @@ type DiaryEditorProps = {
   placeholder?: string
   onChange: (next: DiaryEditorValue) => void
   onFlush?: () => void
+  flushRef?: RefObject<(() => void) | null>
   /** Changes to a new id when a freshly created entry should take the caret. */
   autoFocusKey?: string | null
 }
@@ -57,7 +59,7 @@ const uploadImageAsDataUrl = async (file: File): Promise<string> => {
   })
 }
 
-const DiaryEditor = ({ value, placeholder, onChange, onFlush, autoFocusKey = null }: DiaryEditorProps) => {
+const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocusKey = null }: DiaryEditorProps) => {
   const initialDoc = useMemo(() => ensureRichDoc(value.contentJson, value.contentMd), [value.contentJson, value.contentMd])
   const pendingDocRef = useRef<JSONContent | null | undefined>(undefined)
   const emitTimerRef = useRef<number | null>(null)
@@ -95,6 +97,11 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, autoFocusKey = nul
     [flushEmit],
   )
 
+  useEffect(() => {
+    if (!flushRef) return
+    flushRef.current = flushEmit
+    return () => { if (flushRef.current === flushEmit) flushRef.current = null }
+  }, [flushEmit, flushRef])
   useEffect(() => () => { flushEmit() }, [flushEmit])
 
   // Reload, tab close and app quit skip unmount: hand over the last keystrokes as the page hides.

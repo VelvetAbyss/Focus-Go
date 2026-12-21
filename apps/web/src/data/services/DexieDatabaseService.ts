@@ -209,6 +209,18 @@ const loadNormalizedNotes = async () => {
   return normalizedNotesListPromise
 }
 
+const setDiaryTrashed = async (find: () => Promise<DiaryEntry | undefined>, trashed: boolean) => {
+  const saved = await db.transaction('rw', db.diaryEntries, async () => {
+    const current = await find()
+    if (!current || Boolean(current.deletedAt) === trashed) return current ?? null
+    const row = touch({ ...current, deletedAt: trashed ? Date.now() : null, expiredAt: null })
+    await db.diaryEntries.put(row)
+    return row
+  })
+  if (saved) requestSyncHandoff()
+  return saved
+}
+
 const setNoteTrashed = async (id: string, trashed: boolean) => {
   // A pull cannot replace the body between reading it and changing its state.
   const next = await db.transaction('rw', db.notes, async () => {
@@ -1009,47 +1021,29 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       return entries.sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
     },
     async softDeleteByDate(dateKey) {
-      const existing = await db.diaryEntries.where('dateKey').equals(dateKey).first()
-      if (!existing) return null
-      const next = touch({ ...existing, deletedAt: Date.now(), expiredAt: null })
-      await db.diaryEntries.put(next)
-      await enqueueUpsert('diaryEntries', next)
-      return next
+      return setDiaryTrashed(() => db.diaryEntries.where('dateKey').equals(dateKey).first(), true)
     },
     async softDeleteById(id) {
-      const existing = await db.diaryEntries.get(id)
-      if (!existing) return null
-      const next = touch({ ...existing, deletedAt: Date.now(), expiredAt: null })
-      await db.diaryEntries.put(next)
-      await enqueueUpsert('diaryEntries', next)
-      return next
+      return setDiaryTrashed(() => db.diaryEntries.get(id), true)
     },
     async restoreByDate(dateKey) {
-      const existing = await db.diaryEntries.where('dateKey').equals(dateKey).first()
-      if (!existing) return null
-      const next = touch({ ...existing, deletedAt: null, expiredAt: null })
-      await db.diaryEntries.put(next)
-      await enqueueUpsert('diaryEntries', next)
-      return next
+      return setDiaryTrashed(() => db.diaryEntries.where('dateKey').equals(dateKey).first(), false)
     },
     async restoreById(id) {
-      const existing = await db.diaryEntries.get(id)
-      if (!existing) return null
-      const next = touch({ ...existing, deletedAt: null, expiredAt: null })
-      await db.diaryEntries.put(next)
-      await enqueueUpsert('diaryEntries', next)
-      return next
+      return setDiaryTrashed(() => db.diaryEntries.get(id), false)
     },
     async markExpiredOlderThan(days = 30) {
       const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
-      const entries = await db.diaryEntries.where('deletedAt').belowOrEqual(cutoff).toArray()
-      const targets = entries.filter((entry) => entry.deletedAt && !entry.expiredAt)
-      if (!targets.length) return 0
-      const now = Date.now()
-      const updated = targets.map((entry) => touch({ ...entry, expiredAt: now }))
-      await db.diaryEntries.bulkPut(updated)
-      await Promise.all(updated.map((row) => enqueueUpsert('diaryEntries', row)))
-      return updated.length
+      const count = await db.transaction('rw', db.diaryEntries, async () => {
+        const entries = await db.diaryEntries.where('deletedAt').belowOrEqual(cutoff).toArray()
+        const targets = entries.filter(entry => entry.deletedAt && !entry.expiredAt)
+        if (!targets.length) return 0
+        const now = Date.now()
+        await db.diaryEntries.bulkPut(targets.map(entry => touch({ ...entry, expiredAt: now })))
+        return targets.length
+      })
+      if (count) requestSyncHandoff()
+      return count
     },
     async hardDeleteByDate(dateKey) {
       const rows = await db.diaryEntries.where('dateKey').equals(dateKey).toArray()
@@ -1082,14 +1076,15 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
           dedupeKey: `diary.created:${entry.id}`,
         })
       })
-      await enqueueUpsert('diaryEntries', entry)
-      await finalizeDomainEvent(event)
+      requestSyncHandoff()
+      if (Dexie.currentTransaction) finalizeDomainEventInBackground(event)
+      else await finalizeDomainEvent(event)
       return entry
     },
     async update(entry) {
-      const next = touch(entry as DiaryEntry)
+      const next = { ...entry, updatedAt: Math.max(Date.now(), entry.updatedAt + 1) }
       await db.diaryEntries.put(next)
-      await enqueueUpsert('diaryEntries', next)
+      requestSyncHandoff()
       return next
     },
   },

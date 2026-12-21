@@ -280,10 +280,13 @@ const withCollection = async <T>(entityType: SyncEntityType, task: (collection: 
   }
 }
 
+const canReconcilePull = (entity: SyncEntityType): entity is 'tasks' | 'notes' | 'diaryEntries' =>
+  entity === 'tasks' || entity === 'notes' || entity === 'diaryEntries'
+
 // The RxDB fork can have advanced to the server version before a user
 // finishes editing the old Dexie row. Blindly handing that local row to
 // RxDB next would acknowledge and overwrite a version the user never saw.
-const reconcilePendingPull = async (entity: 'tasks' | 'notes', remote: SyncDocument, retry?: RemoteChange) => {
+const reconcilePendingPull = async (entity: 'tasks' | 'notes' | 'diaryEntries', remote: SyncDocument, retry?: RemoteChange) => {
   const base = cycleBaselines.get(entity)?.get(remote.id)
   const accountId = cycleAccountId
   if (!accountId || (!base && !retry)) return null
@@ -322,7 +325,7 @@ const reconcilePendingPull = async (entity: 'tasks' | 'notes', remote: SyncDocum
     // Do not undo an intentional local delete. The cloud snapshot can still
     // be inspected in the conflict and the delete must still be delivered.
     if (!current) return null
-    if (entity === 'notes' && ours.includes('deletedAt') && current.deletedAt && !remote.deletedAt && !remote._deleted) {
+    if ((entity === 'notes' || entity === 'diaryEntries') && ours.includes('deletedAt') && current.deletedAt && !remote.deletedAt && !remote._deleted) {
       // Preserve the move to Trash without replacing the peer's newer text.
       combined = { ...remote, deletedAt: current.deletedAt, updatedAt: Math.max(current.updatedAt, remote.updatedAt) + 1 }
     }
@@ -348,7 +351,7 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
   if (rxdbResetRequested) return false
   const pending = !expectedLocal && await hasPendingSyncChange(entityType, normalized.id)
   if (pending) {
-    if (entityType !== 'tasks' && entityType !== 'notes') return false
+    if (!canReconcilePull(entityType)) return false
     const resolved = await reconcilePendingPull(entityType, normalized, retry)
     if (!resolved) return false
     normalized = resolved
@@ -392,6 +395,8 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
     // A reconciled snapshot also represents removed fields. Overlaying the
     // old row here would undo a project removal and strand the outgoing edit.
     const merged: Record<string, unknown> = existing && !pending ? { ...existing, ...payload } : payload
+    // A Markdown-only diary snapshot must not open the previous rich body.
+    if (entityType === 'diaryEntries' && 'contentMd' in payload && !('contentJson' in payload)) delete merged.contentJson
     // A task pull is a complete snapshot. JSON omits cleared optional dates.
     // Keeping a previous local value would re-arm the timer on the next edit.
     if (entityType === 'tasks') {
@@ -439,7 +444,7 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
 const writeDexieEntity = (entityType: SyncEntityType, document: SyncDocument, expectedLocal?: SyncDocument, retry?: RemoteChange, tracked = false) => {
   const stores = [
     db.table(SYNC_ENTITY_TABLES[entityType]), db.pendingSyncChanges, db.timelineItems,
-    ...(entityType === 'tasks' || entityType === 'notes' ? [db.syncConflicts] : []),
+    ...(canReconcilePull(entityType) ? [db.syncConflicts] : []),
     ...(tracked ? [db.syncState] : []),
   ]
   return db.transaction('rw', [...new Set(stores)], async () => {
@@ -484,7 +489,7 @@ const trackRemoteApplies = (entityType: SyncEntityType, documents: SyncDocument[
           // Persist the invalidation too. Another failed device write must
           // not revive the old hints for a revision with the same timestamp.
           changes.set(doc.id, { ...interrupted, fields: [] })
-        } else if ((entityType === 'tasks' || entityType === 'notes') && base && !ids.has(doc.id)) {
+        } else if (canReconcilePull(entityType) && base && !ids.has(doc.id)) {
           const fields = changedSyncFields(base, doc, entityType)
           if (fields.length) changes.set(doc.id, { updatedAt: doc.updatedAt, deleted: Boolean(doc._deleted), fields })
         }
