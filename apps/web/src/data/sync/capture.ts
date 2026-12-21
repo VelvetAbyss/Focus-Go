@@ -7,6 +7,15 @@ import type { SyncEntityType } from './types'
 export const SYNC_LOCAL_COMMIT_EVENT = 'focusgo:sync-local-commit'
 const suppressed = new WeakSet<object>()
 const observed = new WeakSet<object>()
+const expiringTrash = new WeakSet<object>()
+
+// Automatic retention cleanup must yield to a concurrent restore. Never
+// transmit this local intent as part of the remote deletion payload.
+export const markTrashExpiry = () => {
+  const transaction = Dexie.currentTransaction
+  if (!transaction) throw new Error('Trash expiry requires a transaction')
+  expiringTrash.add(transaction.idbtrans)
+}
 const changedEntities = new WeakMap<object, Set<SyncEntityType>>()
 
 // Call inside the transaction applying a remote result or clearing account data.
@@ -54,7 +63,14 @@ export const installSyncCapture = (database: Dexie) => {
                 updatedAt: Math.max(timestamp, (value.updatedAt ?? 0) + 1),
                 ...(typeof value.title === 'string' ? { title: value.title } : {}),
               } : value
-              return [{ entityType, entityId: value.id, op: deleting ? 'delete' : 'upsert', payload,
+              const previous = before[index]
+              // A replay after a crash can no longer read this pre-edit row.
+              // Retain only the changed field names, never a second copy of the body.
+              const changedFields = previous && !deleting && (entityType === 'notes' || entityType === 'tasks')
+                ? [...new Set([...Object.keys(previous), ...Object.keys(value)])].filter(key => !same(previous[key], value[key]))
+                : undefined
+              return [{ entityType, ...(changedFields ? { changedFields } : {}), entityId: value.id, op: deleting ? 'delete' : 'upsert', payload,
+                ...(deleting && entityType === 'notes' && expiringTrash.has(request.trans) ? { expiredTrash: true } : {}),
                 ...(deleting ? { deletedAt: payload.updatedAt } : {}), accountId: owner() }]
             })
             if (changes.length) {

@@ -161,6 +161,167 @@ describe('rxdb sync migration', () => {
     expect(writes).toHaveLength(2)
   })
 
+  it.each(['tasks', 'notes'] as const)('preserves independent %s changes when a local rename lands during a pull', async entity => {
+    await checkRacingEdit(entity, 'rename')
+  })
+
+  it.each(['tasks', 'notes'] as const)('preserves both %s bodies after a simultaneous change to the same field', async entity => {
+    await checkRacingEdit(entity, 'overlap')
+  })
+
+  it.each(['tasks', 'notes'] as const)('protects a %s deletion while a delayed local rename is pending', async entity => {
+    await checkRacingEdit(entity, 'deleted')
+  })
+
+  it.each(['tasks', 'notes'] as const)('keeps both %s changes after a failed device write and an intervening rename', async entity => {
+    await checkRacingEdit(entity, 'retry')
+  })
+
+  it.each(['tasks', 'notes'] as const)('a no-op %s touch cannot undo a remote change during a pull', async entity => {
+    await checkRacingEdit(entity, 'touch')
+  })
+
+  it('does not put a cleared project back during a pull that overlaps a rename', async () => {
+    await checkRacingEdit('tasks', 'clear')
+  })
+
+  it('preserves a note rename and subsequent pin across an interrupted device write', async () => {
+    await checkRacingEdit('notes', 'pin')
+  })
+
+  it('keeps a local move to trash and the peer body during a pull', async () => {
+    await checkRacingEdit('notes', 'trash')
+  })
+
+  it('keeps the task migration marker if the other client omits it', async () => {
+    await checkRacingEdit('tasks', 'migration')
+  })
+
+  it('keeps a restored note active when a stale editor changes metadata in the trash', async () => {
+    await checkRacingEdit('notes', 'untrash')
+  })
+
+  it('does not let automatic trash expiry delete a note restored on a peer', async () => {
+    await checkRacingEdit('notes', 'expiry')
+  })
+
+  it('invalidates stale field hints after two failed writes with identical peer timestamps', async () => {
+    await checkRacingEdit('notes', 'twice')
+  })
+
+  async function checkRacingEdit(entity: 'tasks' | 'notes', action: 'rename' | 'overlap' | 'deleted' | 'retry' | 'touch' | 'clear' | 'pin' | 'trash' | 'untrash' | 'migration' | 'expiry' | 'twice') {
+    const service = createDexieDatabaseService()
+    const field = entity === 'tasks' ? 'taskNoteContentMd' : 'contentMd'
+    const first = entity === 'tasks'
+      ? await service.tasks.add({ title: 'Plan', status: 'todo', priority: null, taskNoteContentMd: 'Draft', projectId: 'project' })
+      : await service.notes.create({ title: 'Plan', contentMd: 'Draft' })
+    const table = db.table(entity)
+    if (action === 'migration') await table.update(first.id, { taskNoteMigratedTo: 'prior-link' })
+    if (action === 'untrash') await service.notes.softDelete(first.id)
+    if (action === 'expiry') await table.update(first.id, { deletedAt: Date.now() - 8 * 86400000 })
+    let nextPage: Record<string, unknown> | undefined
+    let cloud: Record<string, unknown> = {}
+    let release!: () => void
+    let signal!: () => void
+    const started = new Promise<void>(resolve => { signal = resolve })
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      const body = JSON.parse(String(init?.body))
+      if (String(input).endsWith('/pull')) {
+        const row = body.entityType === entity ? nextPage : undefined
+        if (row) {
+          nextPage = undefined
+          signal()
+          await blocked
+        }
+        return { ok: true, json: async () => ({
+          documents: row ? [row] : [], checkpoint: row ? { id: first.id, updatedAt: 1 } : body.checkpoint, blobs: [],
+        }) } as Response
+      }
+      const conflicts: Record<string, unknown>[] = []
+      if (body.entityType === entity) {
+        const { newDocumentState, assumedMasterState } = body.rows[0]
+        if (cloud.id && assumedMasterState?.updatedAt !== cloud.updatedAt) conflicts.push(cloud)
+        else cloud = newDocumentState
+      }
+      return { ok: true, json: async () => ({ conflicts, blobs: [] }) } as Response
+    })
+    await runRxdbSyncCycle([entity])
+    expect(cloud[field]).toBe('Draft')
+    cloud = nextPage = action === 'deleted'
+      ? { id: first.id, _deleted: true, deletedAt: first.updatedAt + 1, updatedAt: first.updatedAt + 1 }
+      : { ...cloud, [field]: 'Peer version', updatedAt: first.updatedAt + 1 }
+    if (entity === 'tasks' && !cloud._deleted) cloud.taskNoteContentJson = null
+    if (action === 'clear') delete cloud.projectId
+    if (action === 'migration') delete cloud.taskNoteMigratedTo
+    if (action === 'untrash' || action === 'expiry') cloud.deletedAt = null
+    const cycle = runRxdbSyncCycle([entity])
+    await started
+    const retry = action === 'retry' || action === 'pin' || action === 'twice'
+    if (retry) {
+      vi.spyOn(table, 'put').mockRejectedValueOnce(new Error('Disk full'))
+      release()
+      await expect(cycle).rejects.toThrow('save failed')
+    }
+    const edit = action === 'overlap' ? { [field]: 'Local version' } : { title: 'Renamed' }
+    if (action === 'expiry') {
+      await service.notes.list()
+      expect(await table.get(first.id)).toBeUndefined()
+    } else if (action === 'pin') {
+      await service.notes.update(first.id, { title: 'Renamed' })
+      await service.notes.update(first.id, { pinned: true })
+    } else if (action === 'trash') {
+      await service.notes.softDelete(first.id)
+    } else {
+      await table.update(first.id, { ...(action === 'touch' ? {} : edit), updatedAt: first.updatedAt + 2 })
+    }
+    release()
+    if (!retry) await cycle
+    if (action === 'twice') {
+      cloud = nextPage = { ...cloud, title: 'Peer title' }
+      vi.spyOn(table, 'put').mockRejectedValueOnce(new Error('Disk still full'))
+      await expect(runRxdbSyncCycle([entity])).rejects.toThrow('save failed')
+    }
+    // A later partial cycle must drain the outbox without assuming a remote
+    // body that was never observed by the editor. Repeat to detect duplicates.
+    await runRxdbSyncCycle([entity])
+    await runRxdbSyncCycle([entity])
+    const conflicts = (await db.syncConflicts.toArray()).filter(item => item.entityId === first.id)
+    if (action === 'twice') {
+      expect(cloud).toMatchObject({ title: 'Peer title', contentMd: 'Peer version' })
+      expect(conflicts).toHaveLength(1)
+      expect(conflicts[0].localDocument).toMatchObject(edit)
+    } else if (action === 'expiry') {
+      for (const row of [cloud, await table.get(first.id)]) {
+        expect(row).toMatchObject({ title: 'Plan', contentMd: 'Peer version' })
+        expect(row.deletedAt).toBeFalsy()
+      }
+      expect(conflicts).toHaveLength(0)
+    } else if (action === 'untrash') {
+      expect(cloud.deletedAt).toBeFalsy()
+      expect((await table.get(first.id)).deletedAt).toBeFalsy()
+      expect(conflicts).toHaveLength(1)
+      expect(conflicts[0].localDocument).toMatchObject(edit)
+    } else if (action === 'overlap' || action === 'deleted') {
+      expect(conflicts).toHaveLength(1)
+      expect(conflicts[0].localDocument).toMatchObject(edit)
+      expect(conflicts[0].remoteDocument).toMatchObject(action === 'deleted' ? { _deleted: true } : { [field]: 'Peer version' })
+      expect(cloud).toMatchObject(action === 'deleted' ? { _deleted: true } : { [field]: 'Peer version' })
+      expect((await db.syncState.get('cloud-sync'))?.status).toBe('blocked')
+    } else {
+      for (const row of [cloud, await table.get(first.id)]) {
+        expect(row).toMatchObject({ title: action === 'touch' || action === 'trash' ? 'Plan' : 'Renamed', [field]: 'Peer version' })
+        if (action === 'clear') expect(row.projectId).toBeUndefined()
+        if (action === 'migration') expect(row.taskNoteMigratedTo).toBe('prior-link')
+        if (action === 'pin') expect(row.pinned).toBe(true)
+        if (action === 'trash') expect(row.deletedAt).toBeGreaterThan(0)
+      }
+      expect(conflicts).toHaveLength(action === 'trash' ? 1 : 0)
+    }
+    expect((await db.syncState.get('cloud-sync'))?.pendingRemoteRecordCount).toBe(0)
+    expect(await db.pendingSyncChanges.where('entityType').equals(entity).count()).toBe(0)
+  }
+
   it('keeps task edits and deletes responsive while a stale cloud pull is in flight', async () => {
     const tasks = createDexieDatabaseService().tasks
     const original = await tasks.add({ title: 'Original', status: 'todo', priority: null })

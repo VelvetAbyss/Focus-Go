@@ -6,6 +6,9 @@ export type PendingSyncChange = {
   id?: number
   accountId?: string | null
   handedOff?: boolean
+  expiredTrash?: boolean
+  /** Local-only field names for reconciling a pull interrupted before its device write. */
+  changedFields?: string[]
   entityType: SyncEntityType
   entityId: string
   op: SyncOp

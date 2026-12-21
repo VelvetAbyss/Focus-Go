@@ -283,24 +283,39 @@ test('Chinese narrow dark conflict recovery works with keyboard and reduced moti
         accountId,
         'notes',
         { id: 'mobile-conflict', title: '窄屏笔记', contentMd: '本机保留的段落', updatedAt: 100 },
-        { id: 'mobile-conflict', title: '窄屏笔记', contentMd: '云端当前段落', updatedAt: 200 },
+        { id: 'mobile-conflict', title: '窄屏笔记', contentMd: '云端当前段落', tags: ['草稿'], deletedAt: 200, updatedAt: 200 },
       )
     })
     await page.reload()
     await page.getByRole('button', { name: '全部', exact: true }).press('Enter')
     await page.getByRole('tab', { name: /数据/ }).click()
+    await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByText('冲突时的云端版本 · 已移入回收站')).toBeVisible()
     const compare = page.getByText('对照两份内容', { exact: true })
     await compare.focus()
     await compare.press('Enter')
     await expect(page.getByTestId('conflict-local-preview')).toContainText('本机保留的段落')
     await expect(page.getByTestId('conflict-remote-preview')).toContainText('云端当前段落')
+    await expect(page.getByTestId('conflict-remote-preview')).toContainText('标签 · 草稿')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
     expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true)
     await page.screenshot({ path: test.info().outputPath('conflict-390-zh-dark.png'), fullPage: true })
     const restore = page.getByRole('button', { name: '将本机版本另存为新笔记' })
     await restore.focus()
     await restore.press('Enter')
-    await expect(page.getByRole('button', { name: '打开恢复的笔记' })).toBeVisible()
+    const openCopy = page.getByRole('button', { name: '打开恢复的笔记' })
+    await expect(openCopy).toBeVisible()
+    await page.evaluate(async () => {
+      const { db } = await import('/src/data/db/index.ts')
+      const item = (await db.syncConflicts.toArray()).find(row => row.entityId === 'mobile-conflict')
+      if (!item?.restoredEntityId) throw new Error('Expected a recovered copy')
+      await db.notes.update(item.restoredEntityId, { deletedAt: Date.now(), updatedAt: Date.now() })
+    })
+    const before = page.url()
+    await openCopy.click()
+    await expect(page.getByText(/暂时无法打开恢复的笔记/).first()).toBeVisible()
+    await expect(page).toHaveURL(before)
+    await expect(page.getByRole('button', { name: '下载两份内容' })).toBeEnabled()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
   } finally {
     await context.close().catch(() => {})
