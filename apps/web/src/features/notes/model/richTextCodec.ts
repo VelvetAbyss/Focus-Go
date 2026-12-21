@@ -104,7 +104,7 @@ const normalizeMarkdownTaskLists = (html: string) => {
   return doc.body.innerHTML
 }
 
-export const markdownToRichDoc = (contentMd: string): JSONContent => {
+export const markdownToRichDoc = (contentMd: string, options?: { allowInlineImages?: boolean }): JSONContent => {
   const source = contentMd.trim()
   if (!source) return emptyRichDoc()
 
@@ -121,7 +121,12 @@ export const markdownToRichDoc = (contentMd: string): JSONContent => {
         token.tokens.shift()
       },
     }) as string
-    const json = generateJSON(normalizeMarkdownTaskLists(html), extensions)
+    // Legacy diary snapshots may only have Markdown. Keep their embedded
+    // images on the first edit without changing general HTML paste behavior.
+    const schema = options?.allowInlineImages && /data:image\//i.test(source)
+      ? extensions.map(extension => extension.name === 'image' ? extension.configure({ allowBase64: true }) : extension)
+      : extensions
+    const json = generateJSON(normalizeMarkdownTaskLists(html), schema)
     return json.type === 'doc' ? json : emptyRichDoc()
   } catch {
     return {
@@ -154,11 +159,13 @@ export const richDocToMarkdown = (contentJson: JSONContent | null | undefined) =
   }
 }
 
-export const ensureRichDoc = (contentJson: Record<string, unknown> | null | undefined, fallbackMd: string) => {
+export const ensureRichDoc = (
+  contentJson: Record<string, unknown> | null | undefined, fallbackMd: string, options?: { allowInlineImages?: boolean },
+) => {
   if (contentJson && typeof contentJson === 'object' && (contentJson as JSONContent).type === 'doc') {
     return contentJson as JSONContent
   }
-  return markdownToRichDoc(fallbackMd)
+  return markdownToRichDoc(fallbackMd, options)
 }
 
 export const noteExportMarkdown = (contentJson: JSONContent | null | undefined, fallbackMd: string) => {

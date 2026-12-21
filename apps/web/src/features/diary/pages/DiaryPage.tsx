@@ -15,6 +15,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { readDiaryFont } from '../../../shared/prefs/preferences'
 import ActiveIndicator from '../../../shared/motion/ActiveIndicator'
 import { SELECTED_TAB } from '../../../shared/motion/indicatorSelectors'
+import { diaryDisplayText } from '../diaryText'
+import { stripImageMarkdown } from '../../notes/model/noteStats'
 import { markdownToPreview } from '../../../shared/utils/markdownPreview'
 import { createId } from '../../../shared/utils/ids'
 import { onPrepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
@@ -119,7 +121,7 @@ function calcStreak(entries: DiaryEntry[], today: string): number {
 }
 
 function calcWordCount(contentMd: string): number {
-  const text = contentMd.replace(/[#*`>_~[\]() -]/g, ' ').trim()
+  const text = diaryDisplayText(stripImageMarkdown(contentMd)).replace(/[#*`>_~[\]() -]/g, ' ').trim()
   if (!text) return 0
   const isCjk = /[\u3400-\u9fff]/.test(text)
   if (isCjk) return text.replace(/\s+/g, '').length
@@ -802,7 +804,7 @@ const DiaryPage = () => {
               onClick={() => setSearchParams(new URLSearchParams({ view: 'day', date: monthAgoEntry.dateKey, entry: monthAgoEntry.id }))}
             >
               <span className="diary-page__look-back-label">{t('diary.monthAgo')}</span>
-              <span className="diary-page__look-back-text">{markdownToPreview(monthAgoEntry.contentMd).slice(0, 60)}</span>
+              <span className="diary-page__look-back-text">{markdownToPreview(diaryDisplayText(monthAgoEntry.contentMd)).slice(0, 60)}</span>
             </button>
           ) : null}
 
@@ -829,7 +831,8 @@ const DiaryPage = () => {
                       locale,
                     )
                     : ''
-                  const preview = markdownToPreview(entry.contentMd).slice(0, 100)
+                  const preview = markdownToPreview(diaryDisplayText(entry.contentMd)).slice(0, 100)
+                    || (/!\[[^\]\n]*\]\([^)]+\)/.test(entry.contentMd) ? t('notes.infoPanel.images') : '')
                   return (
                     <Fragment key={entry.id}>
                     {view !== 'day' && entries[idx - 1]?.dateKey !== entry.dateKey && (

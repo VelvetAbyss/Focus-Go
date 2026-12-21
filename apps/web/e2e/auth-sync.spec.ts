@@ -1283,6 +1283,126 @@ test('data safety: two devices migrating the same task offline converge and resp
   }
 })
 
+test('data safety: two offline edits of a diary conflict can be kept on both devices', async ({ browser }) => {
+  test.setTimeout(120000)
+  const credentials = { email: `diary-offline-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookies = [await authRequest('sign-up/email', { ...credentials, name: 'Diary Offline Test' }), await authRequest('sign-in/email', credentials)]
+  const clients = await Promise.all(cookies.map(() => browser.newContext({ serviceWorkers: 'block' })))
+  try {
+    const [a, b] = await Promise.all(clients.map(async (client, i) => {
+      await client.addCookies([cookies[i]])
+      await client.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+      const page = await client.newPage()
+      await page.goto('/diary')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+      return page
+    }))
+    const sync = (page: typeof a) => page.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['diaryEntries']))
+    const entries = (page: typeof a) => page.evaluate(async () => {
+      const { db } = await import('/src/data/db/index.ts')
+      return (await db.diaryEntries.toArray()).map(row => ({
+        id: row.id, text: row.contentMd, rich: !!row.contentJson, active: !row.deletedAt && !row.expiredAt,
+      }))
+        .sort((x, y) => x.text.localeCompare(y.text))
+    })
+    const editor = (page: typeof a) => page.locator('.diary-page .ProseMirror')
+    await a.locator('.diary-page__new').click()
+    await editor(a).fill('Seed')
+    await expect.poll(() => entries(a)).toMatchObject([{ text: 'Seed' }])
+    const id = new URL(a.url()).searchParams.get('entry')
+    await sync(a)
+    await sync(b)
+    await b.goto(a.url())
+    await expect(editor(b)).toHaveText('Seed')
+    await expect(b.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    for (const [page, text] of [[a, 'First edit'], [b, 'Second edit']] as const) {
+      await page.context().setOffline(true)
+      await editor(page).fill(text)
+      await expect.poll(() => entries(page)).toMatchObject([{ id, text }])
+    }
+    for (const page of [a, b]) {
+      await page.context().setOffline(false)
+      await sync(page)
+    }
+    await expect(b.getByTestId('sync-safety-status')).toContainText('Sync conflicts need review', { timeout: 30000 })
+    await b.goto('/workspace/settings?section=data')
+    const card = b.locator('[data-testid^="sync-conflict-"]').filter({ hasText: 'Second edit' })
+    await card.locator('summary').press('Enter')
+    await expect(card.getByTestId('conflict-local-preview')).toHaveText('Second edit')
+    await expect(card.getByTestId('conflict-remote-preview')).toHaveText('First edit')
+    const intro = b.getByRole('heading', { name: 'Sync conflict copies' })
+    await expect.poll(async () => {
+      const header = await intro.boundingBox()
+      const box = await card.boundingBox()
+      return !!header && !!box && header.y + header.height <= box.y
+    }).toBe(true)
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await card.getByRole('button', { name: 'Save local version as new diary entry' }).press('Enter')
+    const open = card.getByRole('button', { name: 'Open recovered diary entry' })
+    await expect(open).toBeFocused()
+    await open.press('Enter')
+    await expect(editor(b)).toHaveText('Second edit')
+    const copyId = new URL(b.url()).searchParams.get('entry')
+    expect(copyId).toBeTruthy()
+    expect(copyId).not.toBe(id)
+    await b.reload()
+    await expect(editor(b)).toHaveText('Second edit')
+    await expect(b.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    for (const page of [b, a, b, a]) {
+      await sync(page)
+      await expect.poll(() => entries(page)).toEqual([
+        { id, text: 'First edit', rich: true, active: true }, { id: copyId, text: 'Second edit', rich: true, active: true },
+      ])
+    }
+  } finally {
+    await Promise.all(clients.map(client => client.close()))
+  }
+})
+
+test('a cloud-only diary image and table survive recovery, editing and reopening', async ({ browser }) => {
+  test.setTimeout(90000)
+  const credentials = { email: `diary-image-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookie = await authRequest('sign-up/email', { ...credentials, name: 'Diary Image Test' })
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+  try {
+    await context.addCookies([cookie])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'zh'))
+    const page = await context.newPage()
+    await page.goto('/workspace/settings?section=data')
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('focusgo:local-account-owner'))).toBeTruthy()
+    const src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    await page.evaluate(async image => {
+      const { recordSyncConflict } = await import('/src/data/sync/conflicts.ts')
+      const accountId = (await import('/src/store/auth.ts')).getAuth()!.user!.id
+      const contentMd = '今天\n\n| 路线 | 用时 |\n| --- | --- |\n| 湖边 | 半小时 |\n\n![湖水](' + image + ')\n\n傍晚'
+      await recordSyncConflict(accountId, 'diaryEntries', { id: 'image', _deleted: true }, {
+        id: 'image', dateKey: '2026-12-10', entryAt: Date.now(), contentMd, tags: [],
+      })
+    }, src)
+    await page.reload()
+    const card = page.getByRole('group', { name: /日记 · 2026-12-10/ })
+    await card.locator('summary').press('Enter')
+    await expect(card.getByTestId('conflict-remote-preview')).toContainText('[图片]')
+    await expect(card.getByTestId('conflict-remote-preview')).not.toContainText('base64')
+    await card.getByRole('button', { name: '将云端版本另存为新日记' }).press('Enter')
+    await card.getByRole('button', { name: '打开恢复的日记' }).press('Enter')
+    const editor = page.locator('.diary-page .ProseMirror')
+    await expect(editor.locator('table')).toContainText('半小时')
+    await expect(editor.locator('img')).toHaveAttribute('src', src)
+    await editor.press('ControlOrMeta+End')
+    await page.keyboard.insertText('回家')
+    const id = new URL(page.url()).searchParams.get('entry')
+    await expect.poll(() => page.evaluate(async entryId =>
+      (await (await import('/src/data/db/index.ts')).db.diaryEntries.get(entryId!))?.contentMd, id)).toContain('回家')
+    await page.reload()
+    await expect(editor).toContainText('回家')
+    await expect(editor.locator('table')).toContainText('半小时')
+    await expect(editor.locator('img')).toHaveAttribute('src', src)
+  } finally {
+    await context.close()
+  }
+})
+
 test('data safety: a stale diary editor keeps both its text and the deletion from another device', async ({ browser }) => {
   test.setTimeout(120000)
   const credentials = { email: `diary-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
@@ -1422,6 +1542,15 @@ test('data safety: switching accounts leaves a usable outbox and private conflic
     }
     const firstId = await inspect(first, 'Private draft')
     await page.locator('.sidebar-user-panel').click()
+    // Initial preferences are written after the first cloud confirmation.
+    // Test switching a settled account, not the separate in-flight safety guard.
+    await expect.poll(() => page.evaluate(async () => {
+      const { syncedPreferencesRepo } = await import('/src/data/repositories/syncedPreferencesRepo.ts')
+      const { readSyncSafety } = await import('/src/data/sync/safety.ts')
+      const initialized = await syncedPreferencesRepo.getInitialSeedCompletedAt()
+      const { state, pendingCount, conflictCount } = await readSyncSafety()
+      return { initialized: !!initialized, status: state?.status, pendingCount, conflictCount }
+    })).toEqual({ initialized: true, status: 'idle', pendingCount: 0, conflictCount: 0 })
     await page.getByRole('dialog').getByRole('button', { name: 'Switch Account', exact: true }).click()
     await expect.poll(owner).toBeNull()
     await expect(page.getByRole('dialog')).toHaveCount(0)
