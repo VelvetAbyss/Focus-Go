@@ -4,6 +4,7 @@ import { MapPinOff, ChevronLeft, ChevronRight, Droplets, Eye, Gauge, Moon, Rotat
 import { getWeatherIconMeta } from './weatherIcons'
 import { refreshWeatherRuntime, type WeatherSnapshot } from './weatherRuntime'
 import type { TemperatureUnit } from '../../shared/prefs/preferences'
+import { isMotionReduced } from '../../shared/three/surface'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { fetchWeatherAirQuality, fetchWeatherDetails, type DetailedWeather, type WeatherDetailDay, type WeatherHour } from './weatherDetailApi'
 import './weather-detail.css'
@@ -53,14 +54,14 @@ function HourlyForecast({ hours, selected, selectedLabel, currentTime, isToday, 
   return (
     <section ref={sectionRef} tabIndex={-1} className="weather-detail__section" aria-label={heading}>
       <div className="weather-detail__heading">
-        <h3>{heading}</h3>
+        <h3 aria-live="polite">{heading}</h3>
         {forDay.length > 0 && <div className="weather-detail__arrows">
           <button type="button" onClick={() => move(-1)} aria-label={zh ? '向前看几小时' : 'Show earlier hours'}><ChevronLeft size={18} /></button>
           <button type="button" onClick={() => move(1)} aria-label={zh ? '向后看几小时' : 'Show later hours'}><ChevronRight size={18} /></button>
         </div>}
       </div>
       {forDay.length > 0
-        ? <ul ref={scroll} className="weather-detail__hours">
+        ? <ul key={selected} ref={scroll} className="weather-detail__hours">
           {forDay.map((item, index) => (
             <li key={item.time}>
               <time dateTime={item.time}>{isToday && hour && index === 0 && item.time.startsWith(hour) ? (zh ? '现在' : 'Now') : clock(item.time)}</time>
@@ -178,11 +179,14 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
     { title: zh ? '日落' : 'Sunset', value: clock(displayDay?.sunset) ?? '—', Icon: Sunset },
   ]
   const openDay = (date: string) => {
-    setSelected(date)
-    requestAnimationFrame(() => {
-      hourlySection.current?.focus({ preventScroll: true })
-      hourlySection.current?.scrollIntoView({ block: 'nearest' })
-    })
+    if (date !== displayDay?.date) setSelected(date)
+    const section = hourlySection.current
+    const viewport = section?.closest('.widget-detail__body')?.getBoundingClientRect()
+    if (!section || !viewport) return
+    const bounds = section.getBoundingClientRect()
+    if (bounds.top >= viewport.top && bounds.bottom <= viewport.bottom) return
+    section.focus({ preventScroll: true })
+    section.scrollIntoView({ block: 'nearest', behavior: isMotionReduced() ? 'instant' : 'smooth' })
   }
   const refreshing = snapshot.status === 'loading' || (Boolean(forecastKey) && !forecastResult)
   const stale = snapshot.status === 'error' && snapshot.data && !details
@@ -234,7 +238,7 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
       {days.length > 0 && (
         <div className="weather-detail__layout">
           <div className="weather-detail__main">
-            <HourlyForecast key={displayDay?.date} hours={details?.hours ?? []} selected={displayDay?.date} selectedLabel={selectedLabel} currentTime={currentTime} isToday={isToday} sectionRef={hourlySection} />
+            <HourlyForecast hours={details?.hours ?? []} selected={displayDay?.date} selectedLabel={selectedLabel} currentTime={currentTime} isToday={isToday} sectionRef={hourlySection} />
             <section className="weather-detail__section">
               <div className="weather-detail__heading"><h3>{zh ? '当前天气指标' : 'Current conditions'}</h3></div>
               <dl className="weather-detail__metrics">{metricCards.map(renderMetric)}</dl>
@@ -244,7 +248,7 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
             <DailyForecast days={days} selected={displayDay?.date} onSelect={openDay} labelFor={labelFor} />
             <section className="weather-detail__section">
               <div className="weather-detail__heading"><h3>{zh ? `${selectedLabel}概况` : `Day details · ${selectedLabel}`}</h3></div>
-              <dl className="weather-detail__metrics weather-detail__metrics--day">{dayCards.map(renderMetric)}</dl>
+              <dl key={displayDay?.date} className="weather-detail__metrics weather-detail__metrics--day">{dayCards.map(renderMetric)}</dl>
             </section>
           </div>
         </div>

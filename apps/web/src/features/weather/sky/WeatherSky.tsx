@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, type CSSProperties } from 'react'
 import { useThreeSurface } from '../../../shared/three/useThreeSurface'
 import type { SurfaceModule } from '../../../shared/three/surface'
 import type { SkyParams } from './skyModel'
@@ -16,15 +16,14 @@ const WeatherSky = ({ params }: { params: SkyParams }) => {
     () => import('./weatherSkyScene') as Promise<SurfaceModule<SkyParams>>,
     [],
   )
-  const fps = params.rain > 0 || params.snow > 0 || params.hail > 0 || params.storm > 0 ? 30 : 20
-  const status = useThreeSurface(canvasRef, load, params, { fps, maxDpr: 2 })
+  const status = useThreeSurface(canvasRef, load, params, { maxDpr: 2 })
 
   return (
     <div
       className="weather-sky"
       data-status={status}
       aria-hidden="true"
-      style={{ background: `linear-gradient(180deg, ${css(params.top)} 0%, ${css(params.bottom)} 100%)` }}
+      style={{ '--weather-top': css(params.top), '--weather-bottom': css(params.bottom) } as CSSProperties}
     >
       <canvas ref={canvasRef} className="weather-sky__canvas" />
     </div>

@@ -26,7 +26,7 @@
   /* Temperature and observations share a baseline above the forecast strip. */
   & .weather-card__content { padding: 9px 14px; }
   & .weather-card__head { padding-inline-end: 30px; }
-  & .weather-card__hero { display: flex; align-items: center; gap: 16px; margin-block: auto; }
+  & .weather-card__hero { display: flex; align-items: center; gap: 16px; flex: 1; min-height: 0; margin-block: 0; }
   & .weather-card__temp-value { font-size: 42px; }
   & .weather-card__meta { margin: 0; flex-wrap: wrap; row-gap: 2px; }
   & .weather-card__days { margin-top: 0; }
@@ -315,10 +315,10 @@
   .adaptive-widget[data-dense] {
     & .weather-card__content { padding: 4px 10px 6px; }
     & .weather-card__head { align-items: center; }
-    & .weather-card:not([data-empty]) .weather-card__place:not(:has(.weather-card__tomorrow)) {
+    & .weather-card:not([data-empty], [data-has-outlook]) .weather-card__place {
       display: flex; align-items: center; gap: 8px;
     }
-    & .weather-card__place:has(.weather-card__tomorrow) .weather-card__city { max-width: 100%; }
+    & .weather-card[data-has-outlook] .weather-card__city { max-width: 100%; }
     & .weather-card__city { flex: none; max-width: 40%; }
     & .weather-card__condition { margin: 0; font-size: 12px; }
     & .weather-card__hero { gap: 8px; }
