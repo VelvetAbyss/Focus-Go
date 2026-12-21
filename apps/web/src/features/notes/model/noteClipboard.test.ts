@@ -7,9 +7,9 @@ import { cancelPendingNoteImagePaste, NoteClipboard, parseNoteTsv } from './note
 let editor: Editor
 let mount: HTMLElement
 afterEach(() => { editor?.destroy(); mount?.remove() })
-const start = (content: string, uploadImage = async () => 'data:image/png;base64,AA==', onError = vi.fn()) => {
+const start = (content: string, uploadImage = async () => 'data:image/png;base64,AA==', onError = vi.fn(), onImagePaste?: (done: Promise<boolean>) => void) => {
   mount = document.body.appendChild(document.createElement('div'))
-  editor = new Editor({ element: mount, extensions: [...createRichTextExtensions(), NoteClipboard.configure({ uploadImage, onError })], content })
+  editor = new Editor({ element: mount, extensions: [...createRichTextExtensions(), NoteClipboard.configure({ uploadImage, onError, onImagePaste })], content })
   return editor
 }
 const paste = (text = '', html = '', images: File[] = []) => {
@@ -117,6 +117,31 @@ describe('note clipboard flows', () => {
     expect(editor.getText()).toBe('Original')
     expect(editor.getHTML()).not.toContain('<img')
     expect(cancelPendingNoteImagePaste(editor)).toBe(false)
+  })
+
+  it('waits for all image bookmarks and ignores a cancelled late failure', async () => {
+    const onError = vi.fn()
+    const started = vi.fn()
+    let finish!: (src: string) => void, fail!: () => void
+    start('<p>text</p>', () => new Promise<string>((resolve, reject) => {
+      if (!finish) finish = resolve
+      else fail = () => reject(new Error('cancelled'))
+    }), onError, started)
+    const image = new File(['image'], 'sample.png', { type: 'image/png' })
+    paste('', '', [image])
+    paste('', '', [image])
+    expect(started).toHaveBeenCalledOnce()
+    const done = started.mock.calls[0][0] as Promise<boolean>
+    const complete = vi.fn()
+    void done.then(complete)
+    expect(cancelPendingNoteImagePaste(editor)).toBe(true)
+    fail()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(complete).not.toHaveBeenCalled()
+    finish('data:image/png;base64,AA==')
+    await expect(done).resolves.toBe(true)
+    expect(onError).not.toHaveBeenCalled()
+    expect(editor.getHTML().match(/<img/g)).toHaveLength(1)
   })
 
   it('retains blank lines and significant trailing spaces when copying code', () => {

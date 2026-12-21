@@ -370,6 +370,101 @@ test('paste: an image finishes at its original range while the user continues el
   await expect(editor).toBeFocused()
 })
 
+const pasteDelayedImage = async (page: Page) => {
+  const editor = page.locator('.note-editor .ProseMirror')
+  await editor.locator('p').first().click()
+  await page.keyboard.press('End')
+  await editor.evaluate(node => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 96
+    canvas.height = 54
+    canvas.getContext('2d')!.fillRect(0, 0, 96, 54)
+    const data = atob(canvas.toDataURL().split(',')[1])
+    const original = FileReader.prototype.readAsDataURL
+    FileReader.prototype.readAsDataURL = function (file) {
+      if (!(file instanceof File) || file.name !== 'delayed.png') return original.call(this, file)
+      FileReader.prototype.readAsDataURL = original
+      window.addEventListener('release-test-image', event => {
+        if ((event as CustomEvent).detail === 'fail') this.dispatchEvent(new ProgressEvent('error'))
+        else original.call(this, file)
+      }, { once: true })
+    }
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([Uint8Array.from(data, char => char.charCodeAt(0))], 'delayed.png', { type: 'image/png' }))
+    node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  })
+  await expect(page.locator('.note-editor__paste-status')).toBeVisible()
+  return (result: 'load' | 'fail' = 'load') => page.evaluate(detail => {
+    window.dispatchEvent(new CustomEvent('release-test-image', { detail }))
+  }, result)
+}
+
+test('paste: saves to the original note before switching to the last requested note', async ({ page }) => {
+  const editor = await setup(page)
+  const a = new URL(page.url()).searchParams.get('note')!
+  const [b, c] = await page.evaluate(async () => {
+    const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+    const add = async (title: string) => (await notesRepo.create({ title, contentMd: title, tags: [], collection: 'all-notes' })).id
+    return [await add('Second entry'), await add('Third entry')]
+  })
+  await page.reload()
+  const release = await pasteDelayedImage(page)
+  const list = page.locator('.note-page-column--browser')
+  await list.getByRole('heading', { name: 'Second entry', exact: true }).click()
+  await list.getByRole('heading', { name: 'Third entry', exact: true }).click()
+  await expect(editor).toContainText('First paragraph')
+  await release()
+  await expect(editor).toContainText('Third entry')
+  await expect(page).toHaveURL(url => url.searchParams.get('note') === c)
+  await editor.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' edited')
+  await expect.poll(() => page.evaluate(async ([a, b, c]) => {
+    const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+    const { isNoteCrdtSnapshot } = await import('/src/data/sync/noteCrdt.ts')
+    const notes = await notesRepo.list()
+    const [first, second, third] = [a, b, c].map(id => notes.find(row => row.id === id)!)
+    return [
+      isNoteCrdtSnapshot(first),
+      first.contentJson?.content?.map((block: { type: string }) => block.type),
+      second.contentMd, third.contentMd,
+    ]
+  }, [a, b, c])).toEqual([true, ['paragraph', 'image', 'paragraph'], 'Second entry', 'Third entry edited'])
+  await page.goto('/note?note=' + a)
+  await expect(editor.locator('img')).toHaveCount(1)
+  expect(await editor.locator('img').evaluate(async img => { await img.decode(); return img.naturalWidth })).toBe(96)
+})
+
+test('paste: undo, read failure and retry leave the original text intact', async ({ page }) => {
+  const editor = await setup(page)
+  const cancel = await pasteDelayedImage(page)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('.note-editor__paste-status')).toHaveCount(0)
+  await cancel('fail')
+  await expect(page.locator('.note-editor__paste-error')).toHaveCount(0)
+  const fail = await pasteDelayedImage(page)
+  await fail('fail')
+  await expect(page.locator('.note-editor__paste-error')).toBeVisible()
+  await expect(editor).toContainText('First paragraph')
+  const retry = await pasteDelayedImage(page)
+  await retry()
+  await expect(editor.locator('img')).toHaveCount(1)
+  await expect(page.locator('.note-editor__paste-error')).toHaveCount(0)
+})
+
+test('paste: leaving Notes for the calendar waits for the original image to be saved', async ({ page }) => {
+  const editor = await setup(page)
+  const url = page.url()
+  const release = await pasteDelayedImage(page)
+  await page.locator('a[href="/calendar"]').first().click()
+  await expect(page).toHaveURL(/\/calendar/)
+  await expect(editor).toContainText('First paragraph')
+  await release()
+  await expect(page.locator('#calendar-day-panel')).toBeVisible()
+  await page.goto(url)
+  await expect(editor.locator('img')).toHaveCount(1)
+})
+
 test('undo: rapid typing, bold and color are three distinct reversible actions in the CRDT editor', async ({ page }) => {
   const editor = await setup(page)
   await editor.locator('p').first().click()

@@ -191,6 +191,31 @@ export const LibraryCardSurface = ({
 }: Props) => {
   const { t, language } = useLifeI18n()
   const sidebarRef = useRef<HTMLDivElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const openButton = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const trigger = openButton.current
+    const containFocus = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || event.defaultPrevented) return
+      const panel = sidebarRef.current?.closest('[role="dialog"]')
+      if (!panel || panel !== [...document.querySelectorAll('[data-focusgo-dialog-open="true"]')].at(-1)) return
+      const controls = [...panel.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled, [tabindex="0"]')]
+        .filter(node => node.tabIndex >= 0 && node.getClientRects().length)
+      const first = controls[0], last = controls.at(-1)
+      if (!first || !last) return
+      if (!panel.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      }
+    }
+    document.addEventListener('keydown', containFocus)
+    return () => {
+      document.removeEventListener('keydown', containFocus)
+      trigger?.focus({ preventScroll: true })
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open || results.length === 0) return
@@ -237,9 +262,9 @@ export const LibraryCardSurface = ({
             </div>
             <h3 style={{ ...playfair(18, 500), lineHeight: 'var(--type-ui-leading)' }}>{model.header.title}</h3>
           </div>
-          <div style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 999, color: 'var(--text-tertiary)' }}>
+          <button type="button" ref={openButton} className="life-library-open" aria-label={t('life.library.browse')} aria-haspopup="dialog">
             <ChevronRight size={15} />
-          </div>
+          </button>
         </div>
 
         <div className="life-tile__content" style={{ flex: 1, minHeight: 0, overflow: 'hidden', padding: '0 20px' }}>
@@ -311,6 +336,7 @@ export const LibraryCardSurface = ({
           </div>
         </form>
 
+        {!open && error && <p role="alert" style={inter(12, 400, 'var(--tone-urgent)')}>{error}</p>}
         {!loading && books.length > 0 ? (
           <div className="life-tile__footer" style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '16px 20px', marginTop: 'auto', borderTop: '1px solid color-mix(in srgb, var(--text-primary) 7%, transparent)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -345,23 +371,41 @@ export const LibraryCardSurface = ({
           <div className="life-detail-split" style={{ display: 'flex', minHeight: 0, flex: 1 }}>
             <div ref={sidebarRef} style={{ width: 300, display: 'flex', flexDirection: 'column', flexShrink: 0, borderRight: `1px solid ${subtleBorder}`, background: 'var(--bg-muted)' }}>
               <div style={{ padding: '20px 16px 12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 38, borderRadius: 12, padding: '0 12px', background: 'color-mix(in srgb, var(--text-primary) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--text-primary) 9%, transparent)' }}>
-                  <Search size={13} color="color-mix(in srgb, var(--text-primary) 35%, transparent)" />
+                <form
+                  className="life-library-search"
+                  role="search"
+                  onFocus={event => {
+                    // Returning from a reflection can leave the input visible
+                    // but its focus ring clipped behind the mobile header.
+                    event.currentTarget.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+                  }}
+                  onSubmit={event => {
+                    event.preventDefault()
+                    if (query.trim() && !searching) onSearch()
+                  }}
+                >
                   <input
+                    ref={searchInput}
+                    autoFocus={window.matchMedia('(pointer: fine)').matches}
                     value={query}
                     onChange={(event) => onQueryChange(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter') onSearch()
+                      if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault()
                     }}
+                    autoComplete="off"
+                    aria-label={t('life.library.searchPlaceholder')}
                     placeholder={t('life.library.searchPlaceholder')}
-                    style={{ ...inter(13, 400), flex: 1, border: 'none', outline: 'none', background: 'transparent' }}
                   />
-                  {query ? (
-                    <button type="button" onClick={() => onQueryChange('')} style={{ border: 'none', background: 'transparent', color: 'color-mix(in srgb, var(--text-primary) 35%, transparent)', cursor: 'pointer' }}>
-                      <X size={12} />
-                    </button>
-                  ) : null}
-                </div>
+                  {query && (
+                    <button type="button" aria-label={t('life.library.clear')} onClick={() => {
+                      onQueryChange('')
+                      searchInput.current?.focus()
+                    }}><X size={15} /></button>
+                  )}
+                  <button type="submit" aria-label={t('life.library.searchForBooks')} aria-busy={searching} disabled={!query.trim() || searching}>
+                    {searching ? '…' : <Search size={17} />}
+                  </button>
+                </form>
               </div>
 
               {results.length > 0 ? (
@@ -379,6 +423,8 @@ export const LibraryCardSurface = ({
                         </div>
                         <button
                           type="button"
+                          disabled={addingCandidateId !== null}
+                          aria-busy={addingCandidateId === book.id}
                           onClick={() => onAddBook(book.id)}
                           style={{
                             ...inter(11, 500, addingCandidateId === book.id ? statusConfig['want-to-read'].color : ink),
@@ -392,8 +438,8 @@ export const LibraryCardSurface = ({
                             cursor: 'pointer',
                           }}
                         >
-                          {addingCandidateId === book.id ? <CheckCheck size={11} /> : <Plus size={11} />}
-                          <span>{addingCandidateId === book.id ? t('life.library.added') : t('life.library.add')}</span>
+                          {addingCandidateId !== book.id && <Plus size={11} />}
+                          <span>{addingCandidateId === book.id ? t('life.library.adding') : t('life.library.add')}</span>
                         </button>
                       </div>
                     ))}
@@ -401,7 +447,7 @@ export const LibraryCardSurface = ({
                 </div>
               ) : null}
 
-              {error ? <p style={{ ...inter(12, 400, 'var(--tone-urgent)'), padding: '0 20px 12px' }}>{error}</p> : null}
+              {error ? <p role="status" style={{ ...inter(12, 400, 'var(--tone-urgent)'), padding: '0 20px 12px' }}>{error}</p> : null}
 
               <div style={{ padding: '0 16px 12px' }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -495,7 +541,7 @@ export const LibraryCardSurface = ({
                             key={status}
                             aria-pressed={active}
                             type="button"
-                            onClick={() => onPatchBook({ status, progress: status === 'finished' ? 100 : selectedBook.progress })}
+                            onClick={() => onPatchBook({ status })}
                             style={{
                               ...inter(11, active ? 500 : 400, active ? cfg.color : mutedText),
                               display: 'inline-flex',
@@ -541,6 +587,7 @@ export const LibraryCardSurface = ({
                       <p style={{ ...inter(11, 500, mutedText), letterSpacing: '0.07em', textTransform: 'uppercase' }}>{t('life.library.myReflection')}</p>
                     </div>
                     <ImeTextarea
+                      key={selectedBook.id}
                       value={selectedBook.reflection ?? ''}
                       onChange={(val) => onPatchBook({ reflection: val })}
                       placeholder={language === 'zh' ? '记下打动你的一句话，或读完后想继续探索的问题…' : 'A passage, a thought, a question this book left open…'}

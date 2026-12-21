@@ -1,10 +1,9 @@
-import { useContext } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useWidgetSummary, WidgetExpandedContext } from '../../dashboard/widgetPresentation'
-import { useEffect, useMemo, useState } from 'react'
 import type { BookItem } from '../../../data/models/types'
 import { booksRepo } from '../../../data/repositories/booksRepo'
 import { LibraryCardSurface } from '../components/LibraryCardSurface'
-import { dedupeBookMatch, hydrateRemoteBookCandidate, searchRemoteBooks, type RemoteBookCandidate } from '../booksApi'
+import { hydrateRemoteBookCandidate, matchLibraryBook, missingBookMetadata, searchRemoteBooks, type RemoteBookCandidate } from '../booksApi'
 import { buildLibraryPresentationModel } from './lifeDesignAdapters'
 import { useLifeI18n } from '../lifeI18n'
 
@@ -28,10 +27,12 @@ const parseManualBook = (value: string) => {
 }
 
 const normalizeBookPatch = (patch: Partial<BookItem>): Partial<BookItem> => {
+  // Moving back to a shelf keeps the reader's position. Only moving the
+  // slider derives a status from progress.
+  if (patch.status) return patch.status === 'finished' ? { ...patch, progress: 100 } : patch
   if (typeof patch.progress !== 'number') return patch
   if (patch.progress >= 100) return { ...patch, progress: 100, status: 'finished' }
-  if (patch.progress > 0) return { ...patch, status: 'reading' }
-  return patch
+  return { ...patch, status: patch.progress > 0 ? 'reading' : 'want-to-read' }
 }
 
 const BooksCard = () => {
@@ -45,6 +46,15 @@ const BooksCard = () => {
   const [searching, setSearching] = useState(false)
   const [addingCandidateId, setAddingCandidateId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const searchRef = useRef<AbortController | null>(null)
+  const addingRef = useRef(false)
+  const writes = useRef(Promise.resolve())
+  const enqueue = <T,>(write: () => Promise<T>) => {
+    const result = writes.current.then(write)
+    writes.current = result.then(() => undefined, () => undefined)
+    return result
+  }
 
   const selectedBook = useMemo(() => books.find((item) => item.id === selectedBookId) ?? null, [books, selectedBookId])
   const expanded = useContext(WidgetExpandedContext)
@@ -61,106 +71,128 @@ const BooksCard = () => {
       setLoading(false)
     }
     void loadBooks()
+    return () => searchRef.current?.abort()
   }, [])
+
+  const clearSearch = () => {
+    searchRef.current?.abort()
+    searchRef.current = null
+    setResults([])
+    setSearching(false)
+    setError(null)
+  }
 
   const handleSearch = async () => {
     const nextQuery = query.trim()
     if (!nextQuery) return
+    clearSearch()
+    const request = new AbortController()
+    searchRef.current = request
     setSearching(true)
-    setError(null)
     try {
-      setResults(await searchRemoteBooks(nextQuery))
+      const found = await searchRemoteBooks(nextQuery, request.signal)
+      if (request.signal.aborted) return
+      setResults(found)
+      if (!found.length) setError(t('life.library.noResults'))
     } catch {
-      setError('Search failed. Try another title or author.')
+      if (!request.signal.aborted) setError(t('life.library.searchFailed'))
     } finally {
-      setSearching(false)
+      if (!request.signal.aborted) setSearching(false)
     }
   }
 
   const handleQuickAdd = async () => {
     const parsed = parseManualBook(query)
-    if (!parsed.title) return
+    if (!parsed.title || addingRef.current) return
+    addingRef.current = true
     setError(null)
-    const created = await booksRepo.create({
-      source: 'manual',
-      sourceId: `manual:${crypto.randomUUID()}`,
-      title: parsed.title,
-      authors: parsed.authors,
-      status: 'want-to-read',
-      progress: 0,
-      subjects: [],
-      lastSyncedAt: Date.now(),
-    })
-    setBooks((current) => [created, ...current.filter((item) => item.id !== created.id)])
-    setSelectedBookId(created.id)
-    setQuery('')
-    setResults([])
+    try {
+      const created = await enqueue(() => booksRepo.create({
+        source: 'manual',
+        sourceId: `manual:${crypto.randomUUID()}`,
+        title: parsed.title,
+        authors: parsed.authors,
+        status: 'want-to-read',
+        progress: 0,
+        subjects: [],
+        lastSyncedAt: Date.now(),
+      }))
+      setBooks((current) => [created, ...current.filter((item) => item.id !== created.id)])
+      setSelectedBookId(created.id)
+      setQuery(current => current === query ? '' : current)
+    } catch {
+      setError(t('life.library.saveFailed'))
+    } finally {
+      addingRef.current = false
+    }
   }
 
   const handleAddBook = async (candidateId: string) => {
     const candidate = results.find((item) => `${item.source}-${item.sourceId}` === candidateId)
-    if (!candidate) return
+    const search = searchRef.current
+    if (!candidate || !search || addingRef.current) return
+    addingRef.current = true
+    setError(null)
     setAddingCandidateId(candidateId)
     try {
-      const hydrated = await hydrateRemoteBookCandidate(candidate)
-      const matched = dedupeBookMatch(
-        books.map((item) => ({
-          source: item.source,
-          sourceId: item.sourceId,
-          title: item.title,
-          authors: item.authors,
-          coverUrl: item.coverUrl,
-          description: item.description,
-          publisher: item.publisher,
-          publishedDate: item.publishedDate,
-          subjects: item.subjects,
-          summary: item.summary,
-          outline: item.outline,
-          reflection: item.reflection,
-          isbn10: item.isbn10,
-          isbn13: item.isbn13,
-          openLibraryKey: item.openLibraryKey,
-          googleBooksId: item.googleBooksId,
-          doi: item.doi,
-        })),
-        hydrated,
-      )
-
-      if (matched) {
-        const existing = books.find((item) => item.isbn13 === matched.isbn13 || item.isbn10 === matched.isbn10 || item.title === matched.title)
-        if (!existing) return
-        const updated = await booksRepo.update(existing.id, {
-          ...hydrated,
-          subjects: hydrated.subjects ?? [],
-          lastSyncedAt: Date.now(),
-        })
-        if (!updated) return
-        setBooks((current) => [updated, ...current.filter((item) => item.id !== updated.id)])
-        setSelectedBookId(updated.id)
+      const hydrated = await hydrateRemoteBookCandidate(candidate, search.signal)
+      if (search.signal.aborted) return
+      const saved = await enqueue(async () => {
+        const match = matchLibraryBook(await booksRepo.list(), hydrated)
+        if (search.signal.aborted) return
+        if (match === 'ambiguous') return match
+        if (!match) return booksRepo.create(toCreatePayload(hydrated))
+        const patch = missingBookMetadata(match, hydrated)
+        if (!Object.keys(patch).length) return match
+        return booksRepo.update(match.id, { ...patch, lastSyncedAt: Date.now() })
+      })
+      if (saved === 'ambiguous') {
+        if (search.signal.aborted) return
+        setError(t('life.library.ambiguous'))
         return
       }
-
-      const created = await booksRepo.create(toCreatePayload(hydrated))
-      setBooks((current) => [created, ...current.filter((item) => item.id !== created.id)])
-      setSelectedBookId(created.id)
+      if (!saved) throw new Error('Book no longer available')
+      setBooks((current) => {
+        const existing = current.find(item => item.id === saved.id)
+        const book = existing ? { ...saved, reflection: existing.reflection } : saved
+        return [book, ...current.filter(item => item.id !== saved.id)]
+      })
+      if (searchRef.current === search) {
+        clearSearch()
+        setQuery('')
+        setSelectedBookId(saved.id)
+      }
+    } catch {
+      if (!search.signal.aborted) setError(t('life.library.saveFailed'))
     } finally {
+      addingRef.current = false
       setAddingCandidateId(null)
     }
   }
 
   const handleBookPatch = async (patch: Partial<BookItem>) => {
     if (!selectedBook) return
-    const updated = await booksRepo.update(selectedBook.id, normalizeBookPatch(patch))
-    if (!updated) return
-    setBooks((current) => [updated, ...current.filter((item) => item.id !== updated.id)])
-    setSelectedBookId(updated.id)
+    try {
+      const change = normalizeBookPatch(patch)
+      // Keep typing and IME composition independent of earlier write receipts.
+      if (change.reflection !== undefined) {
+        setBooks(current => current.map(item => item.id === selectedBook.id ? { ...item, reflection: change.reflection } : item))
+      }
+      const updated = await enqueue(() => booksRepo.update(selectedBook.id, change))
+      if (!updated) throw new Error('Book no longer available')
+      if (change.reflection === undefined) {
+        setBooks(current => current.map(item => item.id === updated.id ? { ...item, ...change } : item))
+      }
+    } catch {
+      setError(t('life.library.saveFailed'))
+    }
   }
 
   const handleRemove = async (id: string) => {
-    await booksRepo.remove(id)
-    const next = books.filter((item) => item.id !== id)
-    setBooks(next)
-    setSelectedBookId(next[0]?.id ?? null)
+    clearSearch()
+    await enqueue(() => booksRepo.remove(id))
+    setBooks((current) => current.filter((item) => item.id !== id))
+    setSelectedBookId((current) => current === id ? books.find(book => book.id !== id)?.id ?? null : current)
   }
 
   return (
@@ -182,11 +214,11 @@ const BooksCard = () => {
       }))}
       addingCandidateId={addingCandidateId}
       onOpen={() => setOpen(true)}
-      onClose={() => setOpen(false)}
-      onQueryChange={setQuery}
+      onClose={() => { clearSearch(); setOpen(false) }}
+      onQueryChange={(value) => { clearSearch(); setQuery(value) }}
       onSearch={() => void handleSearch()}
       onQuickAdd={() => void handleQuickAdd()}
-      onClearResults={() => setResults([])}
+      onClearResults={clearSearch}
       onSelectBook={setSelectedBookId}
       onAddBook={(id) => void handleAddBook(id)}
       onPatchBook={(patch) => void handleBookPatch(patch)}

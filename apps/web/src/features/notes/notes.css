@@ -1708,6 +1708,9 @@ html[data-theme='dark'] .note-page-shell[data-note-theme='paper'] {
 }
 .note-editor { position: relative; }
 .note-editor__paste-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; color: var(--tone-warn); background: var(--bg-elevated); font-size: 13px; }
+.note-editor__paste-status { display: flex; gap: 12px; align-items: center; min-height: 36px; font-size: 13px; color: var(--ink-2); }
+.note-editor__paste-status button { min-height: 32px; text-decoration: underline; text-underline-offset: 3px; }
+.note-editor__paste-status button,
 .note-editor__paste-error button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 4px 8px; }
 .note-editor:has(> .note-editor__paste-error) { grid-template-rows: auto auto minmax(0, 1fr); }
 
