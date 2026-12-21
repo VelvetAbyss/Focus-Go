@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
-import { encodeSyncPayload, decodeSyncPayload, encodeBackupBlobBytes } from '../../data/sync/content'
+import { collectBlobRefs, createBlobMap, encodeSyncPayload, decodeSyncPayload, encodeBackupBlobBytes } from '../../data/sync/content'
 import { SYNC_ENTITY_TABLES } from '../../data/sync/constants'
+import { suppressSyncCapture } from '../../data/sync/capture'
 import type { SyncEntityType, SyncWireBlob } from '../../data/sync/types'
 import { PERSONAL_API_KEY_STORAGE_KEYS } from '../integrations/personalApiKeys'
 import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
@@ -69,6 +70,9 @@ export type LocalBackupPayload = {
 }
 
 export type ParsedLocalBackup = LocalBackupPayload | LegacyLocalBackupPayload
+export class IncompleteBackupError extends Error {
+  constructor() { super('Missing backup content') }
+}
 export type BackupDownload = {
   blob: Blob
   url: string
@@ -228,7 +232,12 @@ export const exportLocalBackup = async ({
       const entityType = tableToEntityType.get(tableName)
       const serializedRows = await Promise.all(
         rows.map(async (row) => {
-          const encoded = entityType ? await encodeSyncPayload(entityType, row as never) : { payload: row, blobs: [] }
+          // A previously restored task can still carry transport references
+          // after its note was cleared. Rebuild them from today's content.
+          const source = entityType === 'tasks' && isPlainObject(row) && 'bodyRefs' in row
+            ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'bodyRefs'))
+            : row
+          const encoded = entityType ? await encodeSyncPayload(entityType, source as never) : { payload: row, blobs: [] }
           for (const blob of encoded.blobs) blobMap.set(blob.hash, blob)
           return serializeValue(encoded.payload)
         }),
@@ -237,7 +246,7 @@ export const exportLocalBackup = async ({
     }),
   )
 
-  return {
+  const backup: LocalBackupPayload = {
     manifest: {
       format: LOCAL_BACKUP_V2_FORMAT,
       schemaVersion: LOCAL_BACKUP_SCHEMA_VERSION,
@@ -264,27 +273,67 @@ export const exportLocalBackup = async ({
     ),
     blobs: Object.fromEntries(Array.from(blobMap.values()).map((blob) => [blob.hash, blob])),
   }
+  // This also protects the automatic safety copy made before replacement.
+  validateBackup(backup, tableNames)
+  return backup
 }
 
-export const readBackupFile = async (file: File): Promise<ParsedLocalBackup> => {
-  if (file.name.endsWith('.json')) {
+// Validate both the preview and the actual import. Unknown tables may come from
+// newer versions, but an unrecognised file must never turn into a blank restore.
+export const validateBackup = (payload: ParsedLocalBackup, tableNames: string[]) => {
+  const legacy = isLegacyPayload(payload)
+  if (!legacy && (!isPlainObject(payload) || !isV2Manifest(payload.manifest) ||
+    payload.manifest.schemaVersion !== LOCAL_BACKUP_SCHEMA_VERSION ||
+    !isPlainObject(payload.localStorage) || !isPlainObject(payload.blobs))) {
+    throw new Error('Invalid backup file')
+  }
+  const tables = legacy ? payload.db.tables : payload.manifest.db.tables
+  const known = new Set(tableNames.filter(name => !transientTables.has(name)))
+  const names = Object.keys(tables).filter(name => known.has(name))
+  if (known.size && !names.some(name => name !== TABLES.pendingSyncChanges)) throw new Error('Invalid backup file')
+  if (Object.values(payload.localStorage).some(value => typeof value !== 'string')) throw new Error('Invalid backup file')
+  for (const name of names) {
+    const rows = tables[name]
+    if (!Array.isArray(rows)) throw new Error('Invalid backup file')
+    const entityType = tableToEntityType.get(name)
+    const ids = new Set<string | number>()
+    for (const row of rows) {
+      if (!isPlainObject(row) || !('id' in row)) throw new Error('Invalid backup file')
+      const id = row.id
+      if ((typeof id !== 'string' || !id.trim()) && (entityType || typeof id !== 'number' || !Number.isFinite(id))) {
+        throw new Error('Invalid backup file')
+      }
+      if (ids.has(id)) throw new Error('Invalid backup file')
+      ids.add(id)
+      if (name === TABLES.tripAttachments && !isSerializedBlob(row.blob)) throw new IncompleteBackupError()
+      if (!legacy && entityType) {
+        for (const ref of collectBlobRefs(entityType, row)) {
+          if (payload.blobs[ref]?.hash !== ref) throw new IncompleteBackupError()
+        }
+      }
+    }
+  }
+}
+
+const parseBackupFile = async (file: File): Promise<ParsedLocalBackup> => {
+  if (file.name.toLowerCase().endsWith('.json')) {
     const parsed = JSON.parse(await file.text()) as unknown
     if (!isLegacyPayload(parsed)) throw new Error('Invalid backup file')
     return parsed
   }
 
-  const zip = await JSZip.loadAsync(file)
+  const zip = await JSZip.loadAsync(await file.arrayBuffer(), { checkCRC32: true })
   const manifestText = await zip.file('manifest.json')?.async('string')
   const localStorageText = await zip.file('localStorage/settings.json')?.async('string')
   if (!manifestText || !localStorageText) throw new Error('Invalid backup file')
   const manifest = JSON.parse(manifestText) as unknown
   const localStorage = JSON.parse(localStorageText) as unknown
-  if (!isV2Manifest(manifest) || !isPlainObject(localStorage)) throw new Error('Invalid backup file')
+  if (!isV2Manifest(manifest) || !isPlainObject(localStorage) || Object.values(localStorage).some(value => typeof value !== 'string')) throw new Error('Invalid backup file')
 
   const blobs: Record<string, SyncWireBlob> = {}
   for (const [hash, meta] of Object.entries(manifest.blobs)) {
     const bytes = await zip.file(`blobs/${hash}.bin`)?.async('uint8array')
-    if (!bytes) throw new Error(`Missing backup blob: ${hash}`)
+    if (!bytes || !meta || bytes.byteLength !== meta.byteLength) throw new IncompleteBackupError()
     blobs[hash] = {
       hash,
       contentType: meta.contentType,
@@ -297,18 +346,19 @@ export const readBackupFile = async (file: File): Promise<ParsedLocalBackup> => 
 
   return {
     manifest,
-    localStorage: Object.fromEntries(
-      Object.entries(localStorage).filter(([key, value]) => typeof key === 'string' && typeof value === 'string'),
-    ) as Record<string, string>,
+    localStorage: localStorage as Record<string, string>,
     blobs,
   }
 }
 
-export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storage, tableNames }: ImportOptions) => {
-  if (!isLegacyPayload(payload) && (!isPlainObject(payload) || !isV2Manifest(payload.manifest) || !isPlainObject(payload.localStorage) || !isPlainObject(payload.blobs))) {
-    throw new Error('Invalid backup file')
-  }
+export const readBackupFile = async (file: File, tableNames: string[] = Object.values(TABLES)) => {
+  const payload = await parseBackupFile(file)
+  validateBackup(payload, tableNames)
+  return payload
+}
 
+export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storage, tableNames }: ImportOptions) => {
+  validateBackup(payload, tableNames)
   if (isLegacyPayload(payload)) {
     const knownTables = new Set(tableNames)
     const restoredTables = Object.fromEntries(
@@ -333,6 +383,7 @@ export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storag
   }
 
   const knownTables = new Set(tableNames.filter((name) => !transientTables.has(name)))
+  const blobMap = createBlobMap(Object.values(payload.blobs))
   const restoredEntries = await Promise.all(
     Object.entries(payload.manifest.db.tables)
       .filter(([tableName, rows]) => knownTables.has(tableName) && Array.isArray(rows))
@@ -342,7 +393,7 @@ export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storag
           rows.map(async (row) => {
             const deserialized = deserializeValue(row)
             if (!entityType) return deserialized
-            return decodeSyncPayload(entityType, deserialized as Record<string, unknown>, new Map(Object.values(payload.blobs).map((blob) => [blob.hash, blob] as const)))
+            return decodeSyncPayload(entityType, deserialized as Record<string, unknown>, blobMap)
           }),
         )
         return [tableName, nextRows] as const
@@ -413,34 +464,42 @@ export const createTableDatabaseAdapter = (
       if (symbolicRows.some(row => !validSymbolicRecord(row) || row.ownerId !== owner)) throw new Error('Backup contains incompatible private records')
       replacement = symbolicRows
     }
-    if (owner !== (getAuth()?.user?.id || 'guest')) throw new Error('Account changed during restore')
-    // Private records are merged. Old backups and other accounts never erase them.
-    await Promise.all(tableNames.filter(name => name !== TABLES.localSymbolic).map((name) => database.table(name).clear()))
-    await Promise.all(
-      Object.entries(tables).filter(([name]) => name !== TABLES.localSymbolic).map(async ([name, rows]) => {
-        if (rows.length === 0) return
-        await database.table(name).bulkPut(rows)
-      }),
-    )
-    if (replacement !== null) {
+    // Resolve modules before opening the transaction. Awaiting an import inside
+    // a Dexie transaction can let IndexedDB commit before the remaining writes.
+    const privateStore = replacement?.length ? await import('../../features/symbolic/storage') : null
+    const assertOwner = () => {
       if (owner !== (getAuth()?.user?.id || 'guest')) throw new Error('Account changed during restore')
-      if (replacement.length) {
-        const { prepareSymbolicRestore, signalSymbolicChange } = await import('../../features/symbolic/storage')
-        const mergePrivateRecords = async () => {
-          const current = await database.table(TABLES.localSymbolic).toArray()
-          const merged = prepareSymbolicRestore(
-            replacement as import('../../data/models/types').LocalSymbolicRecord[],
-            current.filter(row => isPlainObject(row) && row.ownerId === owner) as import('../../data/models/types').LocalSymbolicRecord[],
-            owner,
-          )
-          if (owner !== (getAuth()?.user?.id || 'guest')) throw new Error('Account changed during restore')
-          if (merged.length) await database.table(TABLES.localSymbolic).bulkPut(merged)
-        }
-        if (database.transaction) await database.transaction('rw', [TABLES.localSymbolic], mergePrivateRecords)
-        else await mergePrivateRecords()
-        signalSymbolicChange()
-      }
     }
+    const replace = async () => {
+      assertOwner()
+      for (const name of tableNames) {
+        if (name === TABLES.localSymbolic) continue
+        const table = database.table(name)
+        await table.clear()
+        const rows = tables[name]
+        if (rows?.length) await table.bulkPut(rows)
+      }
+      if (privateStore && replacement) {
+        const table = database.table(TABLES.localSymbolic)
+        const current = await table.toArray()
+        const merged = privateStore.prepareSymbolicRestore(
+          replacement as import('../../data/models/types').LocalSymbolicRecord[],
+          current.filter(row => isPlainObject(row) && row.ownerId === owner) as import('../../data/models/types').LocalSymbolicRecord[],
+          owner,
+        )
+        if (merged.length) await table.bulkPut(merged)
+      }
+      assertOwner()
+    }
+    if (database.transaction && tableNames.length) {
+      await database.transaction('rw', tableNames, async () => {
+        // Restore the saved outbox, never enqueue the intermediate local clears
+        // as user deletions. Restamping runs in a separate transaction.
+        suppressSyncCapture()
+        await replace()
+      })
+    } else await replace()
+    privateStore?.signalSymbolicChange()
   },
 })
 

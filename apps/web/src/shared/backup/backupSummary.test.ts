@@ -6,6 +6,9 @@ const tables = {
   tasks: [{ id: 't1' }, { id: 't2' }],
   notes: [{ id: 'n1', deletedAt: null }, { id: 'n2', deletedAt: 1700000000000 }],
   diary_entries: [{ id: 'd1' }],
+  trips: [{ id: 'trip' }],
+  trip_attachments: [{ id: 'proof' }],
+  crm_customers: [{ id: 'customer' }],
   unknown_table: [{ id: 'x' }],
 }
 
@@ -18,7 +21,7 @@ describe('backup summary', () => {
     } as unknown as ParsedLocalBackup
     expect(summarizeBackup(payload)).toEqual({
       createdAt: 1760000000000,
-      counts: { tasks: 2, projects: 0, notes: 1, diary: 1, focus: 0, habits: 0, spends: 0 },
+      counts: { tasks: 2, projects: 0, notes: 1, diary: 1, focus: 0, habits: 0, spends: 0, trips: 1, tripAttachments: 1, books: 0, customers: 1, deals: 0, activities: 0 },
     })
   })
 
