@@ -921,3 +921,140 @@ test('data safety: two tabs in one offline browser retain both edits after recon
     }
   } finally { await context.close() }
 })
+
+test('data safety: reading a remote blank note never uploads it and clearing a note removes its old body', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const credentials = { email: `empty-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookies = [await authRequest('sign-up/email', { ...credentials, name: 'Empty Note Test' }), await authRequest('sign-in/email', credentials)]
+  const clients = await Promise.all(cookies.map(() => browser.newContext({ serviceWorkers: 'block' })))
+  try {
+    const [a, b] = await Promise.all(clients.map(async (client, i) => {
+      await client.addCookies([cookies[i]])
+      await client.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+      return client.newPage()
+    }))
+    const open = async (page: typeof a) => {
+      await page.goto('/tasks')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    }
+    await open(a)
+    const id = await a.evaluate(async () => {
+      const { notes } = (await import('/src/data/services/DexieDatabaseService.ts')).createDexieDatabaseService()
+      const note = await notes.create()
+      await (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['notes'])
+      return note.id
+    })
+    await open(b)
+    const inspect = () => b.evaluate(async id => {
+      const { db } = await import('/src/data/db/index.ts')
+      const { notes } = (await import('/src/data/services/DexieDatabaseService.ts')).createDexieDatabaseService()
+      const note = (await notes.list()).find(n => n.id === id)
+      await notes.listTrash()
+      const pending = await db.pendingSyncChanges.where('[entityType+entityId]').equals(['notes', id]).count()
+      const conflicts = (await db.syncConflicts.toArray()).filter(row => row.entityId === id).length
+      return { body: note?.contentMd, json: note?.contentJson, crdt: !!note?.crdtState, pending, conflicts }
+    }, id)
+    const blank = { body: '', json: null, crdt: false, pending: 0, conflicts: 0 }
+    expect(await inspect()).toEqual(blank)
+    const update = async (text: string) => {
+      await a.evaluate(async ({ id, text }) => {
+        const { notes } = (await import('/src/data/services/DexieDatabaseService.ts')).createDexieDatabaseService()
+        await notes.update(id, { contentMd: text, contentJson: text ? { type: 'doc', content: [{ type: 'paragraph' }] } : null })
+        await (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['notes'])
+      }, { id, text })
+      await b.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['notes']))
+    }
+    await update('Saved after the blank note')
+    expect(await inspect()).toMatchObject({ body: 'Saved after the blank note', pending: 0, conflicts: 0 })
+    await update('')
+    expect(await inspect()).toEqual(blank)
+  } finally { await Promise.all(clients.map(client => client.close())) }
+})
+
+test('data safety: manual sync retries a failed local note save without another keystroke', async ({ browser }) => {
+  test.setTimeout(90000)
+  const credentials = { email: `draft-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookie = await authRequest('sign-up/email', { ...credentials, name: 'Draft Retry Test' })
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addCookies([cookie])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    await page.goto('/note')
+    const status = page.getByTestId('sync-safety-status')
+    await expect(status).toContainText('Cloud confirmed', { timeout: 45000 })
+    await page.getByRole('button', { name: 'New note' }).first().click()
+    const editor = page.locator('.note-editor .ProseMirror')
+    await editor.waitFor()
+    const id = new URL(page.url()).searchParams.get('note')!
+    const body = 'Preserve this draft after a failed local save'
+    await page.evaluate(async body => {
+      const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+      const update = notesRepo.update
+      notesRepo.update = async (id, patch) => {
+        if (patch.contentMd === body) {
+          notesRepo.update = update
+          throw new DOMException('Simulated local save failure', 'QuotaExceededError')
+        }
+        return update(id, patch)
+      }
+    }, body)
+    const failed = page.waitForEvent('console', m => m.type() === 'error' && m.text().includes('[notes] save failed'))
+    await editor.fill(body)
+    await failed
+    const stored = () => page.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.notes.get(id))?.contentMd, id)
+    expect(await stored()).toBe('')
+    await page.getByTestId('sync-status-trigger').click()
+    await page.locator('.sidebar-sync__popover').getByRole('button', { name: /Sync now|Retry upload/ }).click()
+    await expect.poll(stored, { timeout: 9000 }).toBe(body)
+    await expect(status).toContainText('Cloud confirmed', { timeout: 30000 })
+    await page.reload()
+    await expect(editor).toHaveText(body)
+  } finally { await context.close() }
+})
+
+test('data safety: a late list refresh cannot close a newly created note', async ({ browser }) => {
+  test.setTimeout(90000)
+  const credentials = { email: `late-list-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookie = await authRequest('sign-up/email', { ...credentials, name: 'Note Refresh Test' })
+  const client = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await client.addCookies([cookie])
+    await client.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await client.newPage()
+    await page.goto('/note')
+    await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    await expect(page.getByRole('button', { name: 'New note' }).first()).toBeVisible()
+    await client.setOffline(true)
+    await page.evaluate(async () => {
+      const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+      const { dispatchSyncDataUpdated } = await import('/src/data/sync/constants.ts')
+      const original = notesRepo.list
+      await new Promise<void>(ready => {
+        notesRepo.list = async () => {
+          notesRepo.list = original
+          const earlier = await original()
+          await new Promise<void>(resume => {
+            window.addEventListener('test:resume-list', () => resume(), { once: true })
+            ready()
+          })
+          return earlier
+        }
+        dispatchSyncDataUpdated('notes')
+      })
+    })
+    await page.getByRole('button', { name: 'New note' }).first().click()
+    const editor = page.locator('.note-editor .ProseMirror')
+    await expect(editor).toBeVisible()
+    const id = new URL(page.url()).searchParams.get('note')!
+    expect(id).toBeTruthy()
+    await page.evaluate(() => new Promise<void>(resolve => {
+      window.dispatchEvent(new Event('test:resume-list'))
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    }))
+    await editor.fill('A visible draft')
+    await expect.poll(() => page.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.notes.get(id))?.contentMd, id)).toBe('A visible draft')
+    expect(new URL(page.url()).searchParams.get('note')).toBe(id)
+    await expect(editor).toHaveText('A visible draft')
+  } finally { await client.close() }
+})

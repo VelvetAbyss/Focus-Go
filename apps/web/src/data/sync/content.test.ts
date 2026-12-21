@@ -2,6 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { decodeSyncPayload, encodeSyncPayload } from './content'
 
 describe('encodeSyncPayload', () => {
+  it('decodes a cleared note without references and preserves inline legacy notes and tombstones', async () => {
+    const note = { id: 'n', createdAt: 1, updatedAt: 2, title: '', contentMd: '', contentJson: null,
+      editorMode: 'document', collection: 'all-notes', tags: [], pinned: false }
+    const { payload, blobs } = await encodeSyncPayload('notes', note as never)
+    expect(blobs).toHaveLength(0)
+    expect(payload).not.toHaveProperty('bodyRefs')
+    const decode = (input: Record<string, unknown>) => decodeSyncPayload('notes', input, new Map())
+    expect(await decode({ ...payload })).toMatchObject({ contentMd: '', contentJson: null, excerpt: '', wordCount: 0 })
+    const legacy = { ...note, contentMd: 'Legacy inline body', crdtState: 'legacy' }
+    expect(await decode(legacy)).toEqual(legacy)
+    const tombstone = { id: note.id, updatedAt: 3, _deleted: true }
+    expect(await decode(tombstone)).toEqual(tombstone)
+  })
+
   it('roundtrips CRDT state through compressed content-addressed note blobs', async () => {
     const note = { id: 'crdt-note', createdAt: 1, updatedAt: 2, title: '', contentMd: 'body', contentJson: null,
       crdtState: 'encoded-yjs-update', editorMode: 'document', collection: 'all-notes', tags: [], pinned: false } as const

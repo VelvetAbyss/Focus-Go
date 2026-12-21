@@ -293,6 +293,17 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
     // Without this, list() normalizes + bulkPuts defaults → next pull sees a
     // false-diff → writes again → fires dispatchSyncDataUpdated → loop.
     const merged: Record<string, unknown> = existing ? { ...existing, ...payload } : payload
+    // RxDB can omit undefined properties. A replacement body without an
+    // attached CRDT must not keep the old document's collaboration state.
+    if (entityType === 'notes' && 'contentMd' in payload) {
+      if (!payload.crdtState) delete merged.crdtState
+      if (!payload.bodyRefs) delete merged.bodyRefs
+      if (existing && existing.contentMd !== payload.contentMd) {
+        for (const field of ['excerpt', 'wordCount', 'charCount', 'paragraphCount', 'imageCount', 'fileCount', 'headings']) {
+          if (!(field in payload)) delete merged[field]
+        }
+      }
+    }
     if (existing && recordsEqual(existing, merged)) return false
     await table.put(merged)
     if (entityType === 'notes' && expectedLocal) {

@@ -285,7 +285,10 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     isLoggedInRef.current = isLoggedIn
   }, [isLoggedIn])
 
+  const activeRefresh = useRef<symbol | null>(null)
   const refresh = useCallback(async () => {
+    const request = Symbol()
+    activeRefresh.current = request
     try {
       // Replay local recovery copies before reading the visible note list.
       const unsavedEdits = unsavedNoteEdits.list()
@@ -314,6 +317,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
         db.taskNoteLinks.toArray(),
         tasksRepo.list(),
       ])
+      if (activeRefresh.current !== request) return
       const taskTitleById = new Map(tasks.map((task) => [task.id, task.title] as const))
       setLinkedTaskTitles(
         new Map(
@@ -369,8 +373,10 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
         }
       }
 
+      if (activeRefresh.current !== request) return
       if (!storedAppearance) {
         const createdAppearance = await noteAppearanceRepo.upsert({ id: 'note_appearance' })
+        if (activeRefresh.current !== request) return
         setAppearance(createdAppearance)
       } else {
         setAppearance({ ...DEFAULT_APPEARANCE, ...storedAppearance })
@@ -385,7 +391,10 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       setTrash(trashedOnly)
 
     } finally {
-      setIsInitialLoading(false)
+      if (activeRefresh.current === request) {
+        activeRefresh.current = null
+        setIsInitialLoading(false)
+      }
     }
   }, [])
 
@@ -413,10 +422,11 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       if (!pageHidingRef.current) {
         toast.push({ variant: 'error', title: t(pending.backedUp ? 'notes.saveFailed' : 'notes.saveFailedNoBackup'), message: '' })
       }
-      if (!pending.backedUp && latestSaveAtRef.current.get(pending.id) === pending.at) {
-        // Keep the only copy for another save attempt on the next switch.
-        pendingSaveRef.current = pending
-        return false
+      if (latestSaveAtRef.current.get(pending.id) === pending.at) {
+        // A journal backup protects reloads, but a manual retry still needs
+        // the failed draft in memory. Never replace a newer pending edit.
+        if (!pendingSaveRef.current) pendingSaveRef.current = pending
+        if (!pending.backedUp) return false
       }
     }
     if (recoveringImage.current && !imageSaveRef.current && latestSaveAtRef.current.get(pending.id) === pending.at) {
@@ -696,7 +706,10 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       return
     }
     const created = await notesRepo.create(activeTagName ? { tags: [activeTagName] } : undefined)
-    setNotes((current) => [created, ...current])
+    // An older list read can finish after create() and close the editor.
+    // Supersede it with a fresh read so we also keep unrelated remote changes.
+    if (activeRefresh.current) void refresh()
+    setNotes((current) => [created, ...current.filter(note => note.id !== created.id)])
     writeNoteUrl(created.id, { ...scope, search: '' })
     setMobilePane('editor')
     setFocusNoteId(created.id)
