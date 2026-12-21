@@ -1057,7 +1057,9 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
       })
       // The transaction already captured the session in the durable outbox.
       requestSyncHandoff()
-      await finalizeDomainEvent(event)
+      // A timer start commits its snapshot in the enclosing transaction.
+      if (Dexie.currentTransaction) finalizeDomainEventInBackground(event)
+      else await finalizeDomainEvent(event)
       return session
     },
     async complete(id, data) {

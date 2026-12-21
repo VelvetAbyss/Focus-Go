@@ -7,9 +7,16 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(), update: vi.fn(), start: vi.fn(), complete: vi.fn(), play: vi.fn(),
   soundEnabled: vi.fn(), toast: vi.fn(), ticks: new Set<() => void>(),
 }))
-vi.mock('../../data/repositories/focusRepo', () => ({ focusRepo: {
-  get: mocks.get, updateTimer: mocks.update, startSession: mocks.start, completeSession: mocks.complete,
-} }))
+vi.mock('../../data/services/dbService', () => ({
+  dbService: {},
+  withFocusStartTransaction: (write: () => Promise<unknown>) => write(),
+}))
+vi.mock('../../data/repositories/focusRepo', async importOriginal => {
+  const { focusRepo } = await importOriginal<typeof import('../../data/repositories/focusRepo')>()
+  return { focusRepo: {
+    ...focusRepo, get: mocks.get, updateTimer: mocks.update, startSession: mocks.start, completeSession: mocks.complete,
+  } }
+})
 vi.mock('../../shared/sound/interactionSounds', () => ({ playInteractionSound: mocks.play }))
 vi.mock('../../shared/prefs/preferences', () => ({ readFocusCompletionSoundEnabled: mocks.soundEnabled, readLanguage: () => 'en' }))
 vi.mock('../../shared/i18n/translator', () => ({ t: (key: string) => key }))

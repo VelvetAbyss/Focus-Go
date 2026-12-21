@@ -1,6 +1,6 @@
 import { recordFirstSuccessfulUse } from '../../shared/metrics/anonymousCounts'
 import type { FocusSettings, FocusTimerSnapshot, NoiseSettings } from '../models/types'
-import { dbService } from '../services/dbService'
+import { dbService, withFocusStartTransaction } from '../services/dbService'
 
 type FocusSettingsWithTimer = FocusSettings & {
   timer?: FocusTimerSnapshot
@@ -18,6 +18,14 @@ export const focusRepo = {
   async getTimer() {
     const settings = (await dbService.focus.get()) as FocusSettingsWithTimer | null
     return settings?.timer ?? null
+  },
+  async startTimer(timer: FocusTimerSnapshot, taskId?: string) {
+    return withFocusStartTransaction(async () => {
+      const session = await this.startSession({ plannedMinutes: timer.durationMinutes, taskId })
+      const next = { ...timer, activeSessionId: session.id }
+      await this.updateTimer(next)
+      return next
+    })
   },
   async updateTimer(timer: FocusTimerSnapshot) {
     const existing = (await dbService.focus.get()) as FocusSettingsWithTimer | null

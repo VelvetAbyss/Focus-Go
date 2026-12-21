@@ -173,6 +173,8 @@ test('desktop sidebar retains focus while loading and separates navigation from 
   await expect(page).toHaveURL(/\/tasks$/)
   await tasks.press('Space')
   await expect(tasks).toHaveClass(/is-dragging/)
+  // The keyboard sensor registers its listener in a timer after announcing pickup.
+  await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 0)))
   // The sensor needs its initial drop target before it can resolve ArrowDown.
   await expect(page.locator('.focus-sidebar [role="status"]').filter({ hasText: /route:tasks.*route:tasks/ })).toHaveCount(1)
   await page.keyboard.press('ArrowDown')
@@ -468,4 +470,53 @@ test('an active timer does not appear as a finished session', async ({ page }) =
   await expect(history).toBeVisible()
   await expect(page.locator('.focus-zip-timer__actions').getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   await expect(history).not.toContainText('Abandoned')
+})
+
+test('trip journal traps focus and action menus fit narrow and short screens', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+  await page.goto('/trips')
+  await page.locator('.trips-journal__new').click()
+  await page.getByRole('button', { name: /Tokyo Essentials/ }).click()
+  await page.locator('select:has(option[value=Done])').first().selectOption('Done')
+  const journal = page.getByRole('button', { name: 'Open journal' })
+  await journal.click()
+  const dialog = page.getByRole('dialog', { name: /travel journal/i })
+  const close = dialog.getByRole('button', { name: 'Close', exact: true })
+  await expect(close).toBeFocused()
+  await expect(close).toBeInViewport({ ratio: 1 })
+  expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await dialog.getByRole('textbox').first().fill('Evening walk')
+  await dialog.getByRole('textbox').last().press('Tab')
+  await expect(dialog.locator(':focus')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(journal).toBeFocused()
+
+  const sections = page.locator('.trip-detail-layout aside nav button')
+  for (const name of ['Export', 'Packing template']) {
+    if (name === 'Packing template') {
+      await page.setViewportSize({ width: 568, height: 320 })
+      await sections.nth(6).click()
+    }
+    const trigger = page.getByRole('button', { name, exact: true })
+    await trigger.press('ArrowDown')
+    const menu = page.getByRole('menu', { name, exact: true })
+    await expect(menu).toBeInViewport({ ratio: 0.99 })
+    await expect(menu.getByRole('menuitem').first()).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(menu.getByRole('menuitem').last()).toBeInViewport({ ratio: 0.95 })
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeFocused()
+  }
+
+  await sections.last().click()
+  const notes = page.locator('section[data-section=notes] textarea').last()
+  await notes.fill('Last edit before leaving')
+  // Trigger navigation in the same frame, inside the debounce interval.
+  await page.locator('.trip-detail-layout aside > button').first().evaluate(button => (button as HTMLButtonElement).click())
+  await page.locator('.trips-journal__card').first().click()
+  await expect(notes).toHaveValue('Last edit before leaving')
+  await journal.click()
+  await expect(dialog.getByRole('textbox').first()).toHaveValue('Evening walk')
 })
