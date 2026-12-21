@@ -14,6 +14,8 @@ vi.mock('../../data/repositories/tripsRepo', () => ({
   },
 }))
 
+vi.mock('./tripAttachmentsRepo', () => ({ tripAttachmentsRepo: { removeByTrip: async () => {} } }))
+
 import { tripsRepo } from './tripsRepo'
 
 const makeTrip = (id: string, updatedAt: number) => ({
@@ -88,5 +90,45 @@ describe('feature tripsRepo', () => {
     expect(createMock).toHaveBeenCalledTimes(1)
     expect(trip.id).toBe('created')
     expect(trip.title).toBe('Untitled Trip')
+  })
+})
+
+describe('trip writes during navigation', () => {
+  it('waits for the departing editor before reopening the trip', async () => {
+    let finish!: () => void
+    const row = makeTrip('a', 1)
+    updateMock.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => {
+        row.notes = 'last edit'
+        resolve(row)
+      }
+    }))
+    listMock.mockImplementationOnce(async () => [{ ...row }])
+    const writing = tripsRepo.update(row.id, { notes: 'last edit' })
+    const reopening = tripsRepo.getById(row.id)
+    await Promise.resolve()
+    finish()
+    await writing
+    await expect(reopening).resolves.toMatchObject({ notes: 'last edit' })
+  })
+
+  it('orders concurrent changes and allows the next write after a failed save', async () => {
+    let fail!: () => void
+    const order: string[] = []
+    updateMock.mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = () => {
+        order.push('failed')
+        reject(new Error('storage unavailable'))
+      }
+    })).mockImplementationOnce(async () => { order.push('retried') })
+    removeMock.mockImplementationOnce(async () => { order.push('removed') })
+    const first = tripsRepo.update('a', { notes: 'first' })
+    const second = tripsRepo.update('a', { notes: 'second' })
+    const removal = tripsRepo.remove('a')
+    await Promise.resolve()
+    fail()
+    await expect(first).rejects.toThrow('storage unavailable')
+    await Promise.all([second, removal])
+    expect(order).toEqual(['failed', 'retried', 'removed'])
   })
 })

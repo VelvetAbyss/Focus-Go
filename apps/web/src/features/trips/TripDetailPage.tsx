@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { TripUpdateInput } from '@focus-go/core'
 import { useLifeI18n } from '../life/lifeI18n'
 import {
   ArrowLeft,
-  BookOpen,
   Calendar,
   CalendarPlus,
   Download,
@@ -59,6 +59,7 @@ import {
 } from './tripEditorModel'
 import { budgetBreakdown, splitBudget, tripDays, type BudgetSplit } from './budgetInsights'
 import { PACKING_TEMPLATES, mergePackingTemplate } from './packingTemplates'
+import { onPrepareAppUpdate } from '../../shared/runtime/updateLifecycle'
 import { tripsRepo } from './tripsRepo'
 import AuthInteractionGate from '../auth/AuthInteractionGate'
 import './trip-detail.css'
@@ -160,22 +161,34 @@ const chineseOptions: Record<string, string> = {
   intercity: '城际', local: '市内',
 }
 
+const TripMenu = ({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) => (
+  <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Trigger className="trip-action-trigger">{icon}{label}</DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content className="trip-action-menu" aria-label={label} align="end" sideOffset={6} collisionPadding={10} loop>
+        {children}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>
+)
+
 const TripDetailPage = () => {
+  const { tripId } = useParams()
+  return <TripEditor key={tripId} tripId={tripId} />
+}
+
+const TripEditor = ({ tripId }: { tripId?: string }) => {
   const navigate = useNavigate()
   const { t, language } = useLifeI18n()
   const local = (english: string, chinese: string) => language === 'zh' ? chinese : english
   const optionLabel = (option: string) => language === 'zh' ? chineseOptions[option] ?? option : option
-  const { tripId } = useParams()
   const [trip, setTrip] = useState<TripRecord | null>(null)
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [collapsedDays, setCollapsedDays] = useState<number[]>([])
   const [itineraryView, setItineraryView] = useState<ViewMode>('list')
-  const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [budgetSplit, setBudgetSplit] = useState<BudgetSplit>('total')
-  const [packMenuOpen, setPackMenuOpen] = useState(false)
-  const [journeyOpen, setJourneyOpen] = useState(false)
   const [coverMatchLabel, setCoverMatchLabel] = useState('')
 
   const sections: Array<{ id: SectionId; label: string; icon: ReactNode }> = [
@@ -204,30 +217,62 @@ const TripDetailPage = () => {
   const requestedSection = useRef<{ id: SectionId; top: number; reached: boolean } | null>(null)
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const savedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pendingPatchRef = useRef<TripUpdateInput>({})
+  const pendingPatchRef = useRef<TripUpdateInput | null>(null)
+  const inFlight = useRef<{ patch: TripUpdateInput; promise: Promise<void> } | null>(null)
+  const mounted = useRef(false)
+  const deleting = useRef(false)
   const autoMatchCoverRef = useRef(false)
   const lastAutoMatchKeyRef = useRef('')
 
+  const flush = useCallback(() => {
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+    const patch = pendingPatchRef.current
+    if (!tripId || !patch || deleting.current) return
+    if (inFlight.current?.patch === patch) return inFlight.current.promise
 
-  useEffect(() => {
-    const load = async () => {
-      if (!tripId) return
-      setLoading(true)
-      try {
-        setTrip(await tripsRepo.getById(tripId))
-      } finally {
-        setLoading(false)
-      }
-    }
-    void load()
+    // Keep the complete draft until acknowledged. A newer edit gets a new object.
+    const promise = tripsRepo.update(tripId, patch).then(updated => {
+      if (!updated) throw new Error('Trip no longer exists')
+      if (pendingPatchRef.current !== patch) return
+      pendingPatchRef.current = null
+      if (!mounted.current) return
+      setTrip(updated)
+      setSaveState('saved')
+      savedTimeoutRef.current = setTimeout(() => setSaveState('idle'), 1200)
+    }).catch(error => {
+      if (mounted.current && pendingPatchRef.current === patch) setSaveState('error')
+      throw error
+    }).finally(() => {
+      if (inFlight.current?.patch === patch) inFlight.current = null
+    })
+    inFlight.current = { patch, promise }
+    return promise
   }, [tripId])
 
+  const saveDraft = useCallback(() => { void flush()?.catch(() => {}) }, [flush])
+
   useEffect(() => {
+    let active = true
+    mounted.current = true
+    if (tripId) {
+      void tripsRepo.getById(tripId).then(row => {
+        if (active) setTrip(row)
+      }).finally(() => { if (active) setLoading(false) })
+    }
+    const onVisibility = () => { if (document.hidden) saveDraft() }
+    const unsubscribe = onPrepareAppUpdate(flush)
+    window.addEventListener('pagehide', saveDraft)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+      active = false
+      mounted.current = false
+      unsubscribe()
+      window.removeEventListener('pagehide', saveDraft)
+      document.removeEventListener('visibilitychange', onVisibility)
+      saveDraft()
       if (savedTimeoutRef.current) clearTimeout(savedTimeoutRef.current)
     }
-  }, [])
+  }, [tripId, flush, saveDraft])
 
   useEffect(() => {
     const root = containerRef.current
@@ -265,34 +310,14 @@ const TripDetailPage = () => {
     }
   }, [trip?.id])
 
-  const queuePatch = (patch: TripUpdateInput) => {
-    if (!tripId) return
+  const patchTrip = (patch: TripUpdateInput) => {
+    if (!tripId || deleting.current) return
+    setTrip((current) => (current ? { ...current, ...patch } : current))
     pendingPatchRef.current = { ...pendingPatchRef.current, ...patch }
     setSaveState('saving')
-
+    if (savedTimeoutRef.current) clearTimeout(savedTimeoutRef.current)
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
-    saveTimeoutRef.current = setTimeout(async () => {
-      const nextPatch = pendingPatchRef.current
-      pendingPatchRef.current = {}
-      try {
-        const updated = await tripsRepo.update(tripId, nextPatch)
-        if (!updated) {
-          setSaveState('error')
-          return
-        }
-        setTrip(updated)
-        setSaveState('saved')
-        if (savedTimeoutRef.current) clearTimeout(savedTimeoutRef.current)
-        savedTimeoutRef.current = setTimeout(() => setSaveState('idle'), 1200)
-      } catch {
-        setSaveState('error')
-      }
-    }, 280)
-  }
-
-  const patchTrip = (patch: TripUpdateInput) => {
-    setTrip((current) => (current ? { ...current, ...patch } : current))
-    queuePatch(patch)
+    saveTimeoutRef.current = setTimeout(saveDraft, 280)
   }
 
   const applyMatchedCover = () => {
@@ -357,10 +382,19 @@ const TripDetailPage = () => {
   const updateItinerary = (days: TripItineraryDay[]) => patchTrip({ itinerary: normalizeDays(days) })
 
   const deleteTrip = async () => {
-    if (!trip) return
+    if (!trip || deleting.current) return
     if (!window.confirm(t('life.trips.detail.deleteConfirm'))) return
-    await tripsRepo.remove(trip.id)
-    navigate(ROUTES.TRIPS)
+    deleting.current = true
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+    try {
+      await tripsRepo.remove(trip.id)
+      pendingPatchRef.current = null
+      if (mounted.current) navigate(ROUTES.TRIPS)
+    } catch {
+      deleting.current = false
+      saveDraft()
+      setSaveState('error')
+    }
   }
 
   const exportPdf = () => {
@@ -510,61 +544,16 @@ const TripDetailPage = () => {
             <span className="trip-detail-stage">{t(`life.trips.filter.${tripStage(trip)}`)}</span>
             <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
               {trip.status === 'Done' ? (
-                <InkButton onClick={() => setJourneyOpen(true)} ariaLabel={t('life.trips.journey.open')}>
-                  <BookOpen size={14} /> {t('life.trips.journey.open')}
-                </InkButton>
+                <JourneyMode trip={trip} t={t} onPatch={patchTrip} onExport={exportPdf} />
               ) : null}
-              <div style={{ position: 'relative' }}>
-                <InkButton onClick={() => setExportMenuOpen((v) => !v)} ariaLabel={t('life.trips.detail.export')}>
-                  <Download size={14} /> {t('life.trips.detail.export')}
-                </InkButton>
-                {exportMenuOpen ? (
-                  <>
-                    <div
-                      onClick={() => setExportMenuOpen(false)}
-                      style={{ position: 'fixed', inset: 0, zIndex: 40 }}
-                    />
-                    <div
-                      role="menu"
-                      style={{
-                        position: 'absolute',
-                        top: 'calc(100% + 6px)',
-                        right: 0,
-                        zIndex: 41,
-                        minWidth: 200,
-                        background: cardBg,
-                        border: `1px solid ${subtleBorder}`,
-                        borderRadius: 12,
-                        boxShadow: '0 12px 32px rgba(40,36,30,0.18)',
-                        padding: 6,
-                        display: 'grid',
-                        gap: 2,
-                      }}
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => { setExportMenuOpen(false); exportPdf() }}
-                        style={{ display: 'flex', alignItems: 'center', gap: 10, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 8, padding: '9px 10px', textAlign: 'left', ...tx(13, 500, ink) }}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--text-primary) 6%, transparent)' }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
-                      >
-                        <FileText size={14} /> {t('life.trips.detail.exportPdf')}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => { setExportMenuOpen(false); exportIcal() }}
-                        style={{ display: 'flex', alignItems: 'center', gap: 10, border: 'none', background: 'transparent', cursor: 'pointer', borderRadius: 8, padding: '9px 10px', textAlign: 'left', ...tx(13, 500, ink) }}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--text-primary) 6%, transparent)' }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
-                      >
-                        <CalendarPlus size={14} /> {t('life.trips.detail.exportIcal')}
-                      </button>
-                    </div>
-                  </>
-                ) : null}
-              </div>
+              <TripMenu label={t('life.trips.detail.export')} icon={<Download size={14} />}>
+                <DropdownMenu.Item onSelect={exportPdf}>
+                  <FileText size={14} /> {t('life.trips.detail.exportPdf')}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={exportIcal}>
+                  <CalendarPlus size={14} /> {t('life.trips.detail.exportIcal')}
+                </DropdownMenu.Item>
+              </TripMenu>
               <span style={{ ...tx(11, 600, saveState === 'error' ? 'var(--tone-urgent)' : ink), minWidth: 62, textAlign: 'right' }}>
                 {savedLabel}
               </span>
@@ -833,30 +822,20 @@ const TripDetailPage = () => {
             <SectionHeading
               title={t('life.trips.checklist')}
               action={
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <div style={{ position: 'relative' }}>
-                    <ActionButton onClick={() => setPackMenuOpen((v) => !v)}><Plus size={14} /> {t('life.trips.detail.addPackTemplate')}</ActionButton>
-                    {packMenuOpen ? (
-                      <>
-                        <div onClick={() => setPackMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 30 }} />
-                        <div style={{ position: 'absolute', top: '110%', right: 0, zIndex: 31, background: cardBg, border: `1px solid ${subtleBorder}`, borderRadius: 12, boxShadow: '0 8px 28px rgba(0, 0, 0, 0.16)', padding: 6, minWidth: 200, display: 'grid', gap: 2 }}>
-                          {PACKING_TEMPLATES.map((tpl) => (
-                            <button
-                              key={tpl.id}
-                              onClick={() => { updateChecklist(mergePackingTemplate(trip.checklist, tpl)); setPackMenuOpen(false) }}
-                              style={{ ...tx(12, 500, ink), display: 'flex', alignItems: 'center', gap: 10, border: 'none', background: 'transparent', cursor: 'pointer', padding: '9px 10px', borderRadius: 8, textAlign: 'left', width: '100%' }}
-                              onMouseEnter={(e) => { e.currentTarget.style.background = 'color-mix(in srgb, var(--text-primary) 5%, transparent)' }}
-                              onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
-                            >
-                              <span style={{ fontSize: 'var(--fs-section)' }}>{tpl.emoji}</span>
-                              <span style={{ flex: 1 }}>{tpl.label}</span>
-                              <span style={tx(10, 400, muted)}>{tpl.items.length}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    ) : null}
-                  </div>
+                <div className="trip-checklist-actions">
+                  <TripMenu label={t('life.trips.detail.addPackTemplate')} icon={<Plus size={14} />}>
+                    {PACKING_TEMPLATES.map((tpl) => (
+                      <DropdownMenu.Item
+                        key={tpl.id}
+                        textValue={tpl.label}
+                        onSelect={() => updateChecklist(mergePackingTemplate(trip.checklist, tpl))}
+                      >
+                        <span aria-hidden="true">{tpl.emoji}</span>
+                        <span style={{ flex: 1 }}>{tpl.label}</span>
+                        <span style={tx(12, 400, muted)}>{tpl.items.length}</span>
+                      </DropdownMenu.Item>
+                    ))}
+                  </TripMenu>
                   <ActionButton onClick={() => updateChecklist([...trip.checklist, createChecklistGroup()])}><Plus size={14} /> {t('life.trips.detail.addGroup')}</ActionButton>
                 </div>
               }
@@ -902,15 +881,6 @@ const TripDetailPage = () => {
           </section>
         </main>
       </div>
-      {journeyOpen ? (
-        <JourneyMode
-          trip={trip}
-          t={t}
-          onPatch={(patch) => patchTrip(patch)}
-          onClose={() => setJourneyOpen(false)}
-          onExport={exportPdf}
-        />
-      ) : null}
       </AuthInteractionGate>
     </div>
   )

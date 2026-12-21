@@ -192,8 +192,13 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
     showInTray(next)
   }, [])
 
-  const persistSnapshot = useCallback(async (next: FocusTimerSnapshot) => {
-    await focusRepo.updateTimer(next)
+  const persistSnapshot = useCallback(async (snapshot: FocusTimerSnapshot) => {
+    let next = snapshot
+    if (snapshot.status === 'running' && !snapshot.activeSessionId) {
+      next = await focusRepo.startTimer(snapshot, readFocusTaskId())
+    } else {
+      await focusRepo.updateTimer(snapshot)
+    }
     // Share the durable snapshot directly, without N more reads from mounted timers.
     const detail = next.status === 'running'
       ? { ...next, remainingSeconds: deriveRemainingSeconds(next, Date.now()) }
@@ -298,15 +303,6 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
       const now = Date.now()
       if (selection && !await selection.saved) return
       const endsAt = now + normalizedDuration * 60 * 1000
-      const existingActiveSessionId = snapshotRef.current.activeSessionId ?? null
-      let activeSessionId = existingActiveSessionId
-      if (!activeSessionId) {
-        const startedSession = await focusRepo.startSession({
-          plannedMinutes: normalizedDuration,
-          taskId: readFocusTaskId(),
-        })
-        activeSessionId = startedSession.id
-      }
       const next: FocusTimerSnapshot = {
         status: 'running',
         durationMinutes: normalizedDuration,
@@ -314,7 +310,7 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
         startedAt: now,
         endsAt,
         pausedAt: undefined,
-        activeSessionId,
+        activeSessionId: snapshotRef.current.activeSessionId ?? null,
         sessionId,
         lastCompletedAt: snapshotRef.current.lastCompletedAt,
       }
@@ -353,14 +349,6 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
     sessionIdRef.current = sessionId
     const targetDuration = clampDuration(current.durationMinutes || defaultDurationMinutes)
     const resumeSeconds = Math.max(1, current.remainingSeconds)
-    let activeSessionId = current.activeSessionId ?? null
-    if (!activeSessionId) {
-      const startedSession = await focusRepo.startSession({
-        plannedMinutes: targetDuration,
-        taskId: readFocusTaskId(),
-      })
-      activeSessionId = startedSession.id
-    }
     const next: FocusTimerSnapshot = {
       ...current,
       status: 'running',
@@ -369,7 +357,6 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
       startedAt: now,
       endsAt: now + resumeSeconds * 1000,
       pausedAt: undefined,
-      activeSessionId,
       sessionId,
     }
     await persistSnapshot(next)

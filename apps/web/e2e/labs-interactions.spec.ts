@@ -22,6 +22,7 @@ async function install(page: Page, title: string) {
 
 test('removal names the tool and restores focus on cancellation and confirmation', async ({ page }) => {
   const row = await install(page, '客户管理')
+  await row.locator('.labs-row-menu summary').click()
   const remove = row.getByRole('button', { name: '移除' })
   await remove.click()
   const dialog = page.getByRole('alertdialog')
@@ -38,7 +39,7 @@ test('a CRM shortcut cannot leave a hidden customer selected for a bulk action',
   await install(page, '客户管理')
   await page.goto('/crm')
   await page.getByRole('button', { name: /全部客户/ }).click()
-  await page.getByRole('button', { name: '新建客户' }).click()
+  await page.getByRole('button', { name: '添加第一位客户' }).click()
   await page.locator('.crm-editor input[required]').first().fill('松风工作室')
   await page.getByRole('button', { name: '保存客户' }).click()
   await page.locator('.crm-back').click()

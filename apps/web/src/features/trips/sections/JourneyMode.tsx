@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, Download, MapPin, X } from 'lucide-react'
 import type { TripItineraryDay, TripRecord } from '../../../data/models/types'
 import type { LifeTranslate } from '../../life/lifeI18n'
 import { tripAttachmentsRepo } from '../tripAttachmentsRepo'
 import { dayJournalKey, journalEntryFor, journaledDayCount, upsertJournalEntry } from '../tripJournal'
-import { cardBg, ink, muted, paper, pf, subtleBorder, textareaStyle, tx } from '../ui'
+import { ink, muted, pf, subtleBorder, textareaStyle, tx } from '../ui'
 
 type Props = {
   trip: TripRecord
   t: LifeTranslate
   onPatch: (patch: Partial<TripRecord>) => void
-  onClose: () => void
   onExport: () => void
 }
 
@@ -58,59 +58,68 @@ const DayPhotos = ({ day }: { day: TripItineraryDay }) => {
 }
 
 /** Full-screen post-trip journal: day-by-day activities, photos, reflections. */
-export const JourneyMode = ({ trip, t, onPatch, onClose, onExport }: Props) => {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
-  }, [onClose])
+export const JourneyMode = ({ trip, t, onPatch, onExport }: Props) => {
+  const close = useRef<HTMLButtonElement>(null)
+  return (
+    <Dialog.Root>
+      <Dialog.Trigger className="trip-action-trigger">
+        <BookOpen size={14} /> {t('life.trips.journey.open')}
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="trip-journal-overlay" />
+        <Dialog.Content
+          className="trip-journal"
+          aria-describedby={undefined}
+          onOpenAutoFocus={event => {
+            event.preventDefault()
+            close.current?.focus({ preventScroll: true })
+          }}
+          onEscapeKeyDown={event => {
+            if (event.isComposing || event.keyCode === 229) event.preventDefault()
+          }}
+        >
+          <header className="trip-journal-bar">
+            <Dialog.Title><BookOpen size={16} /> {t('life.trips.journey.title')}</Dialog.Title>
+            <button
+              className="trip-action-trigger"
+              onClick={onExport}
+              aria-label={t('life.trips.journey.exportMemory')}
+              title={t('life.trips.journey.exportMemory')}
+            >
+              <Download size={16} /><span>{t('life.trips.journey.exportMemory')}</span>
+            </button>
+            <Dialog.Close ref={close} className="trip-action-trigger" aria-label={t('life.trips.journey.close')}>
+              <X size={16} /><span>{t('life.trips.journey.close')}</span>
+            </Dialog.Close>
+          </header>
 
+          <JournalBody trip={trip} t={t} onPatch={onPatch} />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+const JournalBody = ({ trip, t, onPatch }: Omit<Props, 'onExport'>) => {
   const written = journaledDayCount(trip)
 
   const setEntry = (key: string, patch: Parameters<typeof upsertJournalEntry>[2]) =>
     onPatch({ journal: upsertJournalEntry(trip.journal, key, patch) })
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: paper, overflowY: 'auto' }}>
-      {/* Sticky top bar */}
-      <div style={{ position: 'sticky', top: 0, zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '14px 24px', background: 'color-mix(in srgb, var(--bg-elevated) 92%, transparent)', backdropFilter: 'blur(8px)', borderBottom: `1px solid ${subtleBorder}` }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9, ...tx(12, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase' }}>
-          <BookOpen size={15} /> {t('life.trips.journey.title')}
-        </span>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button
-            onClick={onExport}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, border: `1px solid ${subtleBorder}`, background: cardBg, borderRadius: 999, padding: '8px 14px', cursor: 'pointer', ...tx(12, 600, ink) }}
-          >
-            <Download size={14} /> {t('life.trips.journey.exportMemory')}
-          </button>
-          <button
-            onClick={onClose}
-            aria-label={t('life.trips.journey.close')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, border: `1px solid ${subtleBorder}`, background: 'transparent', borderRadius: 999, padding: '8px 14px', cursor: 'pointer', ...tx(12, 600, muted) }}
-          >
-            <X size={14} /> {t('life.trips.journey.close')}
-          </button>
-        </div>
-      </div>
-
-      <div style={{ maxWidth: 760, margin: '0 auto', padding: '0 24px 96px' }}>
+    <div className="trip-journal-body">
+      <div style={{ maxWidth: 760, margin: '0 auto' }}>
         {/* Cover */}
-        <div style={{ position: 'relative', height: 260, borderRadius: 24, overflow: 'hidden', margin: '28px 0 36px' }}>
+        <div className="trip-journal-cover">
           {trip.heroImage ? (
-            <img src={trip.heroImage} alt={trip.destination || trip.title} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.74) saturate(0.7)' }} />
-          ) : (
-            <div style={{ width: '100%', height: '100%', background: 'linear-gradient(135deg, #6E7F73, #3A4A42)' }} />
-          )}
-          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 30%, rgba(40,36,30,0.7) 100%)' }} />
-          <div style={{ position: 'absolute', left: 28, bottom: 24, right: 28 }}>
+            <img src={trip.heroImage} alt="" onError={event => { event.currentTarget.hidden = true }} />
+          ) : null}
+          <div style={{ position: 'relative' }}>
             <div style={{ fontSize: 40, lineHeight: 1, marginBottom: 8 }}>{trip.coverEmoji || '✈️'}</div>
-            <p style={{ fontFamily: 'var(--font-body)', fontSize: 34, fontWeight: 600, color: 'rgba(255,255,255,0.97)', lineHeight: 1.1 }}>{trip.title}</p>
-            <p style={{ ...tx(13, 400, 'rgba(255,255,255,0.78)'), marginTop: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-              {trip.destination ? <><MapPin size={13} /> {trip.destination} · </> : null}
-              {trip.startDate} — {trip.endDate}
+            <p style={{ fontFamily: 'var(--font-body)', fontSize: 'clamp(24px, 7vw, 34px)', fontWeight: 600, color: 'rgba(255,255,255,0.97)', lineHeight: 1.1 }}>{trip.title}</p>
+            <p style={{ ...tx(13, 400, 'rgba(255,255,255,0.78)'), marginTop: 8, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              {trip.destination ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><MapPin size={13} /> {trip.destination}</span> : null}
+              <span>{trip.startDate} — {trip.endDate}</span>
             </p>
           </div>
         </div>
@@ -184,6 +193,7 @@ export const JourneyMode = ({ trip, t, onPatch, onClose, onExport }: Props) => {
                       })}
                     </div>
                     <textarea
+                      aria-label={`${t('life.trips.card.dayOf', { count: day.day })} · ${t('life.trips.journey.reflectionPlaceholder')}`}
                       value={entry?.body ?? ''}
                       onChange={(e) => setEntry(key, { body: e.target.value })}
                       placeholder={t('life.trips.journey.reflectionPlaceholder')}

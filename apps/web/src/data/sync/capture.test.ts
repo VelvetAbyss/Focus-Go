@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db'
+import { focusRepo } from '../repositories/focusRepo'
 import { SYNC_ENTITY_TABLES } from './constants'
 import { suppressSyncCapture } from './capture'
 import { createDexieDatabaseService } from '../services/DexieDatabaseService'
@@ -47,6 +48,27 @@ describe('atomic local sync capture', () => {
     })).rejects.toThrow('interrupted')
     expect(await db.tasks.count()).toBe(0)
     expect([await db.pendingSyncChanges.count(), await db.domainEvents.count()]).toEqual(before)
+  })
+
+  it('rolls back the session, event and outbox when the timer write fails, then retries once', async () => {
+    const timer = { status: 'running' as const, durationMinutes: 15, remainingSeconds: 900 }
+    const put = vi.spyOn(db.focusSettings, 'put').mockImplementationOnce(() => { throw new Error('write interrupted') })
+    try {
+      await expect(focusRepo.startTimer(timer)).rejects.toThrow('write interrupted')
+    } finally {
+      put.mockRestore()
+    }
+    expect(await db.focusSessions.count()).toBe(0)
+    expect(await db.domainEvents.count()).toBe(0)
+    expect(await db.pendingSyncChanges.count()).toBe(0)
+    expect(await focusRepo.getTimer()).toBeNull()
+
+    const next = await focusRepo.startTimer(timer)
+    expect(await focusRepo.getTimer()).toMatchObject(next)
+    expect(await db.focusSessions.toArray()).toMatchObject([{ id: next.activeSessionId, status: 'active' }])
+    expect(await db.domainEvents.toArray()).toMatchObject([{ type: 'focus.started' }])
+    const queued = await db.pendingSyncChanges.where('entityType').equals('focusSessions').toArray()
+    expect(queued).toMatchObject([{ entityId: next.activeSessionId, op: 'upsert' }])
   })
 
   it('queues exactly one change per focus session transition, alongside its event', async () => {
