@@ -33,15 +33,13 @@ import Dialog from '../../../shared/ui/Dialog'
 import { useToast } from '../../../shared/ui/toast/toast'
 import { createId } from '../../../shared/utils/ids'
 import { useVisibleInterval } from '../../../shared/hooks/usePageActivity'
-import { createUnsavedEditJournal } from '../../../shared/utils/unsavedEdit'
+import { unsavedNoteEdits } from '../model/unsavedNoteEdits'
 import { useOpenRequest } from '../../../shared/navigation/openRequest'
 import '../notes.css'
 import Doodle from '../../../shared/ui/Doodle'
 import { rememberCurrentUserRecentCommandTarget } from '../../../shared/ui/recentCommandTargets'
 import { readReturnPath, withReturnPath } from '../../../shared/navigation/returnPath'
 import { buildNoteDetailRoute, buildTaskDetailRoute } from '../../../app/routes/routes'
-
-const unsavedNoteEdits = createUnsavedEditJournal<Partial<NoteItem>>('focusgo.notes.unsavedEdit')
 
 const DEFAULT_APPEARANCE: NoteAppearanceSettings = {
   id: 'note_appearance',
@@ -285,6 +283,10 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     isLoggedInRef.current = isLoggedIn
   }, [isLoggedIn])
 
+  const notifyRecoveredCopy = useRef<() => void>(() => {})
+  useEffect(() => {
+    notifyRecoveredCopy.current = () => toast.push({ variant: 'info', message: t('tasks.notes.savedCopy') })
+  }, [toast, t])
   const activeRefresh = useRef<symbol | null>(null)
   const refresh = useCallback(async () => {
     const request = Symbol()
@@ -297,9 +299,12 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
         for (const unsaved of unsavedEdits) {
           try {
             const target = localNotes.find((note) => note.id === unsaved.id)
-            if (target && target.updatedAt <= unsaved.at) {
+            if (unsaved.patch.linkedBase || (target && target.updatedAt <= unsaved.at)) {
               const restored = await notesRepo.update(unsaved.id, unsaved.patch)
-              if (restored) unsavedNoteEdits.clear(unsaved.id, unsaved.at)
+              if (restored) {
+                unsavedNoteEdits.clear(unsaved.id, unsaved.at)
+                if (restored.id !== unsaved.id) notifyRecoveredCopy.current()
+              }
             } else if (target && target.updatedAt > unsaved.at) {
               unsavedNoteEdits.clear(unsaved.id, unsaved.at)
             }

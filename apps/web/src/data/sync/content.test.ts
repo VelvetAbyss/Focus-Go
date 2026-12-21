@@ -86,4 +86,21 @@ describe('encodeSyncPayload', () => {
     })
     expect(encoded.payload).not.toHaveProperty('userId')
   })
+
+  it('replaces stale task refs independently, preserving unrelated refs and repeatable wire snapshots', async () => {
+    const base = { id: 't', taskNoteBlocks: [], bodyRefs: { taskNoteContentMd: 'old-md', taskNoteContentJson: 'old-json', other: 'keep' } }
+    for (const body of [
+      { taskNoteContentMd: 'New', taskNoteContentJson: null },
+      { taskNoteContentMd: '', taskNoteContentJson: { type: 'doc' } },
+      { taskNoteContentMd: '', taskNoteContentJson: null },
+    ]) {
+      const encoded = await encodeSyncPayload('tasks', { ...base, ...body } as never)
+      expect(encoded.payload).toMatchObject({ bodyRefs: { other: 'keep' } })
+      expect(encoded.blobs).toHaveLength(body.taskNoteContentMd || body.taskNoteContentJson ? 1 : 0)
+      expect(JSON.stringify(encoded.payload)).not.toContain('old-')
+      const read = await decodeSyncPayload('tasks', encoded.payload, new Map(encoded.blobs.map(blob => [blob.hash, blob])))
+      const repeated = await encodeSyncPayload('tasks', read as never)
+      expect(repeated.payload).toEqual(encoded.payload)
+    }
+  })
 })

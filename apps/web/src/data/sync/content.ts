@@ -22,7 +22,7 @@ type TasksSyncPayload = Omit<TaskItem, 'taskNoteBlocks' | 'taskNoteContentMd' | 
     taskNoteContentMd?: string
     taskNoteContentJson?: string
   }
-  taskNoteBlocks: []
+  taskNoteBlocks?: TaskItem['taskNoteBlocks']
 }
 
 const encoder = new TextEncoder()
@@ -131,9 +131,19 @@ const buildTaskPayload = async (payload: TaskItem): Promise<{ payload: TasksSync
   const { taskNoteContentMd, taskNoteContentJson, userId: rawUserId, workspaceId: rawWorkspaceId, ...rest } = payload
   const userId = sanitizeOptionalId(rawUserId)
   const workspaceId = sanitizeOptionalId(rawWorkspaceId)
-  const next: TasksSyncPayload = {
-    ...rest,
-    taskNoteBlocks: [],
+  const decoded = typeof taskNoteContentMd === 'string' || taskNoteContentJson != null
+  const next: TasksSyncPayload = { ...rest, taskNoteBlocks: decoded ? [] : rest.taskNoteBlocks ?? [] }
+  // If both refs disappear on clear, readers would otherwise fall back
+  // to the pre-block note still present on a legacy row.
+  if (decoded && !taskNoteContentMd && !taskNoteContentJson && 'note' in next) delete next.note
+  // A decoded task may still carry the hashes from a previous pull. Rebuild
+  // both body references independently, retaining unrelated extensions.
+  if (decoded && next.bodyRefs) {
+    const refs = { ...next.bodyRefs }
+    delete refs.taskNoteContentMd
+    delete refs.taskNoteContentJson
+    if (Object.keys(refs).length) next.bodyRefs = refs
+    else delete next.bodyRefs
   }
   if (userId) next.userId = userId
   if (workspaceId) next.workspaceId = workspaceId
@@ -236,7 +246,7 @@ export const decodeSyncPayload = async (
     } as NoteItem
   }
 
-  if (entityType === 'tasks' && bodyRefs) {
+  if (entityType === 'tasks' && bodyRefs && (bodyRefs.taskNoteContentMd || bodyRefs.taskNoteContentJson)) {
     const taskNoteContentMd = bodyRefs.taskNoteContentMd ? await ensureBlob(blobMap, bodyRefs.taskNoteContentMd) : ''
     const taskNoteContentJson = bodyRefs.taskNoteContentJson ? JSON.parse(await ensureBlob(blobMap, bodyRefs.taskNoteContentJson)) : null
     return {

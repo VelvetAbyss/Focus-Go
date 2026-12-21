@@ -150,6 +150,7 @@ const taskItemSchema = baseEntitySchema.extend({
   tags: z.array(z.string()),
   subtasks: z.array(taskSubtaskSchema),
   taskNoteBlocks: z.array(taskNoteBlockSchema),
+  taskNoteMigratedTo: z.string().optional(),
   taskNoteContentMd: z.string().optional(),
   taskNoteContentJson: z.record(z.string(), z.unknown()).nullable().optional(),
   activityLogs: z.array(taskActivityLogSchema),

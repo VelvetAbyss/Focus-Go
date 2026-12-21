@@ -32,7 +32,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../shared/ui/popover
 import { emitTasksChanged } from './taskSync'
 import { useTaskDeletion } from './application/useTaskDeletion'
 import TaskAttachmentsSection from './components/TaskAttachmentsSection'
-import TaskNotesPanel from './components/TaskNotesPanel'
+import TaskNotesPanel, { type NoteSaveState, type TaskNotesPanelProps } from './components/TaskNotesPanel'
 import TaskProgressCard from './components/TaskProgressCard'
 import TaskProjectAssignCard from './components/TaskProjectAssignCard'
 import { TASK_PRIORITY_CONFIG, TASK_STATUS_CONFIG, describeTaskRecurrence, formatTaskDate, formatTaskDateTime, getTaskTagTone } from './components/taskPresentation'
@@ -52,24 +52,24 @@ import { buildNoteRouteWithReturn, readCrmReturnPath, readNoteReturnPath, withTa
 import './task-detail-theme.css'
 import './tasks-workspace.css'
 
-const RoutedTaskNotesPanel = ({ taskId, taskTitle }: { taskId: string; taskTitle: string }) => {
+const RoutedTaskNotesPanel = ({ taskId, ...props }: TaskNotesPanelProps) => {
   const location = useLocation()
   const navigate = useNavigate()
   return <TaskNotesPanel
     taskId={taskId}
-    taskTitle={taskTitle}
+    {...props}
     onOpenInNotes={(noteId) => navigate(buildNoteRouteWithReturn(noteId, withTaskContext(`${location.pathname}${location.search}`, taskId)))}
   />
 }
 
-const RoutedTaskReturn = ({ taskId }: { taskId: string }) => {
+const RoutedTaskReturn = ({ taskId, beforeLeave }: { taskId: string; beforeLeave: () => Promise<boolean> }) => {
   const { t } = useI18n()
   const location = useLocation()
   const navigate = useNavigate()
   const source = readNoteReturnPath(location.search) ?? readCrmReturnPath(location.search)
   if (!source || new URLSearchParams(location.search).get('task') !== taskId) return null
   return (
-    <Button variant="outline" size="sm" className="h-8 rounded-full px-3 text-meta" onClick={() => navigate(source)}>
+    <Button variant="outline" size="sm" className="h-8 rounded-full px-3 text-meta" onClick={async () => { if (await beforeLeave()) navigate(source) }}>
       <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
       {t(source.startsWith('/crm?') ? 'navigation.backToCustomer' : 'navigation.backToNote')}
     </Button>
@@ -223,6 +223,8 @@ const TaskDrawerSession = ({
   const [subtaskFilter, setSubtaskFilter] = useState<SubtaskFilter>('todo')
   const [lastId, setLastId] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [noteState, setNoteState] = useState<NoteSaveState>('saved')
+  const flushNotes = useRef<(() => Promise<boolean>) | null>(null)
   const toast = useToast()
   const deleteTasks = useTaskDeletion()
   const taskSnapshotRef = useRef<TaskItem | null>(null)
@@ -523,8 +525,14 @@ const TaskDrawerSession = ({
     })
   }, [])
 
-  const requestClose = () => {
+  const beforeLeave = async () => {
+    if (flushNotes.current && !await flushNotes.current()) return false
     flushSave()
+    return true
+  }
+
+  const requestClose = async () => {
+    if (!await beforeLeave()) return
     onClose()
   }
 
@@ -688,7 +696,7 @@ const TaskDrawerSession = ({
   }
 
   const handleDelete = async () => {
-    if (!currentTask) return
+    if (!currentTask || (flushNotes.current && !await flushNotes.current())) return
     if (onRequestDelete) {
       onRequestDelete(currentTask)
       onClose()
@@ -804,14 +812,13 @@ const TaskDrawerSession = ({
                 )}
               />
               <span className="inline-flex items-center gap-1 text-meta font-medium text-[color:var(--text-secondary)]">
-                {isSaving
-                  ? <LoaderCircle className="h-3 w-3 animate-spin" />
-                  : <Check className="h-3 w-3 text-tone-done" />}
-                {isSaving ? t('modules.note.saveState.saving') : t('tasks.status.saved')}
+                {noteState === 'failed' ? <span className="text-tone-urgent">{t('tasks.drawer.saveFailed')}</span> : isSaving || noteState === 'saving'
+                  ? <><LoaderCircle className="h-3 w-3 animate-spin" />{t('modules.note.saveState.saving')}</>
+                  : <><Check className="h-3 w-3 text-tone-done" />{t('tasks.status.saved')}</>}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="task-detail-topbar__controls flex items-center gap-1.5">
               {confirmingDelete ? (
                 <div className="flex items-center gap-1.5" role="group" aria-label={t('tasks.deleteTitle')}>
                   <span className="max-w-[260px] truncate text-meta font-medium text-tone-urgent">
@@ -826,22 +833,23 @@ const TaskDrawerSession = ({
                 </div>
               ) : null}
               <div className={cn('task-detail-actions flex items-center gap-1.5', confirmingDelete && 'hidden')}>
-                {canLaunchFocus ? <><RoutedTaskReturn taskId={currentTask.id} /><CrmTaskLink taskId={currentTask.id} /></> : null}
+                {canLaunchFocus ? <><RoutedTaskReturn taskId={currentTask.id} beforeLeave={beforeLeave} /><CrmTaskLink taskId={currentTask.id} /></> : null}
                 {canLaunchFocus && currentTask.status !== 'done' && currentTask.status !== 'dropped' ? (
                   <FocusOnTaskButton
                     taskId={currentTask.id}
                     className="border-[color-mix(in_srgb,var(--text-primary)_15%,transparent)] hover:border-[color-mix(in_srgb,var(--text-primary)_25%,transparent)] hover:bg-[color:var(--surface-hover)]"
+                    beforeLaunch={beforeLeave}
                     onLaunch={() => {
                       // Focusing on a task means working on it.
                       if (currentTask.status === 'todo') void handleStatusChange('doing')
-                      flushSave()
                     }}
                   />
                 ) : null}
                 {currentTask.status === 'todo' ? (
                   <Button variant="outline" size="sm" className={OUTLINE_PILL} onClick={() => void handleStatusChange('doing')} disabled={isSaving}>
                     <Target className="mr-1.5 h-3.5 w-3.5" />
-                    {language === 'zh' ? '移至进行中' : 'Move to in progress'}
+                    <span className="hidden sm:inline">{language === 'zh' ? '移至进行中' : 'Move to in progress'}</span>
+                    <span className="sm:hidden">{t('tasks.action.start')}</span>
                   </Button>
                 ) : null}
                 {currentTask.status === 'waiting' ? (
@@ -1314,8 +1322,8 @@ const TaskDrawerSession = ({
 
                   {/* ── NOTES ── */}
                   {canLaunchFocus
-                    ? <RoutedTaskNotesPanel key={currentTask.id} taskId={currentTask.id} taskTitle={currentTask.title} />
-                    : <TaskNotesPanel key={currentTask.id} taskId={currentTask.id} taskTitle={currentTask.title} />}
+                    ? <RoutedTaskNotesPanel key={currentTask.id} taskId={currentTask.id} taskTitle={currentTask.title} flushRef={flushNotes} onSaveState={setNoteState} />
+                    : <TaskNotesPanel key={currentTask.id} taskId={currentTask.id} taskTitle={currentTask.title} flushRef={flushNotes} onSaveState={setNoteState} />}
 
                 <TaskProgressCard task={currentTask} onUpdated={onUpdated} />
 

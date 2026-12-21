@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db'
 import { syncStateRepo } from '../sync/repository'
 import { resetRxdbSyncDatabase } from '../sync/rxdb'
+import { taskNoteLinksRepo } from './taskNoteLinksRepo'
+import { notesRepo } from './notesRepo'
 import { tasksRepo } from './tasksRepo'
 import { TASK_TRASH_RETENTION_MS, taskTrashRepo } from './taskTrashRepo'
 
@@ -238,5 +240,150 @@ describe('tasksRepo status side effects', () => {
     expect(dropped).toMatchObject({ status: 'dropped', isToday: false, dropReason: 'old' })
     const restored = await tasksRepo.updateStatus(task.id, 'todo')
     expect(restored?.dropReason).toBeUndefined()
+  })
+
+  it('never persists a stale list over a concurrent removal', async () => {
+    const task = await tasksRepo.add({ title: 'Legacy', status: 'todo', priority: null })
+    const other = await tasksRepo.add({ title: 'Other', status: 'todo', priority: null })
+    await db.tasks.put({ ...task, taskNoteContentMd: undefined, taskNoteContentJson: null, note: 'Legacy body' } as typeof task)
+    const rows = await db.tasks.toArray()
+    await tasksRepo.remove(other.id)
+    const spy = vi.spyOn(db.tasks, 'toArray').mockResolvedValueOnce(rows)
+    try {
+      expect(await tasksRepo.list()).toContainEqual(expect.objectContaining({ id: task.id, taskNoteContentMd: 'Legacy body' }))
+      expect(await db.tasks.get(other.id)).toBeUndefined()
+      expect((await db.tasks.get(task.id))?.taskNoteContentMd).toBeUndefined()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it.each([false, true])('migrates once and respects the last unlink even after a stale task edit (trash %s)', async trash => {
+    const task = await tasksRepo.add({ title: 'Legacy', status: 'todo', priority: null, taskNoteContentMd: 'Body' })
+    const [a, b] = await Promise.all([taskNoteLinksRepo.listByTask(task.id), taskNoteLinksRepo.listByTask(task.id)])
+    const noteId = 'task-note-' + task.id
+    expect(a).toEqual(b)
+    expect(a).toMatchObject([{ note: { id: noteId, contentMd: 'Body', createdAt: task.createdAt } }])
+    expect((await db.domainEvents.toArray()).filter(row => row.type === 'note.created')).toHaveLength(0)
+    await taskNoteLinksRepo.removeLink(task.id, noteId, trash)
+    await tasksRepo.update({ ...task, title: 'Updated' })
+    expect(await db.tasks.get(task.id)).toMatchObject({ taskNoteMigratedTo: noteId, taskNoteContentMd: 'Body' })
+    expect(await taskNoteLinksRepo.listByTask(task.id)).toEqual([])
+    expect(await db.notes.count()).toBe(1)
+    expect(Boolean((await db.notes.get(noteId))?.deletedAt)).toBe(trash)
+    if (trash) {
+      await notesRepo.restore(noteId)
+      expect(await taskNoteLinksRepo.listByTask(task.id)).toEqual([])
+      expect((await db.notes.get(noteId))?.contentMd).toBe('Body')
+    }
+  })
+
+  it('keeps a link while the corresponding note is still arriving', async () => {
+    const task = await tasksRepo.add({ title: 'Linked', status: 'todo', priority: null })
+    const link = await taskNoteLinksRepo.linkExistingNote(task.id, 'incoming')
+    expect(await taskNoteLinksRepo.listByTask(task.id)).toEqual([])
+    expect(await db.taskNoteLinks.get(link.id)).toEqual(link)
+    await notesRepo.create({ id: 'incoming', contentMd: 'Ready' })
+    expect(await taskNoteLinksRepo.listByTask(task.id)).toMatchObject([{ note: { contentMd: 'Ready' } }])
+  })
+
+  it('rolls back creation, migration and trash if a link write fails', async () => {
+    const task = await tasksRepo.add({ title: 'Legacy', status: 'todo', priority: null, taskNoteContentMd: 'Body' })
+    const fail = new Error('Link write failed')
+    const put = vi.spyOn(db.taskNoteLinks, 'put').mockRejectedValueOnce(fail)
+    try {
+      await expect(taskNoteLinksRepo.createForTask(task.id)).rejects.toThrow(fail)
+    } finally {
+      put.mockRestore()
+    }
+    const add = vi.spyOn(db.taskNoteLinks, 'add').mockRejectedValueOnce(fail)
+    try {
+      await expect(taskNoteLinksRepo.listByTask(task.id)).rejects.toThrow(fail)
+    } finally {
+      add.mockRestore()
+    }
+    expect(await db.notes.count()).toBe(0)
+    expect((await db.domainEvents.toArray()).filter(row => row.type === 'note.created')).toHaveLength(0)
+    const [{ note, link }] = await taskNoteLinksRepo.listByTask(task.id)
+    const remove = vi.spyOn(db.taskNoteLinks, 'delete').mockRejectedValueOnce(fail)
+    try {
+      await expect(taskNoteLinksRepo.removeLink(task.id, note.id, true)).rejects.toThrow(fail)
+    } finally {
+      remove.mockRestore()
+    }
+    expect((await db.notes.get(note.id))?.deletedAt).toBeNull()
+    expect((await db.tasks.get(task.id))?.taskNoteMigratedTo).toBeUndefined()
+    expect(await db.taskNoteLinks.get(link.id)).toEqual(link)
+  })
+
+  it.each(['trash', 'edit'])('preserves both versions after remote %s and replays the recovery idempotently', async action => {
+    const original = await notesRepo.create({ title: 'Research', contentMd: 'Earlier body' })
+    const linkedBase = { title: original.title, contentMd: original.contentMd, copyId: 'recovery' }
+    if (action === 'trash') await notesRepo.softDelete(original.id)
+    else await notesRepo.update(original.id, { contentMd: 'Remote body' })
+    const remote = await db.notes.get(original.id)
+    const patch = { contentMd: 'Local body', linkedBase }
+    const [a, b] = await Promise.all([notesRepo.update(original.id, patch), notesRepo.update(original.id, patch)])
+    expect(a?.id).toBe(linkedBase.copyId)
+    expect(b?.id).toBe(a?.id)
+    expect(await db.notes.count()).toBe(2)
+    expect(await db.notes.get(original.id)).toEqual(remote)
+    const copy = await db.notes.get(linkedBase.copyId)
+    expect(copy).toMatchObject({ title: 'Research', contentMd: 'Local body', deletedAt: null })
+    expect(copy).not.toHaveProperty('linkedBase')
+    expect(await db.taskNoteLinks.count()).toBe(0)
+    const next = await notesRepo.update(original.id, {
+      linkedBase: { ...linkedBase, targetCopyId: linkedBase.copyId, copyId: 'next', contentMd: 'Local body' },
+      contentMd: 'More typing during recovery',
+    })
+    expect(next).toMatchObject({ id: linkedBase.copyId, contentMd: 'More typing during recovery' })
+    expect(await db.notes.get(original.id)).toEqual(remote)
+  })
+
+  it('merges changes to different linked note fields without producing a copy', async () => {
+    const original = await notesRepo.create({ title: 'Initial', contentMd: 'Text' })
+    await notesRepo.update(original.id, { title: 'Remote title' })
+    const saved = await notesRepo.update(original.id, {
+      contentMd: 'New text', linkedBase: { title: original.title, contentMd: original.contentMd, copyId: 'unused' },
+    })
+    expect(saved).toMatchObject({ id: original.id, title: 'Remote title', contentMd: 'New text' })
+    expect(saved).not.toHaveProperty('linkedBase')
+    expect(await db.notes.count()).toBe(1)
+  })
+
+  it('can acknowledge a committed draft copy after cleanup removes the original', async () => {
+    const original = await notesRepo.create({ title: 'Title', contentMd: 'Text' })
+    const draft = { contentMd: 'Unsent', linkedBase: { title: original.title, contentMd: original.contentMd, copyId: 'copy' } }
+    await notesRepo.softDelete(original.id)
+    await notesRepo.update(original.id, draft)
+    await notesRepo.hardDelete(original.id)
+    expect(await notesRepo.update(original.id, draft)).toMatchObject({ id: 'copy', contentMd: 'Unsent' })
+    expect(await db.notes.count()).toBe(1)
+  })
+
+  it('can replay the next edit after a crash between committing a copy update and acknowledging it', async () => {
+    const original = await notesRepo.create({ title: 'Project', contentMd: 'Local 1' })
+    const copy = await notesRepo.create({ title: 'Project', contentMd: 'Local 2' })
+    const draft = {
+      contentMd: 'Local 3',
+      linkedBase: { title: 'Project', contentMd: 'Local 1', targetCopyId: copy.id, copyId: 'next-copy' },
+    }
+    const saved = await notesRepo.update(original.id, draft)
+    expect(saved).toMatchObject({ id: 'next-copy', contentMd: 'Local 3' })
+    expect(await notesRepo.update(original.id, draft)).toEqual(saved)
+    expect(await db.notes.get(copy.id)).toEqual(copy)
+    expect(await db.notes.get(original.id)).toEqual(original)
+    expect(await db.notes.count()).toBe(3)
+  })
+
+  it('acknowledges a committed task edit again without a second note update', async () => {
+    const note = await notesRepo.create({ title: 'Project', contentMd: 'Local' })
+    const draft = {
+      contentMd: 'Local',
+      linkedBase: { title: 'Project', contentMd: 'Before edit', copyId: 'unused' },
+    }
+    const before = await db.domainEvents.count()
+    expect(await notesRepo.update(note.id, draft)).toEqual(note)
+    expect(await db.domainEvents.count()).toBe(before)
   })
 })
