@@ -1058,3 +1058,63 @@ test('data safety: a late list refresh cannot close a newly created note', async
     await expect(editor).toHaveText('A visible draft')
   } finally { await client.close() }
 })
+
+test('data safety: clearing dates and reminders reaches a second device and survives its next edit', async ({ browser }) => {
+  test.setTimeout(120000)
+  const credentials = { email: `schedule-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookies = [await authRequest('sign-up/email', { ...credentials, name: 'Task Schedule Test' }), await authRequest('sign-in/email', credentials)]
+  const clients = await Promise.all(cookies.map(() => browser.newContext({ serviceWorkers: 'block' })))
+  try {
+    const [a, b] = await Promise.all(clients.map(async (client, i) => {
+      await client.addCookies([cookies[i]])
+      await client.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+      return client.newPage()
+    }))
+    const open = async (page: typeof a) => {
+      await page.goto('/tasks')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    }
+    const sync = (page: typeof a) => page.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['tasks']))
+    const dates = { dueDate: '2031-04-12', startDate: '2031-04-10', endDate: '2031-04-12', reminderAt: Date.UTC(2031, 3, 12, 6) }
+    await open(a)
+    const id = await a.evaluate(async dates => {
+      const { tasks } = (await import('/src/data/services/DexieDatabaseService.ts')).createDexieDatabaseService()
+      const task = await tasks.add({ ...dates, title: 'Check the calendar', status: 'todo', priority: null, tags: [], subtasks: [] })
+      return task.id
+    }, dates)
+    const read = (page: typeof a) => page.evaluate(async id => {
+      const row = await (await import('/src/data/db/index.ts')).db.tasks.get(id)
+      return row && { title: row.title, dueDate: row.dueDate ?? null, startDate: row.startDate ?? null, endDate: row.endDate ?? null, reminderAt: row.reminderAt ?? null }
+    }, id)
+    await sync(a)
+    await open(b)
+    expect(await read(b)).toMatchObject(dates)
+    await b.goto(`/tasks?task=${id}`)
+    const title = b.locator('.task-detail-title-input')
+    await expect(title).toHaveValue('Check the calendar', { timeout: 20000 })
+    const datesInDrawer = b.locator('.task-detail-picker[data-empty]')
+    await expect(datesInDrawer.filter({ hasText: '2031' }).first()).toBeVisible()
+    await a.evaluate(async id => {
+      const { db } = await import('/src/data/db/index.ts')
+      const { tasks } = (await import('/src/data/services/DexieDatabaseService.ts')).createDexieDatabaseService()
+      await tasks.update({
+        ...(await db.tasks.get(id)), title: 'Remote title', description: 'Remote summary',
+        dueDate: undefined, startDate: undefined, endDate: undefined, reminderAt: undefined,
+      })
+    }, id)
+    const cleared = { dueDate: null, startDate: null, endDate: null, reminderAt: null }
+    expect(await read(a)).toMatchObject(cleared)
+    await sync(a)
+    await sync(b)
+    await expect.poll(() => read(b)).toMatchObject(cleared)
+    await expect(datesInDrawer.filter({ hasText: '2031' })).toHaveCount(0)
+    await expect(b.locator('.task-detail-picker[data-empty="false"]')).toHaveCount(0)
+    await expect(title).toHaveValue('Remote title')
+    await title.fill('Edited on second device')
+    await expect.poll(() => read(b)).toEqual({ ...cleared, title: 'Edited on second device' })
+    await sync(b)
+    await sync(a)
+    await expect.poll(() => read(a)).toEqual({ ...cleared, title: 'Edited on second device' })
+    expect(await a.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.tasks.get(id))?.description, id)).toBe('Remote summary')
+  } finally { await Promise.all(clients.map(client => client.close())) }
+})

@@ -293,6 +293,13 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
     // Without this, list() normalizes + bulkPuts defaults → next pull sees a
     // false-diff → writes again → fires dispatchSyncDataUpdated → loop.
     const merged: Record<string, unknown> = existing ? { ...existing, ...payload } : payload
+    // A task pull is a complete snapshot. JSON omits cleared optional dates.
+    // Keeping a previous local value would re-arm the timer on the next edit.
+    if (entityType === 'tasks') {
+      for (const key of ['startDate', 'endDate', 'dueDate', 'reminderAt', 'reminderFiredAt', 'reminderSnoozedUntil']) {
+        if (payload[key] == null) delete merged[key]
+      }
+    }
     // RxDB can omit undefined properties. A replacement body without an
     // attached CRDT must not keep the old document's collaboration state.
     if (entityType === 'notes' && 'contentMd' in payload) {
@@ -654,6 +661,10 @@ const handoffPendingSyncChanges = async () => {
     await db.pendingSyncChanges.update(id!, { handedOff: true })
   }
 }
+
+// Serialize automatic task writes with pulls, including in other tabs.
+// The write schedules its own outbox handoff after the transaction commits.
+export const runBetweenSyncCycles = runQueued
 
 export const flushPendingSyncChanges = () => runQueued(handoffPendingSyncChanges)
 

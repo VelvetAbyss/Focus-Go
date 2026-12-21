@@ -1,17 +1,28 @@
+// @vitest-environment jsdom
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { reminderQueueStore } from './reminderQueueStore'
 import { describe, expect, it, vi } from 'vitest'
 import type { TaskItem } from './tasks.types'
 
 const updateMock = vi.fn(async (task: TaskItem) => task)
 const takeMock = vi.fn()
+const listMock = vi.fn()
+
+vi.mock('../../shared/prefs/usePreferences', () => ({
+  usePreferences: () => ({ taskReminderEnabled: true, taskReminderLeadMinutes: 10 }),
+}))
 
 vi.mock('../../data/repositories/tasksRepo', () => ({
-  tasksRepo: { update: (task: TaskItem) => updateMock(task), list: vi.fn(async () => []) },
+  tasksRepo: {
+    applyReminder: (task: TaskItem, action: { at: number }) => updateMock({ ...task, reminderFiredAt: action.at }),
+    listReminders: () => listMock(),
+  },
 }))
 vi.mock('../../shared/push/webPush', () => ({
   takePushFiredReminders: () => takeMock(),
 }))
 
-import { markPushedRemindersFired } from './useTaskReminderEngine'
+import { markPushedRemindersFired, useTaskReminderEngine } from './useTaskReminderEngine'
 
 const task = (patch: Partial<TaskItem>) => ({ id: 't', title: 'T', ...patch }) as TaskItem
 
@@ -42,4 +53,37 @@ describe('markPushedRemindersFired', () => {
     const tasks = [task({ id: 'a', reminderAt: 1 })]
     expect(await markPushedRemindersFired(tasks)).toBe(tasks)
   })
+})
+
+it('still displays a claimed reminder when focus changes during the write', async () => {
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  const due = task({ reminderAt: Date.now() })
+  let finish!: () => void
+  const saving = new Promise<void>(resolve => { finish = resolve })
+  updateMock.mockClear().mockImplementationOnce(async saved => {
+    await saving
+    listMock.mockResolvedValue([saved])
+    return saved
+  })
+  takeMock.mockResolvedValue([])
+  listMock.mockResolvedValue([due])
+  const hook = renderHook(useTaskReminderEngine)
+  try {
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    act(() => {
+      focus.mockReturnValue(false)
+      window.dispatchEvent(new Event('blur'))
+    })
+    act(() => {
+      focus.mockReturnValue(true)
+      window.dispatchEvent(new Event('focus'))
+    })
+    finish()
+    await waitFor(() => expect(reminderQueueStore.getSnapshot().queue).toHaveLength(1))
+    expect(updateMock).toHaveBeenCalledTimes(1)
+  } finally {
+    hook.unmount()
+    focus.mockRestore()
+    reminderQueueStore.clear()
+  }
 })

@@ -255,6 +255,7 @@ export type TaskItem = BaseEntity & {
   endDate?: string
   reminderAt?: number
   reminderFiredAt?: number
+  reminderSnoozedUntil?: number
   tags: string[]
   subtasks: TaskSubtask[]
   taskNoteBlocks: TaskNoteBlock[]
