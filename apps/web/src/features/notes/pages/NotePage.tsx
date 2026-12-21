@@ -146,12 +146,13 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
   const toast = useToast()
   const location = useLocation()
   const imageSaveRef = useRef<Promise<boolean> | null>(null)
+  const recoveringImage = useRef(false)
   const navigationRef = useRef(0)
   const externalNavigation = useRef(false)
   useEffect(() => {
-    externalNavigation.current = !!requestedKey && requestedKey !== location.key
+    externalNavigation.current = !!requestedKey
     if (externalNavigation.current) navigationRef.current++
-  }, [location.key, requestedKey])
+  }, [requestedKey])
   const navigate = useNavigate()
   const [, setSearchParams] = useSearchParams()
   const returnPath = readReturnPath(location.search)
@@ -408,32 +409,44 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     try {
       await write
     } catch (error) {
-      console.error('[notes] save failed; local recovery copy retained', error)
+      console.error('[notes] save failed', error)
       if (!pageHidingRef.current) {
         toast.push({ variant: 'error', title: t(pending.backedUp ? 'notes.saveFailed' : 'notes.saveFailedNoBackup'), message: '' })
       }
+      if (!pending.backedUp && latestSaveAtRef.current.get(pending.id) === pending.at) {
+        // Keep the only copy for another save attempt on the next switch.
+        pendingSaveRef.current = pending
+        return false
+      }
+    }
+    if (recoveringImage.current && !imageSaveRef.current && latestSaveAtRef.current.get(pending.id) === pending.at) {
+      recoveringImage.current = false
+      onImageSaving?.(false)
     }
   }
 
   const handleImagePaste = (inserted: Promise<boolean>) => {
     onImageSaving?.(true)
-    const confirmLeave = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = true
-    }
-    window.addEventListener('beforeunload', confirmLeave)
+    let restoreEditor = false
     const saving = inserted.then(async (ok) => {
       // NoteEditor has synchronously handed the new snapshot to scheduleSave.
       if (!ok && externalNavigation.current) {
         toast.push({ variant: 'error', title: t('notes.paste.failed'), message: '' })
       } else if (!ok) setMobilePane('editor')
-      await flushPendingSaveRef.current()
+      if (await flushPendingSaveRef.current() === false) {
+        restoreEditor = true
+        setMobilePane('editor')
+        return false
+      }
       return saveQueueRef.current.then(() => ok, () => false)
     }).finally(() => {
-      window.removeEventListener('beforeunload', confirmLeave)
       if (imageSaveRef.current === saving) {
         imageSaveRef.current = null
-        onImageSaving?.(false)
+        recoveringImage.current = restoreEditor
+        // History can change before React observes the requested route. Hold
+        // the editor through the redirect and until a retry actually succeeds.
+        if (restoreEditor) navigate(location, { replace: true, state: location.state })
+        else onImageSaving?.(false)
       }
     })
     imageSaveRef.current = saving
@@ -443,7 +456,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     const request = ++navigationRef.current
     do {
       if (imageSaveRef.current && !await imageSaveRef.current) return false
-      await flushPendingSave()
+      if (await flushPendingSave() === false) return false
     } while (imageSaveRef.current)
     return request === navigationRef.current
   }
@@ -477,6 +490,12 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
   // on the same events, in whichever order the listeners run.
   const flushPendingSaveRef = useRef(flushPendingSave)
   flushPendingSaveRef.current = flushPendingSave
+  useEffect(() => {
+    if (!requestedKey || !recoveringImage.current || imageSaveRef.current) return
+    void flushPendingSaveRef.current().then(saved => {
+      if (saved === false) navigate(location, { replace: true, state: location.state })
+    })
+  }, [requestedKey, location, navigate])
   useEffect(() => onPrepareAppUpdate(async () => {
     if (imageSaveRef.current && !await imageSaveRef.current) throw new Error('Note image paste incomplete')
     // Editor listeners flush synchronously before the queued repository save is awaited.

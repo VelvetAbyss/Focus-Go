@@ -465,6 +465,45 @@ test('paste: leaving Notes for the calendar waits for the original image to be s
   await expect(editor.locator('img')).toHaveCount(1)
 })
 
+test('paste: if the save and recovery copy both fail, stay in the editor and retry on the next switch', async ({ page }) => {
+  const editor = await setup(page)
+  const url = page.url()
+  const release = await pasteDelayedImage(page)
+  await page.evaluate(async () => {
+    const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+    const update = notesRepo.update
+    const set = Storage.prototype.setItem
+    let attempts = 0
+    notesRepo.update = async () => {
+      document.body.dataset.imageAttempts = String(++attempts)
+      throw new Error('Simulated write failure')
+    }
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'focusgo.notes.unsavedEdit') throw new DOMException('Full', 'QuotaExceededError')
+      return set.call(this, key, value)
+    }
+    window.addEventListener('restore-test-storage', () => {
+      notesRepo.update = update
+      Storage.prototype.setItem = set
+    }, { once: true })
+  })
+  await page.locator('a[href="/calendar"]').first().click()
+  await expect(page).toHaveURL(/\/calendar/)
+  await release()
+  await expect(page).toHaveURL(url)
+  await expect(editor.locator('img')).toBeVisible()
+  await expect(page.locator('body')).toHaveAttribute('data-image-attempts', '1')
+  await page.locator('a[href="/calendar"]').first().click()
+  await expect(page.locator('body')).toHaveAttribute('data-image-attempts', '2')
+  await expect(page).toHaveURL(url)
+  await expect(editor.locator('img')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('restore-test-storage')))
+  await page.locator('a[href="/calendar"]').first().click()
+  await expect(page.locator('#calendar-day-panel')).toBeVisible()
+  await page.goto(url)
+  await expect(editor.locator('img')).toHaveCount(1)
+})
+
 test('undo: rapid typing, bold and color are three distinct reversible actions in the CRDT editor', async ({ page }) => {
   const editor = await setup(page)
   await editor.locator('p').first().click()

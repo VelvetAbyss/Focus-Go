@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useLabs } from '../../features/labs/LabsContext'
 import type { SymbolicModule } from '../../features/symbolic/types'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
@@ -48,6 +48,15 @@ const AppRoutes = () => {
   // and saved, even on browser back/forward or a switch to another module.
   const [savingNote, setSavingNote] = useState<typeof requested | null>(null)
   const location = savingNote ?? requested
+  useEffect(() => {
+    if (!savingNote) return
+    const confirmLeave = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', confirmLeave)
+    return () => window.removeEventListener('beforeunload', confirmLeave)
+  }, [savingNote])
   // The legal documents are panels of the same settings picker. Keep its focus and scroll.
   const routeKey = location.pathname.startsWith(ROUTES.SETTINGS + '/') ? ROUTES.SETTINGS : location.pathname
 
@@ -62,7 +71,7 @@ const AppRoutes = () => {
         <Route path={ROUTES.PROJECT_DETAIL} element={<Suspense fallback={<RouteFallback />}><ProjectDetailPage /></Suspense>} />
         <Route path={ROUTES.TASKS} element={<Suspense fallback={<RouteFallback />}><TasksPage /></Suspense>} />
         <Route path={ROUTES.NOTE} element={<Suspense fallback={<RouteFallback />}><NotePage
-          requestedKey={requested.key}
+          requestedKey={requested.pathname !== location.pathname || requested.search !== location.search ? requested.key : undefined}
           onImageSaving={busy => setSavingNote(busy ? location : null)}
         /></Suspense>} />
         <Route path={ROUTES.CALENDAR} element={<Suspense fallback={<RouteFallback />}><CalendarPage /></Suspense>} />
