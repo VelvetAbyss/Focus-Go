@@ -321,7 +321,6 @@
     & .weather-card__temp-value { font-size: 30px; }
     & .weather-card__temp-unit { font-size: 14px; margin-top: 3px; }
     & .weather-card__meta { font-size: 12px; line-height: 1.15; }
-    & .weather-card__meta .weather-card__sep { margin: 0 3px; }
     & .weather-card__days { padding: 2px; }
     & .weather-card__day { height: 26px; font-size: 12px; gap: 3px; }
   }

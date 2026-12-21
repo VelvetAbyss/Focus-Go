@@ -189,6 +189,7 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
     })
   }
   const refreshing = snapshot.status === 'loading' || (Boolean(location) && !forecastResult)
+  const stale = snapshot.status === 'error' && snapshot.data && !details
   const selectedLabel = displayDay ? labelFor(displayDay.date, selectedIndex) : ''
   const renderMetric = ({ title, value, hint, Icon }: typeof metricCards[number]) => (
     <div key={title} className="weather-detail__metric">
@@ -202,8 +203,8 @@ export default function WeatherDetail({ snapshot, unit }: Props) {
     <div className="weather-detail">
       <div className="weather-detail__hero" data-night={isNight}>
         <div className="weather-detail__place">
-          <span>{zh ? '当前天气' : 'Current weather'}</span>
-          <h3>{location?.name.split(',')[0] || (zh ? '本地天气' : 'Local weather')}</h3>
+          <span>{stale ? (zh ? '上次预报' : 'Last forecast') : (zh ? '当前天气' : 'Current weather')}</span>
+          <h3>{location?.name === 'Current location' && zh ? '当前位置' : location?.name.split(',')[0] || (zh ? '本地天气' : 'Local weather')}</h3>
           <div className="weather-detail__temperature">{number(temperature, degrees)}</div>
           {weatherMeta && <p>{zh ? weatherMeta.labelZh : weatherMeta.label}</p>}
           {today && <p className="weather-detail__hi-lo">{zh ? '最高' : 'H'} {number(today.tempMax, '°')} <span>{zh ? '最低' : 'L'} {number(today.tempMin, '°')}</span></p>}

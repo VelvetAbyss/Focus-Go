@@ -202,11 +202,13 @@ const AppShell = ({ children }: AppShellProps) => {
         <div className={`focus-shell ${sidebarDimmed ? 'focus-shell--sidebar-dimmed' : ''}`} data-ambient-scene={ambientScene} data-layout={drawerLayout ? 'drawer' : compactViewport ? 'compact' : 'wide'} data-navigation-open={navigationOpen} style={shellStyle}>
           {showAmbientStage ? <AmbientSceneStage scene={ambientScene} /> : null}
           <div className="focus-shell__scale-wrap">
-            <header className="focus-shell__mobile-bar" inert={drawerLayout && navigationOpen}>
-              <button ref={navigationTriggerRef} type="button" aria-label={zh ? '打开导航' : 'Open navigation'} aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(true)}><Menu size={20} /><span>{zh ? '菜单' : 'Menu'}</span></button>
-              <span className="focus-shell__brand">Focus<span>&</span>go</span>
-              <button type="button" aria-label={zh ? '搜索与命令' : 'Search and commands'} onClick={() => setCommandPaletteOpen(true)}><Search size={20} /></button>
-            </header>
+            {drawerLayout ? (
+              <header className="focus-shell__mobile-bar" inert={navigationOpen}>
+                <button ref={navigationTriggerRef} type="button" aria-label={zh ? '打开导航' : 'Open navigation'} aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(true)}><Menu size={20} /><span>{zh ? '菜单' : 'Menu'}</span></button>
+                <span className="focus-shell__brand">Focus<span>&</span>go</span>
+                <button type="button" aria-label={zh ? '搜索与命令' : 'Search and commands'} onClick={() => setCommandPaletteOpen(true)}><Search size={20} /></button>
+              </header>
+            ) : null}
             {drawerLayout ? <button type="button" className="focus-shell__nav-backdrop" inert={!navigationOpen} aria-hidden="true" tabIndex={-1} onClick={() => setNavigationOpen(false)} /> : null}
             <div id="workspace-navigation" ref={navigationRef} className="focus-shell__navigation" inert={drawerLayout && !navigationOpen} role={drawerLayout && navigationOpen ? 'dialog' : undefined} aria-modal={drawerLayout && navigationOpen ? true : undefined} aria-label={drawerLayout ? (zh ? '工作区导航' : 'Workspace navigation') : undefined}
               onClickCapture={(event) => { if (drawerLayout && (event.target as HTMLElement).closest('a[href]')) setNavigationOpen(false) }}>

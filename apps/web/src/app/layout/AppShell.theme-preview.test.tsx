@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -237,6 +237,7 @@ describe('AppShell theme preview event flow', () => {
       </MemoryRouter>,
     )
     expect(screen.getByTestId('sidebar-collapsed')).toHaveTextContent('true')
+    expect(document.querySelector('.focus-shell__mobile-bar')).toBeNull()
     expect(localStorage.getItem('focusgo.sidebar.collapsed.v1')).toBeNull()
   })
   it('allows expanding the intermediate rail without replacing the saved desktop choice', async () => {
@@ -267,6 +268,17 @@ describe('AppShell theme preview event flow', () => {
     expect(screen.getByTestId('sidebar-collapsed')).toBe(sidebar)
     expect(route).toHaveValue('unsaved work')
     expect(trigger).toHaveFocus()
+
+    setViewportWidth(961)
+    fireEvent(window, new Event('resize'))
+    expect(container.querySelector('.focus-shell__mobile-bar')).toBeNull()
+    expect(container.querySelector('#workspace-navigation')).not.toHaveAttribute('inert')
+    setViewportWidth(960)
+    fireEvent(window, new Event('resize'))
+    expect(container.querySelector('.focus-shell__mobile-bar button')).toBeVisible()
+    expect(container.querySelector('#workspace-navigation')).toHaveAttribute('inert')
+    expect(screen.getByLabelText('draft')).toBe(route)
+    expect(screen.getByTestId('sidebar-collapsed')).toBe(sidebar)
   })
 
 })

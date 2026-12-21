@@ -1,6 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 
 test('a new visitor opens the same dashboard as local port 5174', async ({ page }) => {
+  // The sky is shown only once a forecast exists. Keep this CSS check independent of the weather service.
+  await page.addInitScript(() => localStorage.setItem('workbench.weather.autoLocation', 'false'))
+  await page.route('https://api.open-meteo.com/v1/forecast?**', route => route.fulfill({ json: {
+    daily: { time: ['2026-12-21'], weather_code: [1], temperature_2m_min: [8], temperature_2m_max: [14] },
+  } }))
   await page.route('**/api/**', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
