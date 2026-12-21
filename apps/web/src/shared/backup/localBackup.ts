@@ -449,6 +449,11 @@ export const downloadBackupFile = (download: BackupDownload) => {
   window.setTimeout(() => URL.revokeObjectURL(download.url), 60000)
 }
 
+// Reviewed conflicts remain on a shared device after an account switch.
+// Both snapshots may contain the complete text of a private document.
+const belongsToConflictOwner = (row: unknown, owner: string): row is Record<string, unknown> =>
+  owner !== 'guest' && isPlainObject(row) && row.accountId === owner && typeof row.id === 'string'
+
 export const createTableDatabaseAdapter = (
   database: TableDatabaseLike,
   tableNames: string[],
@@ -458,6 +463,7 @@ export const createTableDatabaseAdapter = (
     const entries = await Promise.all(
       names.map(async (name) => {
         const rows = await database.table(name).toArray()
+        if (name === TABLES.syncConflicts) return [name, rows.filter(row => belongsToConflictOwner(row, owner))] as const
         return [name, name === TABLES.localSymbolic ? rows.filter(row => isPlainObject(row) && row.ownerId === owner && row.kind !== 'sync-meta').map(row => {
           return Object.fromEntries(Object.entries(row as Record<string, unknown>).filter(([key]) => !['revision', 'dirty', 'operationId', 'pending', 'conflict'].includes(key)))
         }) : rows] as const
@@ -487,6 +493,16 @@ export const createTableDatabaseAdapter = (
       for (const name of tableNames) {
         if (name === TABLES.localSymbolic) continue
         const table = database.table(name)
+        if (name === TABLES.syncConflicts) {
+          // Older archives may contain multiple accounts. Only bring in
+          // missing records, leaving local review state and other owners intact.
+          const rows = tables[name]
+          if (!rows?.length || owner === 'guest') continue
+          const ids = new Set((await table.toArray()).filter(isPlainObject).map(row => row.id))
+          const incoming = rows.filter(row => belongsToConflictOwner(row, owner) && !ids.has(row.id))
+          if (incoming.length) await table.bulkPut(incoming)
+          continue
+        }
         if (name === TABLES.syncState) {
           // Never import another device's confirmations or bypass this
           // account's active retry window while replacing the local data.

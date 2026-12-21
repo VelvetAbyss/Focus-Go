@@ -1386,3 +1386,47 @@ test('data safety: manual sync retries a failed diary save before confirming the
     await expect(page.locator('.diary-page__timeline-preview')).toHaveCount(1)
   } finally { await context.close() }
 })
+
+test('data safety: switching accounts leaves a usable outbox and private conflict exports', async ({ browser }) => {
+  test.setTimeout(120000)
+  const account = (name: string) => authRequest('sign-up/email', {
+    name, email: `switch-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234',
+  })
+  const [first, second] = [await account('First Test'), await account('Second Test')]
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    const owner = () => page.evaluate(() => localStorage.getItem('focusgo:local-account-owner'))
+    const inspect = async (cookie: typeof first, text: string) => {
+      await context.addCookies([cookie])
+      await page.goto('/workspace/settings?section=data')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+      const id = await owner()
+      expect(id).toBeTruthy()
+      await page.evaluate(async ({ accountId, text }) => {
+        const { recordSyncConflict, listOpenSyncConflicts, markSyncConflictReviewed } = await import('/src/data/sync/conflicts.ts')
+        const entry = { id: 'sample', contentMd: text, dateKey: '2026-12-21', entryAt: 100, createdAt: 100, updatedAt: 101, tags: [] }
+        await recordSyncConflict(accountId, 'diaryEntries', entry, { ...entry, contentMd: 'Another version' })
+        const [conflict] = await listOpenSyncConflicts(accountId)
+        await markSyncConflictReviewed(accountId, conflict.id)
+      }, { accountId: id!, text })
+      const downloaded = page.waitForEvent('download')
+      await page.getByRole('button', { name: 'Export ZIP', exact: true }).click()
+      const zip = await (await import('jszip')).default.loadAsync(await readFile((await (await downloaded).path())!))
+      const manifest = JSON.parse(await zip.file('manifest.json')!.async('string'))
+      expect(manifest.db.tables.sync_conflicts).toEqual([
+        expect.objectContaining({ accountId: id, localDocument: expect.objectContaining({ contentMd: text }) }),
+      ])
+      return id
+    }
+    const firstId = await inspect(first, 'Private draft')
+    await page.locator('.sidebar-user-panel').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Switch Account', exact: true }).click()
+    await expect.poll(owner).toBeNull()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.goto('about:blank')
+    await context.clearCookies()
+    expect(await inspect(second, 'Second draft')).not.toBe(firstId)
+  } finally { await context.close() }
+})

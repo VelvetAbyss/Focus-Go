@@ -89,6 +89,37 @@ describe('localBackup', () => {
     }
   })
 
+  it.each(['b', 'guest'])('isolates conflict snapshots across account switches and restores for %s', async owner => {
+    const { setAuth } = await import('../../store/auth')
+    const database = new Dexie('backup-conflict-scope-' + owner)
+    database.version(1).stores({ sync_conflicts: 'id,accountId' })
+    const tableNames = ['sync_conflicts']
+    const db = createTableDatabaseAdapter(database, tableNames)
+    const storage = createStorageAdapter()
+    const first = { id: 'a', accountId: 'a', resolvedAt: 1, localDocument: { contentMd: 'Private diary' } }
+    const mine = { id: 'b', accountId: 'b', resolvedAt: null, localDocument: { contentMd: 'Still unresolved' } }
+    const next = { ...mine, id: 'next' }
+    const table = database.table('sync_conflicts')
+    try {
+      await table.bulkPut([first, mine])
+      setAuth(owner === 'guest' ? null : { user: { id: owner } })
+      const backup = await exportLocalBackup({ db, storage, tableNames, dbName: 'test', dbVersion: 1 })
+      expect(backup.manifest.db.tables.sync_conflicts).toEqual(owner === 'guest' ? [] : [mine])
+      expect(JSON.stringify(backup)).not.toContain('Private diary')
+      // A mixed older backup cannot replace other accounts' data, retire
+      // an open conflict, or overwrite an existing id owned by someone else.
+      backup.manifest.db.tables.sync_conflicts = [
+        { ...mine, resolvedAt: 3 }, { ...mine, id: 'a' }, { ...first, id: 'foreign' }, next,
+      ]
+      await importLocalBackup(backup, { db, storage, tableNames })
+      await db.replaceTables({})
+      expect(await table.toArray()).toEqual(owner === 'guest' ? [first, mine] : [first, mine, next])
+    } finally {
+      setAuth(null)
+      database.close()
+    }
+  })
+
   it('does not turn intermediate clears into new cloud deletions', async () => {
     const database = new Dexie('restore-sync-test')
     database.version(1).stores({ tasks: 'id', pending_sync_changes: '++id', trips: 'id' })

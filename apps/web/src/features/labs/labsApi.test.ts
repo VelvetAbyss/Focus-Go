@@ -33,7 +33,7 @@ describe('labsApi', () => {
     localStorage.clear()
   })
 
-  it('seeds a free subscription and leaves all available features unlocked', async () => {
+  it('provides a free subscription and leaves all available features unlocked', async () => {
     await ensureLabsSeed()
 
     const subscription = await getSubscription()
@@ -48,8 +48,18 @@ describe('labsApi', () => {
     expect(aiDigest?.requiresPremium).toBe(false)
   })
 
+  it('never queues a default subscription from a passive read as the previous account signs out', async () => {
+    localStorage.setItem('focusgo:local-account-owner', 'previous')
+    await Promise.all([getSubscription(), loadLabsSnapshot(), ensureLabsSeed()])
+    expect(await db.userSubscriptions.count()).toBe(0)
+    expect(await db.pendingSyncChanges.count()).toBe(0)
+  })
+
   it('reads each source once per dashboard refresh with an existing subscription', async () => {
-    await ensureLabsSeed()
+    await db.userSubscriptions.put({
+      id: 'subscription:local-user', userId: CURRENT_USER_ID, createdAt: 100, updatedAt: 101,
+      tier: 'free', role: 'admin',
+    })
     const subscriptionReads = vi.spyOn(db.userSubscriptions, 'where')
     const installationReads = vi.spyOn(db.featureInstallations, 'where')
     try {
