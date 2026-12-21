@@ -136,10 +136,23 @@ const recomputeTagCounts = (tags: NoteTag[], activeNotes: NoteItem[]) => {
 const containsTagName = (tags: string[], name: string) => tags.some((tag) => tag.toLowerCase() === name.toLowerCase())
 const buildNoteTextForStats = (contentMd: string) => contentMd
 
-export default function NotePage() {
+type NotePageProps = {
+  requestedKey?: string
+  onImageSaving?: (busy: boolean) => void
+}
+
+export default function NotePage({ requestedKey, onImageSaving }: NotePageProps) {
   const { t, language } = useI18n()
   const toast = useToast()
   const location = useLocation()
+  const imageSaveRef = useRef<Promise<boolean> | null>(null)
+  const recoveringImage = useRef(false)
+  const navigationRef = useRef(0)
+  const externalNavigation = useRef(false)
+  useEffect(() => {
+    externalNavigation.current = !!requestedKey
+    if (externalNavigation.current) navigationRef.current++
+  }, [requestedKey])
   const navigate = useNavigate()
   const [, setSearchParams] = useSearchParams()
   const returnPath = readReturnPath(location.search)
@@ -386,7 +399,7 @@ export default function NotePage() {
     }
     const write = saveQueueRef.current.catch(() => undefined).then(async () => {
       const updated = await notesRepo.update(pending.id, pending.patch)
-      if (!updated) return
+      if (!updated) throw new Error('Note no longer available')
       unsavedNoteEdits.clear(pending.id, pending.at)
       if (latestSaveAtRef.current.get(updated.id) !== pending.at) return
       setNotes((current) => current.map((note) => (note.id === updated.id ? updated : note)))
@@ -396,11 +409,56 @@ export default function NotePage() {
     try {
       await write
     } catch (error) {
-      console.error('[notes] save failed; local recovery copy retained', error)
+      console.error('[notes] save failed', error)
       if (!pageHidingRef.current) {
         toast.push({ variant: 'error', title: t(pending.backedUp ? 'notes.saveFailed' : 'notes.saveFailedNoBackup'), message: '' })
       }
+      if (!pending.backedUp && latestSaveAtRef.current.get(pending.id) === pending.at) {
+        // Keep the only copy for another save attempt on the next switch.
+        pendingSaveRef.current = pending
+        return false
+      }
     }
+    if (recoveringImage.current && !imageSaveRef.current && latestSaveAtRef.current.get(pending.id) === pending.at) {
+      recoveringImage.current = false
+      onImageSaving?.(false)
+    }
+  }
+
+  const handleImagePaste = (inserted: Promise<boolean>) => {
+    onImageSaving?.(true)
+    let restoreEditor = false
+    const saving = inserted.then(async (ok) => {
+      // NoteEditor has synchronously handed the new snapshot to scheduleSave.
+      if (!ok && externalNavigation.current) {
+        toast.push({ variant: 'error', title: t('notes.paste.failed'), message: '' })
+      } else if (!ok) setMobilePane('editor')
+      if (await flushPendingSaveRef.current() === false) {
+        restoreEditor = true
+        setMobilePane('editor')
+        return false
+      }
+      return saveQueueRef.current.then(() => ok, () => false)
+    }).finally(() => {
+      if (imageSaveRef.current === saving) {
+        imageSaveRef.current = null
+        recoveringImage.current = restoreEditor
+        // History can change before React observes the requested route. Hold
+        // the editor through the redirect and until a retry actually succeeds.
+        if (restoreEditor) navigate(location, { replace: true, state: location.state })
+        else onImageSaving?.(false)
+      }
+    })
+    imageSaveRef.current = saving
+  }
+
+  const prepareNoteChange = async () => {
+    const request = ++navigationRef.current
+    do {
+      if (imageSaveRef.current && !await imageSaveRef.current) return false
+      if (await flushPendingSave() === false) return false
+    } while (imageSaveRef.current)
+    return request === navigationRef.current
   }
 
   useSyncDataRefresh(refresh, ['notes', 'noteTags', 'noteAppearance'])
@@ -432,7 +490,14 @@ export default function NotePage() {
   // on the same events, in whichever order the listeners run.
   const flushPendingSaveRef = useRef(flushPendingSave)
   flushPendingSaveRef.current = flushPendingSave
+  useEffect(() => {
+    if (!requestedKey || !recoveringImage.current || imageSaveRef.current) return
+    void flushPendingSaveRef.current().then(saved => {
+      if (saved === false) navigate(location, { replace: true, state: location.state })
+    })
+  }, [requestedKey, location, navigate])
   useEffect(() => onPrepareAppUpdate(async () => {
+    if (imageSaveRef.current && !await imageSaveRef.current) throw new Error('Note image paste incomplete')
     // Editor listeners flush synchronously before the queued repository save is awaited.
     await Promise.resolve()
     await flushPendingSaveRef.current()
@@ -594,6 +659,7 @@ export default function NotePage() {
     latestSaveAtRef.current.set(id, at)
     // Keep the latest edit synchronously, including when the browser closes before the debounce fires.
     const backedUp = unsavedNoteEdits.stash({ id, patch, at })
+    if (pendingSaveRef.current && pendingSaveRef.current.id !== id) void flushPendingSave()
     pendingSaveRef.current = { id, patch, at, backedUp }
     if (pageHidingRef.current) {
       void flushPendingSave()
@@ -607,7 +673,7 @@ export default function NotePage() {
 
   const handleCreate = async () => {
     if (activeCollection === 'trash') return
-    await flushPendingSave()
+    if (!await prepareNoteChange()) return
     // Reuse a blank note instead of stacking up empty "untitled" cards.
     const blank = notes.find(
       (note) =>
@@ -616,7 +682,8 @@ export default function NotePage() {
         !note.contentMd.trim() &&
         (activeTagName ? note.tags.includes(activeTagName) : note.tags.length === 0) &&
         // The open note may hold keystrokes the editor hasn't handed over yet.
-        (note.id !== selectedNoteId || !editorSurfaceRef.current?.textContent?.trim()),
+        (note.id !== selectedNoteId || (!editorSurfaceRef.current?.textContent?.trim() &&
+          !editorSurfaceRef.current?.querySelector('.ProseMirror img'))),
     )
     if (blank) {
       writeNoteUrl(blank.id, { ...scope, search: '' })
@@ -652,7 +719,7 @@ export default function NotePage() {
     if (draft.intent === 'reminder' && (!Number.isFinite(reminderAt) || reminderAt! <= Date.now())) return
     setIsCreatingTask(true)
     try {
-      await flushPendingSave()
+      if (!await prepareNoteChange()) return
       const created = await createTask({
         title: draft.title.trim(),
         projectId: draft.projectId || undefined,
@@ -683,7 +750,7 @@ export default function NotePage() {
   }
 
   const handleTrashNote = async (id: string) => {
-    await flushPendingSave()
+    if (!await prepareNoteChange()) return
     const removed = await notesRepo.softDelete(id)
     if (!removed) return
     setNotes((current) => current.filter((note) => note.id !== id))
@@ -809,7 +876,7 @@ export default function NotePage() {
   const handleDeleteTag = async (tagId: string) => {
     const target = tags.find((tag) => tag.id === tagId)
     if (!target) return
-    await flushPendingSave()
+    if (!await prepareNoteChange()) return
     const affectedChildren = tags.filter((tag) => tag.parentId === tagId)
     await Promise.all(affectedChildren.map((tag) => noteTagsRepo.update(tag.id, { parentId: null })))
     await noteTagsRepo.remove(tagId)
@@ -836,7 +903,7 @@ export default function NotePage() {
   }
 
   const handleDropNoteOnTag = async (noteId: string, tagId: string) => {
-    await flushPendingSave()
+    if (!await prepareNoteChange()) return
     const targetTag = tags.find((tag) => tag.id === tagId)
     const targetNote = notes.find((note) => note.id === noteId)
     if (!targetTag || !targetNote) return
@@ -918,7 +985,7 @@ export default function NotePage() {
   }
 
   const handleSelectScope = async (collection: NoteSystemCollection, tagId: string | null) => {
-    await flushPendingSave()
+    if (!await prepareNoteChange()) return
     const next = { collection, tagId, search: '' }
     const remembered = rememberedScopes.current.get(scopeKey(next))
     next.search = remembered?.search ?? ''
@@ -930,8 +997,9 @@ export default function NotePage() {
     writeNoteUrl(id, next, false, 'list')
   }
 
-  const changeSearch = (value: string) => {
+  const changeSearch = async (value: string) => {
     setPendingSearch({ key: location.key, value })
+    if (imageSaveRef.current && !await prepareNoteChange()) return
     const candidates = searchNotes(collectionNotes, value)
     const previousId = selectedNoteId ?? (!value.trim() ? rememberedScopes.current.get(scopeKey(scope))?.id : null)
     const id = candidates.find((note) => note.id === previousId)?.id ?? null
@@ -939,7 +1007,7 @@ export default function NotePage() {
   }
 
   const selectFromList = async (id: string) => {
-    await flushPendingSave()
+    if (!await prepareNoteChange()) return
     setOpenPanel(null)
     setMobilePane('editor')
     writeNoteUrl(id)
@@ -1009,7 +1077,7 @@ export default function NotePage() {
   const handleRunImport = async () => {
     const readyItems = importItems.filter((item) => item.status === 'ready')
     if (readyItems.length === 0 || isImporting) return
-    await flushPendingSave()
+    if (!await prepareNoteChange()) return
     if (!canUse('notes.max-count', { noteCount: notes.length + readyItems.length }).allowed) {
       openUpgradeModal('limit-reached', 'notes.max-count')
       return
@@ -1244,9 +1312,10 @@ export default function NotePage() {
                       onCreateTask={activeCollection === 'trash' ? undefined : openTaskDraft}
                       taskDialogOpen={Boolean(taskDraft)}
                       onChange={handleUpdateNote}
+                      onImagePaste={handleImagePaste}
                       autoFocus={focusNoteId === activeNote.id}
                       onReturn={returnPath ? async () => {
-                        await flushPendingSave()
+                        if (!await prepareNoteChange()) return
                         navigate(returnPath)
                       } : undefined}
                       returnLabel={returnPath ? t(returnPath.startsWith('/crm?') ? 'navigation.backToCustomer' : returnPath.startsWith('/projects/') ? 'navigation.backToProject' : 'navigation.backToTask') : undefined}
@@ -1267,7 +1336,7 @@ export default function NotePage() {
                     onClose={closeNotePanel}
                     onNavigateToHeading={handleNavigateToHeading}
                     onNavigateToNote={async (id) => {
-                      await flushPendingSave()
+                      if (!await prepareNoteChange()) return
                       setOpenPanel(null)
                       setMobilePane('editor')
                       writeNoteUrl(id, filteredNotes.some((note) => note.id === id) ? scope : allNotesScope)

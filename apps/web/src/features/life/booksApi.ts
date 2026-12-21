@@ -90,8 +90,9 @@ const enrichFromGoogle = async (candidate: RemoteBookCandidate, signal?: AbortSi
       : `intitle:${candidate.title}${candidate.authors[0] ? `+inauthor:${candidate.authors[0]}` : ''}`
   const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=1`
   const payload = await fetchJson<{ items?: Array<{ id: string; volumeInfo?: Record<string, unknown> }> }>(url, signal).catch(() => ({ items: [] }))
-  const volume = payload.items?.[0]?.volumeInfo
-  if (!volume) return candidate
+  const hit = payload.items?.[0]
+  if (!hit?.volumeInfo || !dedupeBookMatch([candidate], mapGoogleVolume(hit))) return candidate
+  const volume = hit.volumeInfo
   const industryIdentifiers = Array.isArray(volume.industryIdentifiers)
     ? volume.industryIdentifiers.filter((item): item is { type?: string; identifier?: string } => typeof item === 'object' && item !== null)
     : []
@@ -152,6 +153,49 @@ export const dedupeBookMatch = (rows: RemoteBookCandidate[], candidate: RemoteBo
     return normalizeText(item.title) === normalizeText(candidate.title) && normalizeText(item.authors[0] ?? '') === normalizeText(candidate.authors[0] ?? '')
   })
 
+const isbn = (value?: string) => value?.replace(/[-\s]/g, '').toUpperCase()
+
+// Local records carry private reading history. A weak match must never win
+// just because it appears before an exact edition in the current sort order.
+export const matchLibraryBook = <T extends RemoteBookCandidate>(books: T[], candidate: RemoteBookCandidate) => {
+  const exact: T[] = []
+  const works: T[] = []
+  const possible: T[] = []
+  for (const book of books) {
+    const identifiers = [
+      [isbn(book.isbn13), isbn(candidate.isbn13)],
+      [isbn(book.isbn10), isbn(candidate.isbn10)],
+      [book.googleBooksId, candidate.googleBooksId],
+    ].filter(([a, b]) => a && b)
+    const matches = identifiers.some(([a, b]) => a === b)
+    if (identifiers.some(([a, b]) => a !== b)) {
+      if (matches) return 'ambiguous'
+      continue
+    }
+    if (matches) exact.push(book)
+    else if (book.openLibraryKey && candidate.openLibraryKey) {
+      if (book.openLibraryKey === candidate.openLibraryKey) works.push(book)
+    }
+    else if (normalizeText(book.title) && normalizeText(book.title) === normalizeText(candidate.title)
+      && normalizeText(book.authors[0] ?? '') === normalizeText(candidate.authors[0] ?? '')) possible.push(book)
+  }
+  const matches = exact.length ? exact : works.length ? works : possible
+  if (matches.length > 1) return 'ambiguous'
+  if (matches === possible && matches.length && !candidate.authors[0]?.trim()) return 'ambiguous'
+  return matches.at(0)
+}
+
+export const missingBookMetadata = (book: RemoteBookCandidate, candidate: RemoteBookCandidate) => {
+  const patch: Partial<RemoteBookCandidate> = {}
+  for (const key of ['coverUrl', 'description', 'publisher', 'publishedDate', 'summary',
+    'isbn10', 'isbn13', 'openLibraryKey', 'googleBooksId', 'doi'] as const) {
+    if (!book[key]?.trim() && candidate[key]?.trim()) patch[key] = candidate[key]
+  }
+  if (!book.subjects.length && candidate.subjects.length) patch.subjects = candidate.subjects
+  if (!book.outline?.length && candidate.outline?.length) patch.outline = candidate.outline
+  return patch
+}
+
 const mergeCandidates = (groups: RemoteBookCandidate[][]) => {
   const merged: RemoteBookCandidate[] = []
   for (const group of groups) {
@@ -202,13 +246,15 @@ export const searchRemoteBooks = async (query: string, signal?: AbortSignal): Pr
   const fallbackGoogleUrl = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&printType=books&maxResults=8`
   const fallbackOpenLibraryUrl = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=8`
 
+  let failures = 0
   const [openLibraryZh, googleZh, openLibraryAny, googleAny] = await Promise.all([
-    fetchJson<{ docs?: Array<Record<string, unknown>> }>(openLibraryUrl, signal).catch(() => ({ docs: [] })),
-    fetchJson<{ items?: Array<{ id: string; volumeInfo?: Record<string, unknown> }> }>(googleUrl, signal).catch(() => ({ items: [] })),
-    fetchJson<{ docs?: Array<Record<string, unknown>> }>(fallbackOpenLibraryUrl, signal).catch(() => ({ docs: [] })),
-    fetchJson<{ items?: Array<{ id: string; volumeInfo?: Record<string, unknown> }> }>(fallbackGoogleUrl, signal).catch(() => ({ items: [] })),
+    fetchJson<{ docs?: Array<Record<string, unknown>> }>(openLibraryUrl, signal).catch(() => { failures++; return { docs: [] } }),
+    fetchJson<{ items?: Array<{ id: string; volumeInfo?: Record<string, unknown> }> }>(googleUrl, signal).catch(() => { failures++; return { items: [] } }),
+    fetchJson<{ docs?: Array<Record<string, unknown>> }>(fallbackOpenLibraryUrl, signal).catch(() => { failures++; return { docs: [] } }),
+    fetchJson<{ items?: Array<{ id: string; volumeInfo?: Record<string, unknown> }> }>(fallbackGoogleUrl, signal).catch(() => { failures++; return { items: [] } }),
   ])
 
+  if (failures === 4) throw new Error('No book source available')
   const merged = mergeCandidates([
     (googleZh.items ?? []).map(mapGoogleVolume),
     (openLibraryZh.docs ?? []).map(mapOpenLibraryDoc),

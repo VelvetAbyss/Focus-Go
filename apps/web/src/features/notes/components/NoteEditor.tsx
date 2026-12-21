@@ -88,6 +88,7 @@ type NoteEditorProps = {
   onReturn?: () => void
   returnLabel?: string
   onChange: (next: NoteEditorValue) => void
+  onImagePaste?: (done: Promise<boolean>) => void
   isFullscreen?: boolean
   surfaceRef?: RefObject<HTMLDivElement | null>
   /** Put the caret in the document once the editor mounts (a note that was just created). */
@@ -134,6 +135,7 @@ const uploadImageAsDataUrl = async (file: File): Promise<string> => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result ?? ''))
     reader.onerror = () => reject(new Error('Failed to read image'))
+    reader.onabort = () => reject(new Error('Image read cancelled'))
     reader.readAsDataURL(file)
   })
 }
@@ -153,6 +155,7 @@ const NoteEditor = ({
   onReturn,
   returnLabel,
   onChange,
+  onImagePaste,
   noteId,
   isFullscreen = false,
   readOnly = false,
@@ -169,6 +172,7 @@ const NoteEditor = ({
   const zoomLevel = Math.max(50, Math.min(200, appearance?.zoom ?? 100)) / 100
   const surfaceBg = appearance?.paperBg === 'white' ? 'var(--bg-elevated)' : undefined
   const [pasteError, setPasteError] = useState(false)
+  const [readingImages, setReadingImages] = useState(false)
   const [headings, setHeadings] = useState<HeadingNavItem[]>([])
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null)
   const MAX_NAV_ITEMS = 12
@@ -229,11 +233,11 @@ const NoteEditor = ({
   const pendingDocRef = useRef<JSONContent | null | undefined>(undefined)
   const lastEditorDocRef = useRef(serializeDoc(initialDoc))
   const lastAppliedExternalDocRef = useRef(serializeDoc(initialDoc))
-  const changeMetaRef = useRef({ onChange, value, language })
+  const changeMetaRef = useRef({ onChange, onImagePaste, value, language })
 
   useEffect(() => {
-    changeMetaRef.current = { onChange, value, language }
-  }, [onChange, value, language])
+    changeMetaRef.current = { onChange, onImagePaste, value, language }
+  }, [onChange, onImagePaste, value, language])
 
   const flushEmitChange = useCallback(() => {
     if (pendingDocRef.current === undefined) return
@@ -333,7 +337,21 @@ const NoteEditor = ({
       Selection,
       ...(readOnly ? [] : [
         NoteBlockMovement,
-        NoteClipboard.configure({ uploadImage: uploadImageAsDataUrl, onError: () => setPasteError(true) }),
+        NoteClipboard.configure({
+          uploadImage: uploadImageAsDataUrl,
+          onError: () => setPasteError(true),
+          onImagePaste: (done) => {
+            setPasteError(false)
+            const timer = window.setTimeout(() => setReadingImages(true), 180)
+            const committed = done.then((ok) => {
+              window.clearTimeout(timer)
+              setReadingImages(false)
+              flushEmitChange()
+              return ok
+            })
+            changeMetaRef.current.onImagePaste?.(committed)
+          },
+        }),
         NoteCommands.configure({
           onContext: (context) => setCommandContext((previous) => {
             if (previous?.from === context?.from && previous?.to === context?.to && previous?.query === context?.query) return previous
@@ -616,7 +634,7 @@ const NoteEditor = ({
   return (
     <div className="note-editor" ref={editorRootRef}>
       {editor && !readOnly ? <><NoteSelectionMenu editor={editor} disabled={taskDialogOpen} /><NoteBlockTools editor={editor} disabled={taskDialogOpen} /></> : null}
-      {pasteError ? <div className="note-editor__paste-error" role="alert">{t('notes.paste.failed')}<button type="button" onClick={() => setPasteError(false)} aria-label={t('common.close')}>×</button></div> : null}
+      {pasteError && !readingImages ? <div className="note-editor__paste-error" role="alert">{t('notes.paste.failed')}<button type="button" onClick={() => setPasteError(false)} aria-label={t('common.close')}>×</button></div> : null}
       {commandContext && editor ? <NoteCommandMenu menuId={commandMenuId} commands={commands} activeIndex={commandIndex} editor={editor} position={commandContext.to}
         onChoose={(id) => commandHandlersRef.current.choose(id, commandContext)} /> : null}
       <div className="note-editor__topbar">
@@ -627,7 +645,12 @@ const NoteEditor = ({
           </button>
         ) : null}
         <div className="note-editor__toolbar-wrap">
-          {readOnly ? <span className="px-3 text-meta text-ink-2">{language === 'zh' ? '回收站 · 只读' : 'Trash · Read only'}</span> : <EditorContext.Provider value={{ editor }}>
+          {readingImages && editor ? (
+            <div className="note-editor__paste-status" role="status">
+              {language === 'zh' ? '正在插入图片…' : 'Inserting images…'}
+              <button type="button" onClick={() => cancelPendingNoteImagePaste(editor)}>{t('tasks.cancel')}</button>
+            </div>
+          ) : readOnly ? <span className="px-3 text-meta text-ink-2">{language === 'zh' ? '回收站 · 只读' : 'Trash · Read only'}</span> : <EditorContext.Provider value={{ editor }}>
             <NoteToolbar editor={editor}>
               <ToolbarGroup>
                 <NoteHeadingDropdownMenu editor={editor ?? undefined} modal={false} levels={[1, 2, 3]} />

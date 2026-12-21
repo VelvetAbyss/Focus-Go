@@ -1,10 +1,28 @@
 import { Extension, type Editor } from '@tiptap/core'
 import { Fragment, Slice } from '@tiptap/pm/model'
-import { Plugin, PluginKey, Selection, type SelectionBookmark } from '@tiptap/pm/state'
+import { Plugin, PluginKey, Selection, type SelectionBookmark, type Transaction } from '@tiptap/pm/state'
 import { getPastedImageFiles } from '../../../shared/util/clipboard'
 import { closeNoteHistory, runNoteAction } from './noteBlocks'
 
 const pendingImages = new PluginKey<Map<symbol, SelectionBookmark>>('notePendingImages')
+
+// A paste is complete when the last bookmark has been inserted or cancelled.
+// Waiting for FileReader alone would race the editor transaction and Y.Doc update.
+const trackImagePastes = (editor: Editor) => new Promise<boolean>(resolve => {
+  let failed = false
+  const finish = (ok: boolean) => {
+    editor.off('transaction', check)
+    editor.off('destroy', destroyed)
+    resolve(ok)
+  }
+  const destroyed = () => finish(false)
+  const check = ({ transaction }: { transaction: Transaction }) => {
+    if (transaction.getMeta(pendingImages)?.failed) failed = true
+    if (!pendingImages.getState(editor.state)?.size) finish(!failed)
+  }
+  editor.on('transaction', check)
+  editor.on('destroy', destroyed)
+})
 
 export const cancelPendingNoteImagePaste = (editor: Editor) => {
   const pending = pendingImages.getState(editor.state)
@@ -40,6 +58,7 @@ export const parseNoteTsv = (text: string): string[][] | null => {
 export const NoteClipboard = Extension.create<{
   uploadImage: (file: File) => Promise<string>
   onError: () => void
+  onImagePaste?: (done: Promise<boolean>) => void
 }>({
   name: 'noteClipboard',
   priority: 1100,
@@ -95,7 +114,9 @@ export const NoteClipboard = Extension.create<{
           if (images.length) {
             event.preventDefault()
             const token = Symbol('paste')
+            const first = !pendingImages.getState(view.state)?.size
             view.dispatch(view.state.tr.setMeta(pendingImages, { add: token }))
+            if (first) this.options.onImagePaste?.(trackImagePastes(editor))
             void Promise.all(images.map(file => this.options.uploadImage(file))).then(sources => {
               if (editor.isDestroyed) return
               const bookmark = pendingImages.getState(view.state)?.get(token)
@@ -110,8 +131,8 @@ export const NoteClipboard = Extension.create<{
               view.dispatch(insertion)
               closeNoteHistory(editor)
             }).catch(() => {
-              if (editor.isDestroyed) return
-              view.dispatch(view.state.tr.setMeta(pendingImages, { remove: token }))
+              if (editor.isDestroyed || !pendingImages.getState(view.state)?.has(token)) return
+              view.dispatch(view.state.tr.setMeta(pendingImages, { remove: token, failed: true }))
               this.options.onError()
             })
             return true

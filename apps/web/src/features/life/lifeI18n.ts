@@ -383,6 +383,12 @@ export type LifeKey =
   | 'life.library.all'
   | 'life.library.add'
   | 'life.library.added'
+  | 'life.library.noResults'
+  | 'life.library.searchFailed'
+  | 'life.library.ambiguous'
+  | 'life.library.saveFailed'
+  | 'life.library.adding'
+  | 'life.library.clear'
   | 'life.library.shelfEmpty'
   | 'life.library.searchAbove'
   | 'life.library.searchForBooks'
@@ -840,6 +846,12 @@ const en: Record<LifeKey, string> = {
   'life.library.all': 'All',
   'life.library.add': 'Add',
   'life.library.added': 'Added',
+  'life.library.noResults': 'No books found. Try another title or author.',
+  'life.library.searchFailed': 'Book search is unavailable. Try again.',
+  'life.library.ambiguous': 'More information is needed to identify this edition. Your books are unchanged.',
+  'life.library.saveFailed': 'Could not save this book. Try again.',
+  'life.library.adding': 'Adding…',
+  'life.library.clear': 'Clear search',
   'life.library.shelfEmpty': 'Nothing on your shelf yet',
   'life.library.searchAbove': 'Use the search above to find books and add them to your personal library.',
   'life.library.searchForBooks': 'Search for books',
@@ -1292,6 +1304,12 @@ const zh: Record<LifeKey, string> = {
   'life.library.all': '全部',
   'life.library.add': '添加',
   'life.library.added': '已添加',
+  'life.library.noResults': '没有找到这本书，试试其他书名或作者。',
+  'life.library.searchFailed': '暂时无法搜索，请重试。',
+  'life.library.ambiguous': '无法确认是哪一版，未修改书库。请尝试用 ISBN 搜索。',
+  'life.library.saveFailed': '书籍保存失败，请重试。',
+  'life.library.adding': '添加中…',
+  'life.library.clear': '清空搜索',
   'life.library.shelfEmpty': '你的书架还是空的',
   'life.library.searchAbove': '使用上方搜索框找书，添加到你的书架。',
   'life.library.searchForBooks': '搜索书籍',
