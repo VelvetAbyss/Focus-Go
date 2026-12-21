@@ -1,6 +1,6 @@
 import { WidgetExpandedContext, useWidgetSummary } from '../widgetPresentation'
-import { lazy, Suspense, useContext, useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, RotateCcw } from 'lucide-react'
+import { lazy, Suspense, useContext, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { ArrowDown, ArrowUp, Cloud, RotateCcw } from 'lucide-react'
 import Card from '../../../shared/ui/Card'
 import { usePreferences } from '../../../shared/prefs/usePreferences'
 import { useThemeMode } from '../../../shared/theme/useThemeMode'
@@ -10,7 +10,6 @@ import {
   refreshWeatherRuntime,
   startWeatherRuntime,
   subscribeWeatherRuntime,
-  type WeatherSnapshot,
 } from '../../weather/weatherRuntime'
 import { buildSkyParams } from '../../weather/sky/skyModel'
 import { tomorrowChange } from '../../weather/tomorrowChange'
@@ -25,6 +24,8 @@ const dayLabel = (index: number) => {
   if (index === 1) return 'weather.tomorrow'
   return 'weather.after'
 }
+
+const weekdayName = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' })
 
 const roundTemp = (value: number) => Math.round(value)
 
@@ -45,13 +46,12 @@ const WeatherWidgetCard = () => {
   const theme = useThemeMode()
   const expanded = useContext(WidgetExpandedContext)
   const { weatherAutoLocationEnabled, weatherManualCity, weatherTemperatureUnit } = usePreferences()
-  const [snapshot, setSnapshot] = useState<WeatherSnapshot>(() => getWeatherSnapshot())
+  const snapshot = useSyncExternalStore(subscribeWeatherRuntime, () =>
+    getWeatherSnapshot({ weatherAutoLocationEnabled, weatherManualCity, weatherTemperatureUnit }))
   const [selectedIndex, setSelectedIndex] = useState(0)
 
   const unitSymbol = weatherTemperatureUnit === 'fahrenheit' ? 'F' : 'C'
   const windUnit = weatherTemperatureUnit === 'fahrenheit' ? 'mph' : 'km/h'
-
-  useEffect(() => subscribeWeatherRuntime(setSnapshot), [])
 
   useEffect(() => {
     const start = () => {
@@ -143,8 +143,23 @@ const WeatherWidgetCard = () => {
 
   const loadingLabel = language === 'zh' ? '正在获取天气…' : 'Loading weather…'
   const hasData = Boolean(snapshot.data)
+  const loading = snapshot.status === 'loading'
+  const stale = snapshot.status === 'error' && hasData
+  const city = cityOf(snapshot.data?.location.name)
+  const place = city === 'Current location' && language === 'zh' ? '当前位置' : city
+  const staleLabel = language === 'zh' ? '上次预报' : 'Last forecast'
+  const emptyLabel = loading
+    ? (language === 'zh' ? '加载中…' : 'Loading…')
+    : (language === 'zh' ? '暂不可用' : 'Unavailable')
+  const condition = meta ? (language === 'zh' ? meta.labelZh : meta.label) : ''
+  const summaryLabel = !hasData ? emptyLabel : stale ? staleLabel : [place, condition].filter(Boolean).join(' · ')
 
-  useWidgetSummary({ value: typeof temperature === 'number' ? `${Math.round(temperature)}°${unitSymbol}` : '—', detail: [cityOf(snapshot.data?.location.name), meta ? (language === 'zh' ? meta.labelZh : meta.label) : ''].filter(Boolean).join(' · '), items: tomorrowNote ? [tomorrowNote] : [] })
+  useWidgetSummary({
+    value: typeof temperature === 'number' ? `${Math.round(temperature)}°${unitSymbol}` : undefined,
+    detail: summaryLabel,
+    shortDetail: hasData && !stale ? place || condition : undefined,
+    items: tomorrowNote && !stale ? [tomorrowNote] : [],
+  })
 
   if (expanded) {
     return (
@@ -157,23 +172,27 @@ const WeatherWidgetCard = () => {
   return (
     <Card
       className="weather-card dashboard-widget-card--weather"
+      data-empty={!hasData || undefined}
       data-sky={sky.darkSky ? 'dark' : 'light'}
       data-family={sky.family}
       data-phase={sky.phase}
     >
-      <WeatherSky params={sky} />
+      {hasData && <WeatherSky params={sky} />}
 
       <div className="weather-card__content">
         <header className="weather-card__head">
           <div className="weather-card__place">
             <p className="weather-card__city" title={snapshot.data?.location.name}>
-              {cityOf(snapshot.data?.location.name) || t('weather.loading')}
+              {!hasData && <Cloud size={17} aria-hidden />}
+              {place || t('dashboard.widget.weather')}
             </p>
-            <p className="weather-card__condition">
-              {meta ? (
+            <p className="weather-card__condition" role="status">
+              {!hasData ? (loading ? loadingLabel : (language === 'zh' ? '预报暂不可用' : 'Forecast unavailable')) : stale ? (
+                language === 'zh' ? '刷新失败 · 上次预报' : 'Showing last forecast'
+              ) : meta ? (
                 <>
                   <meta.Icon size={13} strokeWidth={1.8} aria-hidden />
-                  <span>{language === 'zh' ? meta.labelZh : meta.label}</span>
+                  <span>{condition}</span>
                   {sunEvent ? (
                     <>
                       <span className="weather-card__sep" aria-hidden>·</span>
@@ -187,11 +206,7 @@ const WeatherWidgetCard = () => {
                     </>
                   ) : null}
                 </>
-              ) : snapshot.status === 'error' && !hasData ? (
-                t('weather.error')
-              ) : (
-                loadingLabel
-              )}
+              ) : null}
             </p>
           </div>
           <button
@@ -201,13 +216,15 @@ const WeatherWidgetCard = () => {
             onPointerUp={(event) => event.currentTarget.blur()}
             aria-label={t('weather.refresh')}
             title={t('weather.refresh')}
-            aria-busy={snapshot.status === 'loading'}
+            aria-busy={loading}
+            disabled={loading}
           >
             <RotateCcw size={13} strokeWidth={1.8} />
+            {!hasData && !loading && (language === 'zh' ? '重试' : 'Retry')}
           </button>
         </header>
 
-        <section className="weather-card__hero" aria-label={t(dayLabel(selectedIndex))}>
+        {hasData && <section className="weather-card__hero" aria-label={t(dayLabel(selectedIndex))}>
           <p
             className="weather-card__temp"
             key={selectedDay ? `${selectedDay.date}-${typeof temperature === 'number' ? roundTemp(temperature) : ''}` : 'temp-empty'}
@@ -224,14 +241,11 @@ const WeatherWidgetCard = () => {
               {selectedDay ? roundTemp(selectedDay.tempMin) : '--'}°
             </span>
             {metaItems.map((item) => (
-              <span key={item} className="weather-card__meta-item">
-                <span className="weather-card__sep" aria-hidden>·</span>
-                {item}
-              </span>
+                <span key={item} className="weather-card__meta-item">{item}</span>
             ))}
           </p>
           ) : null}
-        </section>
+        </section>}
 
         {rows.length > 0 ? (
           <div className="weather-card__days" role="tablist" aria-label={t('weather.threeDayForecast')}>
@@ -240,6 +254,8 @@ const WeatherWidgetCard = () => {
               const rowCondition = index === 0 && current ? current.condition : row.condition
               const RowIcon = getWeatherIconMeta(rowCode).Icon
               const active = selectedIndex === index
+              const date = Date.parse(`${row.date}T12:00:00Z`)
+              const weekday = language === 'en' && index > 0 && Number.isFinite(date) ? weekdayName.format(date) : null
               return (
                 <button
                   type="button"
@@ -251,7 +267,14 @@ const WeatherWidgetCard = () => {
                   key={row.date}
                   onClick={() => selectDay(index)}
                 >
-                  <span className="weather-card__day-label">{t(dayLabel(index))}</span>
+                  <span className="weather-card__day-label">
+                    {weekday && index === 1 ? (
+                      <>
+                        <span className="weather-card__relative">{t('weather.tomorrow')}</span>
+                        <span className="weather-card__weekday">{weekday}</span>
+                      </>
+                    ) : weekday ?? t(dayLabel(index))}
+                  </span>
                   <RowIcon size={14} strokeWidth={1.8} aria-label={rowCondition} />
                   <span className="weather-card__day-range">
                     <span className="weather-card__day-hi">{roundTemp(row.tempMax)}°</span>

@@ -116,7 +116,7 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
           <span className="widget-glance__body">
             {card.id === 'translation' && !summary.value && rect.height >= 154 && <span className="translation-entry">{zh ? '输入或粘贴原文…' : 'Type or paste text…'}</span>}
             {summary.value ? <strong className="widget-glance__value">{summary.value}</strong> : null}
-            <span className="widget-glance__detail">{summary.detail || hint}</span>
+            <span className="widget-glance__detail">{(rect.width < 200 && summary.shortDetail) || summary.detail || hint}</span>
           </span>
           {showWeek && summary.week && <WeekGlance week={summary.week} zh={zh} />}
           {!showWeek && summaryRows > 0 && summary.items?.length ? <span className="widget-glance__list">{summary.items.slice(0, summaryRows).map((item, index) => <span key={index}>{item}{showTaskList && index === summaryRows - 1 && summary.items && summary.items.length > summaryRows && <small> · {zh ? '另 ' + (summary.items.length - summaryRows) + ' 项' : '+' + (summary.items.length - summaryRows) + ' more'}</small>}</span>)}</span> : null}

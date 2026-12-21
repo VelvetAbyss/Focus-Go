@@ -10,6 +10,65 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
 })
 
+test('short dashboard summaries keep entire number and label lines visible', async ({ page }) => {
+  await page.setViewportSize({ width: 812, height: 375 })
+  await page.goto('/')
+  const cards = page.locator('.widget-glance')
+  await expect(cards).toHaveCount(5)
+  await expect(page.locator('[data-widget=tasks] .widget-glance__value')).toHaveText('0')
+  for (const [width, height] of [[812, 375], [812, 368], [844, 390], [320, 568]]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => cards.evaluateAll(nodes => {
+      const labels = nodes.flatMap(el => Array.from(el.querySelectorAll<HTMLElement>(
+        '.widget-glance__heading > span, .widget-glance__value, .widget-glance__detail',
+      )))
+      return labels.filter(el => el.clientHeight + 1 < parseFloat(getComputedStyle(el).lineHeight)
+        || el.scrollWidth > el.clientWidth + 1).map(el => el.textContent)
+    }), { message: `clipped summaries at ${width} × ${height}` }).toEqual([])
+  }
+  const clock = cards.filter({ hasText: 'World clock' })
+  await clock.click()
+  await expect(page.locator('.widget-detail')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(clock).toBeFocused()
+})
+
+test('weather retries with device coordinates and marks stale temperatures after a failed refresh', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 30.2936, longitude: 120.1614 })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const calls: URL[] = []
+  await page.route('https://api.open-meteo.com/v1/forecast?**', route => {
+    calls.push(new URL(route.request().url()))
+    if (calls.length !== 2) return route.fulfill({ status: 503, json: {} })
+    return route.fulfill({ json: {
+      current: { time: '2026-12-21T13:20', temperature_2m: 13, weather_code: 1, is_day: 1 },
+      daily: { time: ['2026-12-21', '2026-12-22', '2026-12-23'], weather_code: [1, 61, 2],
+        temperature_2m_max: [15, 17, 18], temperature_2m_min: [10, 11, 12] },
+    } })
+  })
+  await page.goto('/')
+  const card = page.locator('.weather-card')
+  const refresh = card.locator('.weather-card__refresh')
+  await expect(refresh).toHaveText('Retry')
+  await expect(card).not.toContainText('Loading')
+  await expect(card.locator('.weather-card__temp-value')).toHaveCount(0)
+  await refresh.click()
+  await expect(card.locator('.weather-card__city')).toHaveText('Current location')
+  await expect(card.locator('.weather-card__temp-value')).toHaveText('13')
+  const days = card.getByRole('tab')
+  await expect(days).toHaveCount(3)
+  expect(await days.evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true)
+  await refresh.click()
+  await expect(card.getByRole('status')).toContainText('last forecast')
+  await expect(card.locator('.weather-card__temp-value')).toHaveText('13')
+  expect(calls).toHaveLength(3)
+  for (const url of calls) {
+    expect(url.searchParams.get('latitude')).toBe('30.2936')
+    expect(url.searchParams.get('longitude')).toBe('120.1614')
+  }
+})
+
 test('compact notes keep pins editable and leave scenery, paging and undo reachable', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.emulateMedia({ reducedMotion: 'reduce' })

@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect } from 'react'
 export type WidgetSummary = {
   value?: string
   detail?: string
+  shortDetail?: string
   items?: string[]
   progress?: number
   week?: { counts: number[]; today: number | null }

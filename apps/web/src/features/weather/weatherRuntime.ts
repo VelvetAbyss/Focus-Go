@@ -38,14 +38,13 @@ export type WeatherSnapshot = {
 type WeatherSubscriber = (snapshot: WeatherSnapshot) => void
 
 const subscribers = new Set<WeatherSubscriber>()
-let snapshot: WeatherSnapshot = { status: 'loading', data: null }
+const emptySnapshot: WeatherSnapshot = { status: 'loading', data: null }
+let snapshot = emptySnapshot
 let currentConfig: WeatherConfig | null = null
 let timerId: number | null = null
 let inFlight = false
 let pendingReload = false
 let retryAttempts = 0
-let lastSuccessAt: number | null = null
-let started = false
 
 function toStoredLocation(location: WeatherLocation): WeatherStoredLocation {
   return {
@@ -98,7 +97,12 @@ function sameConfig(a: WeatherConfig, b: WeatherConfig) {
 }
 
 async function resolveLocation(config: WeatherConfig): Promise<WeatherLocation> {
-  const last = readWeatherLastLocation()
+  let last: WeatherStoredLocation | null = null
+  try {
+    last = readWeatherLastLocation()
+  } catch {
+    // A blocked local cache should not prevent an in-memory forecast.
+  }
   const fallback = last ? fromStoredLocation(last) : BEIJING_LOCATION
 
   if (config.weatherAutoLocationEnabled) {
@@ -106,7 +110,8 @@ async function resolveLocation(config: WeatherConfig): Promise<WeatherLocation> 
       const position = await getCurrentPosition()
       const latitude = position.coords.latitude
       const longitude = position.coords.longitude
-      const reverse = await reverseGeocodeLocation(latitude, longitude)
+      // A missing place name does not invalidate the device coordinates.
+      const reverse = await reverseGeocodeLocation(latitude, longitude).catch(() => null)
       return reverse ?? { name: 'Current location', latitude, longitude }
     } catch {
       return fallback
@@ -122,20 +127,11 @@ async function resolveLocation(config: WeatherConfig): Promise<WeatherLocation> 
   return fallback
 }
 
-function scheduleNextFromLastSuccess() {
-  const anchor = lastSuccessAt ?? Date.now()
-  const delay = Math.max(anchor + REFRESH_INTERVAL_MS - Date.now(), 0)
+function scheduleNext(delay = REFRESH_INTERVAL_MS) {
   clearTimer()
   timerId = window.setTimeout(() => {
     void loadAndSchedule()
   }, delay)
-}
-
-function scheduleRetry() {
-  clearTimer()
-  timerId = window.setTimeout(() => {
-    void loadAndSchedule()
-  }, RETRY_INTERVAL_MS)
 }
 
 async function loadAndSchedule() {
@@ -148,29 +144,33 @@ async function loadAndSchedule() {
 
   try {
     const location = await resolveLocation(configAtStart)
+    if (currentConfig !== configAtStart) return
     const forecast = await fetchThreeDayForecast(location, configAtStart.weatherTemperatureUnit)
     const { current, days } = forecast
     if (!days.length) throw new Error('Empty forecast')
 
-    if (currentConfig && sameConfig(configAtStart, currentConfig)) {
-      writeWeatherLastLocation(toStoredLocation(location))
+    if (currentConfig === configAtStart) {
+      try {
+        writeWeatherLastLocation(toStoredLocation(location))
+      } catch {
+        // Storage may be full. The fetched weather is still usable.
+      }
       publish({
         status: 'ready',
         data: { location, current, days },
       })
       retryAttempts = 0
-      lastSuccessAt = Date.now()
-      scheduleNextFromLastSuccess()
+      scheduleNext()
     }
   } catch {
-    if (currentConfig && sameConfig(configAtStart, currentConfig)) {
+    if (currentConfig === configAtStart) {
       publish({ status: 'error' })
       if (retryAttempts < MAX_RETRY_ATTEMPTS) {
         retryAttempts += 1
-        scheduleRetry()
+        scheduleNext(RETRY_INTERVAL_MS)
       } else {
         retryAttempts = 0
-        scheduleNextFromLastSuccess()
+        scheduleNext()
       }
     }
   } finally {
@@ -183,37 +183,26 @@ async function loadAndSchedule() {
 }
 
 export function startWeatherRuntime(config: WeatherConfig) {
-  if (!started) {
-    started = true
-    currentConfig = config
-    void loadAndSchedule()
-    return
-  }
-
   if (currentConfig && sameConfig(currentConfig, config)) return
 
-  currentConfig = config
+  currentConfig = { ...config }
   retryAttempts = 0
   clearTimer()
 
   if (inFlight) {
+    publish(emptySnapshot)
     pendingReload = true
     return
   }
 
+  snapshot = emptySnapshot
   void loadAndSchedule()
 }
 
 export function refreshWeatherRuntime() {
-  if (!currentConfig) return
+  if (!currentConfig || inFlight) return
   retryAttempts = 0
   clearTimer()
-
-  if (inFlight) {
-    pendingReload = true
-    return
-  }
-
   void loadAndSchedule()
 }
 
@@ -225,6 +214,8 @@ export function subscribeWeatherRuntime(subscriber: WeatherSubscriber) {
   }
 }
 
-export function getWeatherSnapshot() {
+export function getWeatherSnapshot(config?: WeatherConfig) {
+  // A preference change renders before the deferred request starts.
+  if (config && (!currentConfig || !sameConfig(config, currentConfig))) return emptySnapshot
   return snapshot
 }

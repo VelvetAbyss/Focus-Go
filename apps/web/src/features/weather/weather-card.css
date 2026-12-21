@@ -6,8 +6,8 @@
 
 .weather-card {
   --wx-ink: #2c2925;
-  --wx-ink-2: rgb(44 41 37 / 0.72);
-  --wx-scrim: rgb(250 248 244 / 0.3);
+  --wx-ink-2: rgb(44 41 37 / 0.87);
+  --wx-scrim: rgb(250 248 244 / 0.48);
   --wx-glass: rgb(255 255 255 / 0.3);
   --wx-glass-active: rgb(255 255 255 / 0.74);
   --wx-rule: rgb(44 41 37 / 0.1);
@@ -20,8 +20,8 @@
 
 .weather-card[data-sky='dark'] {
   --wx-ink: #f6f3ee;
-  --wx-ink-2: rgb(246 243 238 / 0.76);
-  --wx-scrim: rgb(8 10 16 / 0.26);
+  --wx-ink-2: rgb(246 243 238 / 0.94);
+  --wx-scrim: rgb(8 10 16 / 0.56);
   --wx-glass: rgb(255 255 255 / 0.08);
   --wx-glass-active: rgb(255 255 255 / 0.2);
   --wx-rule: rgb(255 255 255 / 0.12);
@@ -65,7 +65,11 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(100deg, var(--wx-scrim) 0%, transparent 58%);
+  background: linear-gradient(105deg, var(--wx-scrim) 5%, transparent 100%);
+}
+
+.weather-card[data-sky='dark'] .weather-sky::after {
+  background: linear-gradient(105deg, var(--wx-scrim), rgb(8 10 16 / 0.32));
 }
 
 /* Content ──────────────────────────────────────────────────────────────── */
@@ -89,6 +93,7 @@
 }
 
 .weather-card__place {
+  flex: 1;
   min-width: 0;
 }
 
@@ -106,6 +111,7 @@
 
 .weather-card__condition {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 5px;
   margin: 2px 0 0;
@@ -118,9 +124,8 @@
   white-space: nowrap;
 }
 
-.weather-card__condition svg {
-  flex-shrink: 0;
-}
+.weather-card__condition > :not(.weather-card__tomorrow) { flex-shrink: 0; }
+.weather-card__tomorrow { overflow: hidden; text-overflow: ellipsis; }
 
 .weather-card__sep {
   opacity: 0.55;
@@ -149,6 +154,25 @@
   background: var(--wx-glass-active);
   color: var(--wx-ink);
 }
+
+.weather-card__refresh:disabled { cursor: wait; }
+
+/* No forecast yet. Use the same surface as the compact weather summary. */
+.weather-card[data-empty] {
+  --wx-ink: var(--ink-1);
+  --wx-ink-2: var(--ink-2);
+  --wx-rule: var(--rule);
+  --wx-glass: transparent;
+  --wx-glass-active: var(--paper-sheet);
+  background: color-mix(in srgb, var(--workspace-info) 60%, var(--paper-sheet));
+}
+
+.weather-card[data-empty] .weather-card__head { align-items: center; margin-block: auto; }
+.weather-card[data-empty] .weather-card__place { display: grid; gap: 5px; }
+.weather-card[data-empty] .weather-card__city { display: flex; align-items: center; gap: 7px; max-width: none; font-size: 14px; }
+.weather-card[data-empty] .weather-card__city svg { color: var(--workspace-info-ink); }
+.weather-card[data-empty] .weather-card__condition { margin: 0; white-space: normal; }
+.weather-card[data-empty] .weather-card__refresh { gap: 6px; width: auto; min-width: 34px; height: 34px; padding: 0 10px; font-size: 13px; }
 
 .weather-card__refresh.is-loading svg {
   animation: weather-card-spin var(--motion-spin-duration, 900ms) linear infinite;
@@ -191,6 +215,9 @@
 
 .weather-card__meta {
   display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-width: 0;
   align-items: center;
   margin: 7px 0 0;
   overflow: hidden;
@@ -198,7 +225,7 @@
   font-size: var(--fs-label);
   font-weight: 500;
   line-height: 1.4;
-  color: var(--wx-ink-2);
+  color: var(--wx-ink);
   white-space: nowrap;
 }
 
@@ -218,10 +245,6 @@
 .weather-card__meta-item {
   display: inline-flex;
   align-items: center;
-}
-
-.weather-card__meta .weather-card__sep {
-  margin: 0 6px;
 }
 
 /* Day strip: a segmented control in frosted glass; the chosen day is the
@@ -280,12 +303,20 @@
 
 .weather-card__day-range {
   display: inline-flex;
-  gap: 4px;
+  gap: 6px;
   font-variant-numeric: tabular-nums;
 }
 
 .weather-card__day-lo {
   opacity: 0.62;
+}
+
+.weather-card__weekday { display: none; }
+
+@container (max-width: 460px) {
+  .weather-card__relative { display: none; }
+  .weather-card__weekday { display: inline; }
+  .weather-card__day .weather-card__day-range { gap: 4px; }
 }
 
 @container (max-width: 330px) {
@@ -313,6 +344,4 @@ html[data-motion='reduce'] .weather-card__refresh.is-loading svg {
 }
 
 
-.weather-card__hero .weather-card__meta { width:fit-content; max-width:100%; background:color-mix(in srgb,var(--paper-sheet) 78%,transparent); color:var(--ink-1); padding:2px 5px; border-radius:5px; }
-.weather-card__day .weather-card__day-range { gap:6px; font-variant-numeric:tabular-nums; }
 .weather-card__day .weather-card__day-label { font-size:13px; font-weight:600; }

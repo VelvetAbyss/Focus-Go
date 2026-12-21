@@ -81,10 +81,25 @@ html .dashboard.dashboard--fixed { position: relative; display: flex; flex-direc
 .widget-glance[data-task-list] .widget-glance__list > span:first-child { border: none; padding-top: 0; }
 .widget-glance__progress { flex: none; width: 100%; height: 3px; background: var(--rule); border-radius: 3px; overflow: hidden; margin-top: auto; }
 .widget-glance__progress > span { display: block; height: 100%; background: var(--glance-accent); }
-.adaptive-widget[data-density='small'] .widget-glance { padding: 10px 12px; gap: 6px; }
-.adaptive-widget[data-density='small'] .widget-glance__value { font-size: 22px; -webkit-line-clamp: 1; }
-.adaptive-widget[data-density='small'] .widget-glance__detail { -webkit-line-clamp: 1; font-size: 13px; }
+.adaptive-widget[data-density='small'] .widget-glance { container: glance / size; padding: 8px 10px; gap: 4px; }
+.adaptive-widget[data-density='small'] .widget-glance__body { gap: 2px; }
+.adaptive-widget[data-density='small'] .widget-glance__value { flex: none; font-size: 21px; line-height: 24px; -webkit-line-clamp: 1; }
+.adaptive-widget[data-density='small'] .widget-glance__detail { -webkit-line-clamp: 1; font-size: 13px; line-height: 18px; }
 .adaptive-widget[data-density='small'] .widget-glance__list { display: none; }
+/* Space inside the button, excluding padding. Keep a complete line for each visible label. */
+@container glance (height < 76px) {
+  .adaptive-widget[data-density='small'] .widget-glance__body { flex-direction: row; gap: 8px; align-items: baseline; }
+  .widget-glance__value { max-width: 100%; }
+  .widget-glance__detail { min-width: 0; }
+  .widget-glance__progress { display: none; }
+}
+@container glance (width < 144px) {
+  .widget-glance__heading { gap: 5px; }
+  .widget-glance__arrow { display: none; }
+}
+@container glance (width < 150px) and (height < 76px) {
+  .widget-glance__value + .widget-glance__detail { display: none; }
+}
 .adaptive-widget[data-density='micro'] .widget-glance { padding: 8px; gap: 0; justify-content: center; }
 .adaptive-widget[data-density='micro'] :is(.widget-glance__body, .widget-glance__list, .widget-glance__progress, .widget-glance__arrow) { display: none; }
 .adaptive-widget[data-density='micro'] .widget-glance__heading { font-size: 13px; gap: 5px; }
