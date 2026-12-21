@@ -3,19 +3,32 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import SyncSafetyStatus from './SyncSafetyStatus'
-const mock = vi.hoisted(() => ({ pending: 0, confirmed: null as number | null, failed: false, online: true, status: 'idle', enabled: true, now: 120000, account: 'a', blobPending: false, expired: false, recovering: 0 }))
+const mock = vi.hoisted(() => ({ retryAt: 0, pending: 0, confirmed: null as number | null, failed: false, online: true, status: 'idle', enabled: true, now: 120000, account: 'a', blobPending: false, expired: false, recovering: 0 }))
 vi.mock('../../store/auth', () => ({ useIsLoggedIn: () => true, getAuth: () => ({ user: { id: 'a' } }) }))
 vi.mock('../../data/sync/auth', () => ({ useSyncAuthRequired: () => mock.expired }))
-vi.mock('../../data/sync/service', () => ({ useSyncActions: () => ({ enabled: mock.enabled, syncNow: vi.fn() }) }))
+vi.mock('../../data/sync/service', () => ({ useSyncActions: () => ({ enabled: mock.enabled, syncNow: vi.fn(), retryAt: mock.retryAt }) }))
 vi.mock('../../data/sync/useSyncSafety', () => ({ useSyncSafety: () => ({
   failed: mock.failed, online: mock.online, now: mock.now,
   safety: { pendingCount: mock.pending, oldestPendingAt: mock.pending ? 1 : null, conflictCount: 0,
     state: { status: mock.status, lastCloudConfirmedAt: mock.confirmed, cloudConfirmedAccountId: mock.account, pendingBlobPush: mock.blobPending, pendingRemoteRecordCount: mock.recovering } },
 }) }))
 vi.mock('../../shared/i18n/useI18n', () => ({ useI18n: () => ({ language: 'zh' }) }))
-afterEach(() => { cleanup(); mock.pending = 0; mock.confirmed = null; mock.failed = false; mock.online = true; mock.enabled = true; mock.status = 'idle'; mock.account = 'a'; mock.blobPending = false; mock.expired = false; mock.recovering = 0 })
+afterEach(() => { cleanup(); mock.retryAt = 0; mock.pending = 0; mock.confirmed = null; mock.failed = false; mock.online = true; mock.enabled = true; mock.status = 'idle'; mock.account = 'a'; mock.blobPending = false; mock.expired = false; mock.recovering = 0 })
 const show = () => render(<MemoryRouter><SyncSafetyStatus /></MemoryRouter>)
 describe('truthful save status', () => {
+  it('shows the next retry time without hiding local edits or offering an early retry', () => {
+    mock.pending = 2
+    mock.status = 'error'
+    mock.retryAt = Date.now() + 30_000
+    show(); fireEvent.click(screen.getByTestId('sync-status-trigger'))
+    expect(screen.getByRole('alert').textContent).toContain('自动重试')
+    expect(screen.getByRole('alert').textContent).toContain('待上传 2 项')
+    expect(screen.getByRole('alert').textContent).toMatch(/\d{2}:\d{2}:\d{2}/)
+    expect(screen.queryByRole('button', { name: '重试上传' })).toBeNull()
+    expect(screen.getByText(/未上传的数据只在本机/)).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '同步与备份' }))
+  })
+
   it('does not call an empty outbox cloud confirmed', () => {
     show(); expect(screen.getByRole('status').textContent).toContain('尚未获得云端确认')
   })

@@ -2,7 +2,9 @@ import JSZip from 'jszip'
 import { collectBlobRefs, createBlobMap, encodeSyncPayload, decodeSyncPayload, encodeBackupBlobBytes } from '../../data/sync/content'
 import { SYNC_ENTITY_TABLES } from '../../data/sync/constants'
 import { suppressSyncCapture } from '../../data/sync/capture'
-import type { SyncEntityType, SyncWireBlob } from '../../data/sync/types'
+import { buildInitialSyncState } from '../../data/sync/repository'
+import { accountRetryAt, SYNC_RATE_LIMITED } from '../../data/sync/rateLimit'
+import type { SyncEntityType, SyncState, SyncWireBlob } from '../../data/sync/types'
 import { PERSONAL_API_KEY_STORAGE_KEYS } from '../integrations/personalApiKeys'
 import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
 import { getAuth } from '../../store/auth'
@@ -477,6 +479,21 @@ export const createTableDatabaseAdapter = (
       for (const name of tableNames) {
         if (name === TABLES.localSymbolic) continue
         const table = database.table(name)
+        if (name === TABLES.syncState) {
+          // Never import another device's confirmations or bypass this
+          // account's active retry window while replacing the local data.
+          const fresh = buildInitialSyncState()
+          const current = (await table.toArray()).find(row => isPlainObject(row) && row.id === fresh.id)
+          const retryAt = accountRetryAt(current as SyncState | undefined, owner)
+          if (owner !== 'guest' && retryAt > Date.now()) {
+            fresh.rateLimit = { accountId: owner, retryAt }
+            fresh.status = 'error'
+            fresh.lastError = SYNC_RATE_LIMITED
+          }
+          await table.clear()
+          await table.bulkPut([fresh])
+          continue
+        }
         await table.clear()
         const rows = tables[name]
         if (rows?.length) await table.bulkPut(rows)

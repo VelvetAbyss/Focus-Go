@@ -113,6 +113,8 @@ export type SyncState = {
   /** Set only after a successful full sync and no unacknowledged edits/conflicts. */
   lastCloudConfirmedAt?: number | null
   cloudConfirmedAccountId?: string | null
+  /** Keep the interrupted full pull outstanding until a complete retry succeeds. */
+  rateLimit?: { accountId: string; retryAt: number; claimed?: boolean } | null
   lastPushedAt: number | null
   lastError: string | null
   firstSyncResolved: boolean

@@ -3,25 +3,98 @@ import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SyncProvider, useSyncActions } from './service'
 import { onPrepareAppUpdate } from '../../shared/runtime/updateLifecycle'
+import { SYNC_STATUS_CHANGED_EVENT } from './constants'
 import { SYNC_LOCAL_COMMIT_EVENT } from './capture'
 
-const mocks = vi.hoisted(() => ({ cycle: vi.fn(), ready: vi.fn(), stop: vi.fn(), session: vi.fn(), paused: false, token: 'token', authListener: (() => {}) as () => void, markStatus: vi.fn().mockResolvedValue({}) }))
+const mocks = vi.hoisted(() => ({ cycle: vi.fn(), ready: vi.fn(), stop: vi.fn(), session: vi.fn(), paused: false, token: 'token', account: 'account-a', read: vi.fn(), authListener: (() => {}) as () => void, markStatus: vi.fn().mockResolvedValue({}) }))
 vi.mock('./auth', async importOriginal => ({ ...(await importOriginal<typeof import('./auth')>()), ensureSyncSession: mocks.session, isSyncAuthRequired: () => mocks.paused, useSyncAuthRequired: () => mocks.paused, pauseSyncForAuth: () => { mocks.paused = true } }))
-vi.mock('../../store/auth', () => ({ getAuth: () => ({ accessToken: mocks.token, user: { id: 'account-a' } }), subscribeAuth: (listener: () => void) => { mocks.authListener = listener; return () => {} }, useIsLoggedIn: () => true, refreshAuthProfile: async () => {} }))
+vi.mock('../../store/auth', () => ({ getAuth: () => ({ accessToken: mocks.token, user: { id: mocks.account } }), subscribeAuth: (listener: () => void) => { mocks.authListener = listener; return () => {} }, useIsLoggedIn: () => true, refreshAuthProfile: async () => {} }))
 vi.mock('../../shared/hooks/usePageActivity', () => ({ usePageActivity: () => 'visible' }))
 vi.mock('../seed', () => ({ seedDatabase: async () => false }))
-vi.mock('../db', () => ({ db: { localSymbolic: { where: () => ({ equals: () => ({ toArray: async () => [] }) }) }, pendingSyncChanges: { toArray: async () => [] } } }))
-vi.mock('./repository', () => ({ syncStateRepo: { markStatus: mocks.markStatus, get: async () => ({}), patch: async () => ({}) } }))
+vi.mock('../db', () => ({ db: { syncState: { get: mocks.read }, localSymbolic: { where: () => ({ equals: () => ({ toArray: async () => [] }) }) }, pendingSyncChanges: { toArray: async () => [] } } }))
+vi.mock('./repository', () => ({ syncStateRepo: { markStatus: mocks.markStatus, get: mocks.read, patch: async () => ({}) } }))
 vi.mock('./rxdb', () => ({ runRxdbSyncCycle: mocks.cycle, ensureRxdbSyncReady: mocks.ready }))
 vi.mock('./stream', () => ({ subscribeSyncStream: () => mocks.stop }))
 
 const commit = () => window.dispatchEvent(new CustomEvent(SYNC_LOCAL_COMMIT_EVENT, { detail: { entityTypes: ['notes'] } }))
 const tick = async (milliseconds: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(milliseconds) }) }
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-16T12:00:00Z')); vi.clearAllMocks(); mocks.paused = false; mocks.token = 'token'; mocks.session.mockReset().mockResolvedValue(undefined); mocks.cycle.mockReset().mockResolvedValue(undefined); mocks.ready.mockResolvedValue(undefined); localStorage.clear() })
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-16T12:00:00Z')); vi.clearAllMocks(); mocks.account = 'account-a'; mocks.read.mockReset().mockResolvedValue({}); mocks.paused = false; mocks.token = 'token'; mocks.session.mockReset().mockResolvedValue(undefined); mocks.cycle.mockReset().mockResolvedValue(undefined); mocks.ready.mockResolvedValue(undefined); localStorage.clear() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('sync scheduling', () => {
+  it('honors a persisted retry across reload, manual retry, reconnect and token renewal, then drains once', async () => {
+    const retryAt = Date.now() + 5_000
+    mocks.read.mockResolvedValue({ status: 'error', lastError: 'Sync rate limited (429)', rateLimit: { accountId: 'account-a', retryAt } })
+    mocks.cycle.mockImplementation(async () => { mocks.read.mockResolvedValue({}) })
+    const save = vi.fn()
+    const stop = onPrepareAppUpdate(save)
+    try {
+      const { result } = renderHook(useSyncActions, { wrapper: SyncProvider })
+      await tick(0)
+      await act(async () => { await result.current.syncNow() })
+      expect(save).toHaveBeenCalledTimes(1)
+      act(() => { commit(); window.dispatchEvent(new Event('online')); mocks.token = 'renewed'; mocks.authListener() })
+      await tick(4999)
+      expect(mocks.session).not.toHaveBeenCalled()
+      expect(mocks.cycle).not.toHaveBeenCalled()
+      await tick(1)
+      expect(mocks.cycle).toHaveBeenCalledTimes(1)
+      expect(mocks.cycle.mock.calls[0][0]).toBeUndefined()
+      await tick(5000)
+      expect(mocks.cycle).toHaveBeenCalledTimes(1)
+    } finally { stop() }
+  })
+
+  it('uses the deadline even when a concurrent error changed the status text', async () => {
+    const retryAt = Date.now() + 5000
+    mocks.read.mockResolvedValue({ lastError: 'Sync session expired', rateLimit: { accountId: 'account-a', retryAt } })
+    render(<SyncProvider><div /></SyncProvider>)
+    await tick(4999)
+    expect(mocks.cycle).not.toHaveBeenCalled()
+    await tick(1)
+    expect(mocks.cycle).toHaveBeenCalledWith(undefined, retryAt)
+  })
+
+  it('preserves the retry ticket and local edits while a different tab completes the retry', async () => {
+    let finish!: () => void
+    mocks.cycle.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    render(<SyncProvider><div /></SyncProvider>)
+    await tick(0)
+    const retryAt = Date.now() + 2000
+    mocks.read.mockResolvedValue({ rateLimit: { accountId: 'account-a', retryAt } })
+    act(() => { window.dispatchEvent(new Event(SYNC_STATUS_CHANGED_EVENT)) })
+    await tick(0)
+    await tick(1900)
+    act(commit)
+    await tick(100)
+    mocks.read.mockResolvedValue({})
+    await act(async () => { finish() })
+    await tick(1400)
+    expect(mocks.cycle.mock.calls).toEqual([[undefined], [['notes']]])
+  })
+
+  it('does not hold another account or arm the old retry after switching accounts', async () => {
+    mocks.read.mockResolvedValue({ status: 'error', lastError: 'Sync rate limited (429)', rateLimit: { accountId: 'account-a', retryAt: Date.now() + 12_000 } })
+    render(<SyncProvider><div /></SyncProvider>)
+    await tick(0)
+    expect(mocks.cycle).not.toHaveBeenCalled()
+    act(() => { mocks.account = 'account-b'; mocks.authListener() })
+    await tick(600)
+    expect(mocks.cycle).toHaveBeenCalledTimes(1)
+    await tick(13_000)
+    expect(mocks.cycle).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not keep retrying when sync was disabled during the wait', async () => {
+    mocks.read.mockResolvedValue({ status: 'error', lastError: 'Sync rate limited (429)', rateLimit: { accountId: 'account-a', retryAt: Date.now() + 4_000 } })
+    const { result } = renderHook(useSyncActions, { wrapper: SyncProvider })
+    await tick(0)
+    act(() => result.current.setEnabled(false))
+    await tick(9000)
+    expect(mocks.cycle).not.toHaveBeenCalled()
+  })
+
   it('waits for the last editor save on manual retry, without forcing saves on background cycles', async () => {
     let finish!: () => void
     const save = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))

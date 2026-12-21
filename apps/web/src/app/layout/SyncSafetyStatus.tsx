@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useId, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { ArrowUpRight, Cloud, CloudCheck, CloudOff, LoaderCircle, Pause, RefreshCw, TriangleAlert } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../shared/ui/popover'
 import './syncSafetyStatus.css'
 import { Link } from 'react-router-dom'
 import { getAuth, useIsLoggedIn } from '../../store/auth'
 import { useSyncAuthRequired } from '../../data/sync/auth'
+import { accountRetryAt, syncRetryMessage } from '../../data/sync/rateLimit'
 import { useSyncActions } from '../../data/sync/service'
 import { useSyncSafety } from '../../data/sync/useSyncSafety'
 import { useI18n } from '../../shared/i18n/useI18n'
@@ -32,9 +33,10 @@ export default function SyncSafetyStatus() {
   const [retrying, setRetrying] = useState(false)
   const [retryFailed, setRetryFailed] = useState(false)
   const headingId = useId()
+  const settingsLink = useRef<HTMLAnchorElement>(null)
   const loggedIn = useIsLoggedIn()
   const authRequired = useSyncAuthRequired()
-  const { enabled, syncNow } = useSyncActions()
+  const { enabled, syncNow, retryAt = 0 } = useSyncActions()
   const { safety, failed, online, now } = useSyncSafety()
   const { language } = useI18n()
   const zh = language === 'zh'
@@ -42,8 +44,10 @@ export default function SyncSafetyStatus() {
   const delayed = !!safety?.oldestPendingAt && now - safety.oldestPendingAt >= 60_000
   const recovering = safety?.state?.pendingRemoteRecordCount ?? 0
   const canSync = loggedIn && !authRequired && enabled && online
+  const deadline = Math.max(retryAt, accountRetryAt(safety?.state ?? null, getAuth()?.user?.id))
+  const waiting = canSync && deadline > Date.now()
   const busy = safety?.state?.status === 'syncing'
-  const problem = failed || authRequired || (recovering > 0 && !busy) || safety?.state?.status === 'error' || safety?.state?.status === 'blocked'
+  const problem = failed || waiting || authRequired || (recovering > 0 && !busy) || safety?.state?.status === 'error' || safety?.state?.status === 'blocked'
     || !!safety?.conflictCount || (pending > 0 && ((delayed && !busy) || !online || !enabled || !loggedIn))
   const confirmed = !problem && safety?.state?.status === 'idle' && safety && pending === 0 && !!safety.state?.lastCloudConfirmedAt
     && loggedIn && safety.state.cloudConfirmedAccountId === getAuth()?.user?.id
@@ -58,6 +62,7 @@ export default function SyncSafetyStatus() {
     : !loggedIn ? (zh ? '登录后才能上传' : 'Sign in to upload')
     : !enabled ? (zh ? '云同步已暂停' : 'Cloud sync paused')
     : !online ? (zh ? '离线，联网后自动重试' : 'Offline. Sync retries on reconnection.')
+    : waiting ? syncRetryMessage(deadline, zh)
     : busy ? ''
     : recovering ? ''
     : safety?.conflictCount || safety?.state?.status === 'blocked' ? (zh ? '有同步冲突待核对' : 'Sync conflicts need review')
@@ -69,7 +74,8 @@ export default function SyncSafetyStatus() {
   const syncing = !problem && canSync && busy
   const tone = problem ? 'warning' : !online || !enabled || !loggedIn ? 'paused' : confirmed ? 'confirmed' : syncing ? 'syncing' : 'waiting'
   const Icon = problem ? TriangleAlert : !online ? CloudOff : !enabled ? Pause : confirmed ? CloudCheck : syncing ? LoaderCircle : Cloud
-  const title = problem ? (zh ? '同步需要留意' : 'Sync needs attention')
+  const title = waiting && !failed && !recovering && !safety?.conflictCount ? (zh ? '等待同步' : 'Waiting to sync')
+    : problem ? (zh ? '同步需要留意' : 'Sync needs attention')
     : !online ? (zh ? '当前离线' : 'You’re offline')
     : !loggedIn ? (zh ? '尚未登录' : 'Not signed in')
     : !enabled ? (zh ? '同步已暂停' : 'Sync paused')
@@ -93,7 +99,12 @@ export default function SyncSafetyStatus() {
         </PopoverTrigger>
       </span>
       <PopoverContent className="sidebar-sync__popover" side={compact ? 'bottom' : 'right'} align={compact ? 'end' : 'start'} sideOffset={12}
-        collisionPadding={12} aria-labelledby={headingId}>
+        collisionPadding={12} aria-labelledby={headingId}
+        onOpenAutoFocus={event => {
+          if (!waiting || !settingsLink.current) return
+          event.preventDefault()
+          settingsLink.current.focus({ preventScroll: true })
+        }}>
         <div className="sidebar-sync__heading" data-tone={tone}>
           <span className="sidebar-sync__seal"><Icon size={20} strokeWidth={1.7} aria-hidden="true" /></span>
           <div><h2 id={headingId}>{title}</h2><p>{zh ? '同步与备份' : 'Sync & backup'}</p></div>
@@ -109,12 +120,12 @@ export default function SyncSafetyStatus() {
           {problem && (pending > 0 || failed) && <p className="sidebar-sync__warning">{detail}</p>}
         </div>
         <div className="sidebar-sync__actions">
-          {canSync && <Button size="sm" variant="ghost" disabled={retrying || busy}
+          {canSync && !waiting && <Button size="sm" variant="ghost" disabled={retrying || busy}
             onClick={() => void retry()}><RefreshCw size={14} aria-hidden="true" />{retrying || busy ? (zh ? '正在同步' : 'Syncing') : recovering ? (zh ? '重试同步' : 'Retry sync') : problem ? (zh ? '重试上传' : 'Retry upload') : (zh ? '立即同步' : 'Sync now')}</Button>}
           {authRequired && <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setShowLogin(true) }}>
             {zh ? '重新登录' : 'Sign in again'}
           </Button>}
-          <Link to="/workspace/settings?section=data" onClick={() => setOpen(false)}>
+          <Link ref={settingsLink} to="/workspace/settings?section=data" onClick={() => setOpen(false)}>
             {zh ? '同步与备份' : 'Sync & backup'}<ArrowUpRight size={14} aria-hidden="true" />
           </Link>
         </div>

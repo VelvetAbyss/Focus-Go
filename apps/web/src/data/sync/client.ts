@@ -1,3 +1,4 @@
+import { parseSyncRetryAt, SyncRateLimitError } from './rateLimit'
 import { SyncAuthError } from './auth'
 import { collectBlobRefs } from './content'
 import { getAuth } from '../../store/auth'
@@ -21,7 +22,7 @@ const getAuthHeaders = () => {
   }
 }
 
-const runSyncConnectivityDiagnosis = async () => {
+const runSyncConnectivityDiagnosis = async (gate?: SyncRequestGate, signal?: AbortSignal) => {
   const base = buildApiUrl('')
   try {
     const health = await fetchApi('/health')
@@ -31,8 +32,9 @@ const runSyncConnectivityDiagnosis = async () => {
   }
 
   try {
+    if (gate?.blocked || signal?.aborted) return null
     const syncProbe = await fetchApi('/sync/rxdb/pull', {
-      method: 'POST',
+      method: 'POST', signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ entityType: 'notes', checkpoint: null, limit: 1 }),
     })
@@ -46,23 +48,56 @@ const runSyncConnectivityDiagnosis = async () => {
   return new Error(`Sync request failed before reaching authenticated API flow: ${base}`)
 }
 
-export const normalizeSyncFetchError = async (error: unknown) => {
+export const normalizeSyncFetchError = async (error: unknown, gate?: SyncRequestGate, signal?: AbortSignal) => {
   if (error instanceof Error && error.name === 'TypeError') {
-    return (await runSyncConnectivityDiagnosis()) ?? new Error(`Sync request blocked by browser or network: ${buildApiUrl('')}`)
+    return (await runSyncConnectivityDiagnosis(gate, signal)) ?? new Error(`Sync request blocked by browser or network: ${buildApiUrl('')}`)
   }
   if (error instanceof Error) return error
   return new Error('Sync request failed')
 }
 
-const fetchJson = async <T>(path: string, init?: RequestInit): Promise<T> => {
+// One instance per replication cycle, shared by all entities, pages and
+// chunked uploads. Already issued requests can still finish normally.
+export type SyncRequestGate = { blocked: boolean; retryAt: number; onLimit: (retryAt: number) => Promise<void> }
+
+const fetchJson = async <T>(path: string, init: RequestInit, gate?: SyncRequestGate): Promise<T> => {
+  const signal = init.signal ?? undefined
+  signal?.throwIfAborted()
+  if (gate?.blocked) throw new SyncRateLimitError(gate.retryAt)
   let response: Response
   try {
     response = await fetchApi(path, init)
   } catch (error) {
-    throw await normalizeSyncFetchError(error)
+    if (signal?.aborted || gate?.blocked) throw error
+    throw await normalizeSyncFetchError(error, gate, signal)
   }
+  signal?.throwIfAborted()
   if (!response.ok) {
     if (response.status === 401) throw new SyncAuthError()
+    if (response.status === 429) {
+      // Stop issuing requests as soon as headers arrive. An unreadable or
+      // stalled cross-origin error body must not hold up the whole cycle.
+      if (gate) gate.blocked = true
+      const now = Date.now()
+      let retryAt = parseSyncRetryAt(response.headers?.get('Retry-After') ?? null, null, now, 0)
+      if (retryAt === now) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          const seconds = await Promise.race([
+            response.json().then(body => body?.retryAfterSeconds),
+            new Promise(resolve => { timer = setTimeout(resolve, 1000) }),
+          ])
+          retryAt = parseSyncRetryAt(null, seconds, now)
+        } catch {
+          retryAt = parseSyncRetryAt(null, null, now)
+        } finally { clearTimeout(timer) }
+      }
+      if (gate && retryAt > gate.retryAt) {
+        gate.retryAt = retryAt
+        await gate.onLimit(retryAt)
+      }
+      throw new SyncRateLimitError(retryAt)
+    }
     // Capture server body to surface in entityErrors so the user can see *why*
     // it 500'd (e.g. unknown entityType, malformed checkpoint). Without this
     // the client just retries forever against a broken endpoint.
@@ -110,20 +145,20 @@ const cacheBlobs = async (blobs: SyncWireBlob[]) => {
 }
 
 export const syncApi = {
-  async rxdbPull<T extends SyncEntityType>(request: RxdbPullRequest): Promise<RxdbPullResponse<T>> {
+  async rxdbPull<T extends SyncEntityType>(request: RxdbPullRequest, gate?: SyncRequestGate, signal?: AbortSignal): Promise<RxdbPullResponse<T>> {
     const accountId = getAuth()?.user?.id
     const headers = getAuthHeaders()
     if (!headers) throw new Error('Missing auth token')
     const response = await fetchJson<RxdbPullResponse<T>>('/sync/rxdb/pull', {
       method: 'POST',
       headers,
-      body: JSON.stringify(request),
-    })
+      body: JSON.stringify(request), signal,
+    }, gate)
     if (getAuth()?.user?.id !== accountId || getAuthHeaders()?.Authorization !== headers.Authorization) throw new Error('Sync account changed')
     await cacheBlobs(response.blobs)
     return response
   },
-  async rxdbPush<T extends SyncEntityType>(request: RxdbPushRequest<T>): Promise<RxdbPushResponse<T>> {
+  async rxdbPush<T extends SyncEntityType>(request: RxdbPushRequest<T>, gate?: SyncRequestGate, signal?: AbortSignal): Promise<RxdbPushResponse<T>> {
     const accountId = getAuth()?.user?.id
     const headers = getAuthHeaders()
     if (!headers) throw new Error('Missing auth token')
@@ -132,7 +167,7 @@ export const syncApi = {
     }
     const post = async <R>(path: string, body: unknown): Promise<R> => {
       assertAccount()
-      const response = await fetchJson<R>(path, { method: 'POST', headers, body: JSON.stringify(body) })
+      const response = await fetchJson<R>(path, { method: 'POST', headers, signal, body: JSON.stringify(body) }, gate)
       assertAccount()
       return response
     }

@@ -66,6 +66,29 @@ describe('localBackup', () => {
     }
   })
 
+  it.each(['same', 'other'])('preserves only the current account retry window during restore (%s owner)', async owner => {
+    const { setAuth } = await import('../../store/auth')
+    const database = new Dexie('restore-sync-retry-' + owner)
+    database.version(1).stores({ sync_state: 'id' })
+    setAuth({ user: { id: 'same' } })
+    try {
+      const state = database.table('sync_state')
+      const rateLimit = { accountId: owner, retryAt: Date.now() + 60_000 }
+      await state.put({ id: 'cloud-sync', lastCloudConfirmedAt: 123, rateLimit })
+      const adapter = createTableDatabaseAdapter(database, ['sync_state'])
+      for (const tables of [{} as Record<string, unknown[]>, { sync_state: [{ id: 'cloud-sync', lastCloudConfirmedAt: 456, rateLimit: { accountId: 'foreign', retryAt: Date.now() + 5000 } }] }]) {
+        await adapter.replaceTables(tables)
+        const restored = await state.get('cloud-sync')
+        expect(restored.lastCloudConfirmedAt).toBeUndefined()
+        expect(restored.rateLimit).toEqual(owner === 'same' ? rateLimit : undefined)
+        expect(restored.status).toBe(owner === 'same' ? 'error' : 'idle')
+      }
+    } finally {
+      setAuth(null)
+      database.close()
+    }
+  })
+
   it('does not turn intermediate clears into new cloud deletions', async () => {
     const database = new Dexie('restore-sync-test')
     database.version(1).stores({ tasks: 'id', pending_sync_changes: '++id', trips: 'id' })

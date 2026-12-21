@@ -15,7 +15,7 @@ const emitWindowEvent = (eventName: string) => {
   window.dispatchEvent(new Event(eventName))
 }
 
-const buildInitialState = (): SyncState => {
+export const buildInitialSyncState = (): SyncState => {
   const timestamp = now()
   return {
     id: SYNC_STATE_ID,
@@ -42,7 +42,7 @@ export const syncStateRepo = {
     return db.transaction('rw', db.syncState, async () => {
       const current = await db.syncState.get(SYNC_STATE_ID)
       if (current) return current
-      const created = buildInitialState()
+      const created = buildInitialSyncState()
       await db.syncState.put(created)
       return created
     })

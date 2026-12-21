@@ -785,6 +785,80 @@ test('data safety: a failed push retains the latest edit and retry delivers it o
   } finally { await context.close() }
 })
 
+test('data safety: a rate limit survives reload and a second tab retries the newest edit once', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const email = `limit-${crypto.randomUUID()}@example.test`
+  const cookie = await authRequest('sign-up/email', { email, password: 'test-only-password-1234', name: 'Limited Test' })
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addCookies([cookie])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    await page.goto('/tasks')
+    const status = page.getByTestId('sync-safety-status')
+    await expect(status).toContainText('Cloud confirmed', { timeout: 45000 })
+    const settings = await context.newPage()
+    await settings.goto('/workspace/settings?section=data')
+    const sync = settings.getByRole('button', { name: 'Sync now', exact: true })
+    await expect(sync).toBeEnabled({ timeout: 30000 })
+    const pushes: string[] = []
+    let until = 0
+    let resumedAt = 0
+    const early: string[] = []
+    await context.route('**/sync/rxdb/*', route => {
+      const request = route.request()
+      if (request.method() !== 'POST') return route.continue()
+      const body = request.postDataJSON()
+      if (until && Date.now() < until && Date.now() > until - 9500) early.push(body.entityType)
+      if (request.url().endsWith('/push') && body.entityType === 'tasks') {
+        pushes.push(body.rows[0].newDocumentState.title)
+        if (until) resumedAt = Date.now()
+        if (!until) {
+          until = Date.now() + 10_000
+          return route.fulfill({ status: 429, json: { error: 'sync_rate_limited', retryAfterSeconds: 10 } })
+        }
+      }
+      return route.continue()
+    })
+    const task = await page.evaluate(async () => {
+      const { createDexieDatabaseService } = await import('/src/data/services/DexieDatabaseService.ts')
+      return createDexieDatabaseService().tasks.add({ title: 'Initial', description: '', status: 'todo', priority: null, tags: [], subtasks: [] })
+    })
+    await expect(status).toContainText('retry automatically at', { timeout: 20000 })
+    await expect(sync).toBeDisabled()
+    await expect(settings.getByText(/Too many requests.*retry automatically/).filter({ visible: true }).last()).toBeVisible()
+    const saved = await page.evaluate(async task => {
+      const { createDexieDatabaseService } = await import('/src/data/services/DexieDatabaseService.ts')
+      await createDexieDatabaseService().tasks.update({ ...task, title: 'Revised' })
+      window.dispatchEvent(new Event('online'))
+      return (await (await import('/src/data/db/index.ts')).db.syncState.get('cloud-sync'))?.lastCloudConfirmedAt
+    }, task)
+    await page.reload()
+    await expect(status).toContainText('pending')
+    await expect(status).toContainText('retry automatically at')
+    expect(await page.evaluate(async () =>
+      (await (await import('/src/data/db/index.ts')).db.syncState.get('cloud-sync'))?.lastCloudConfirmedAt)).toBe(saved)
+    await page.close()
+    await expect(settings.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 30000 })
+    await expect(sync).toBeEnabled()
+    expect(early).toEqual([])
+    expect(pushes).toEqual(['Initial', 'Revised'])
+    expect(resumedAt).toBeGreaterThanOrEqual(until)
+    expect(resumedAt - until).toBeLessThan(5000)
+    const result = await settings.evaluate(async id => {
+      const { db } = await import('/src/data/db/index.ts')
+      const { syncApi } = await import('/src/data/sync/client.ts')
+      const remote = await syncApi.rxdbPull({ entityType: 'tasks', checkpoint: null, limit: 100 })
+      return {
+        cloud: remote.documents.filter(row => row.id === id).map(row => row.title),
+        pending: await db.pendingSyncChanges.count(),
+        limit: (await db.syncState.get('cloud-sync'))?.rateLimit,
+      }
+    }, task.id)
+    expect(result).toEqual({ cloud: ['Revised'], pending: 0, limit: null })
+  } finally { await context.close() }
+})
+
 test('data safety: trash and restore reach a second browser as reversible changes', async ({ browser }) => {
   test.setTimeout(120_000)
   const credentials = { email: `trash-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
