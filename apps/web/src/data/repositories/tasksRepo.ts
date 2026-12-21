@@ -1,7 +1,7 @@
 import { recordFirstSuccessfulUse } from '../../shared/metrics/anonymousCounts'
 import type { TaskItem, TaskNoteLink, TaskProgressEntry, TaskStatus } from '../models/types'
 import { db } from '../db'
-import { dbService } from '../services/dbService'
+import { dbService, readScheduledTasks, withCurrentTask } from '../services/dbService'
 import { taskTrashRepo } from './taskTrashRepo'
 import { buildNextOccurrence } from '../../features/tasks/domain/taskRecurrence'
 import { isTaskClosed } from '../../features/tasks/domain/taskRules'
@@ -46,6 +46,13 @@ export const tasksRepo = {
   async update(task: TaskItem) {
     return dbService.tasks.update(task)
   },
+  // A drawer can stay open across syncs. Apply only what the user edited
+  // to the latest row, never an upsert of the snapshot they originally saw.
+  async updateFields(id: string, patch: Partial<TaskItem>) {
+    const saved = await withCurrentTask(id, 'edit', current => dbService.tasks.update({ ...current, ...patch, id }))
+    if (!saved) throw new Error('Task no longer available for editing')
+    return saved
+  },
   /**
    * Deletes the task and its note links; returns the links so `restore` can undo it.
    * The task goes to this device's trash for 30 days unless `trash` is false.
@@ -89,6 +96,25 @@ export const tasksRepo = {
     const updated = await dbService.tasks.updateStatus(id, status)
     if (!updated) return updated
     return applyStatusSideEffects(updated)
+  },
+  listReminders: readScheduledTasks,
+  async applyReminder(
+    expected: Pick<TaskItem, 'id' | 'reminderAt' | 'reminderFiredAt' | 'reminderSnoozedUntil'>,
+    action: { type: 'fire'; at: number } | { type: 'snooze'; until: number } | { type: 'complete' },
+  ): Promise<TaskItem | undefined> {
+    return withCurrentTask(expected.id, 'reminder', async current => {
+      if (isTaskClosed(current) || !Number.isFinite(current.reminderAt) || current.reminderAt !== expected.reminderAt) return
+      if (action.type === 'fire') {
+        if (Number.isFinite(current.reminderFiredAt) || current.reminderSnoozedUntil !== expected.reminderSnoozedUntil) return
+        return dbService.tasks.update({ ...current, reminderFiredAt: action.at })
+      }
+      // A stale popup cannot change a later occurrence of the same reminder.
+      if (!Number.isFinite(current.reminderFiredAt) || current.reminderFiredAt !== expected.reminderFiredAt) return
+      if (action.type === 'complete') return tasksRepo.updateStatus(current.id, 'done')
+      return dbService.tasks.update({
+        ...current, reminderAt: action.until, reminderSnoozedUntil: action.until, reminderFiredAt: undefined,
+      })
+    })
   },
   async clearAllTags() {
     await dbService.tasks.clearAllTags()

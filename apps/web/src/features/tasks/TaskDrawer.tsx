@@ -125,7 +125,7 @@ const equalSubtasks = (a: TaskItem['subtasks'], b: TaskItem['subtasks']) => {
     const left = a[i]
     const right = b[i]
     if (!left || !right) return false
-    if (left.id !== right.id || left.title !== right.title || left.done !== right.done) return false
+    if (left.id !== right.id || left.title.trim() !== right.title.trim() || left.done !== right.done) return false
   }
   return true
 }
@@ -167,7 +167,32 @@ const localizeActivityMessage = (
 const toReminderMinute = (value: number | null | undefined) =>
   typeof value === 'number' ? Math.floor(value / 60_000) : null
 
-const TaskDrawer = ({
+// Compare the editor's values, not incidental changes in the task snapshot
+// (activity, linked notes, notification receipts, etc.).
+const draftChanges = (draft: TaskItem, base: TaskItem): Partial<TaskItem> => {
+  const changes: Partial<TaskItem> = {}
+  // The database trims titles. Keep a trailing space in the live input.
+  if (draft.title.trim() !== base.title.trim()) changes.title = draft.title
+  if ((draft.description ?? '') !== (base.description ?? '')) changes.description = draft.description
+  if (draft.priority !== base.priority) changes.priority = draft.priority
+  if (draft.isToday !== base.isToday) changes.isToday = draft.isToday
+  for (const key of ['dueDate', 'startDate', 'endDate', 'projectId'] as const) {
+    if ((draft[key] ?? '') !== (base[key] ?? '')) changes[key] = draft[key]
+  }
+  // The picker works in minutes. Preserve seconds and snooze state on unrelated edits.
+  if (toReminderMinute(draft.reminderAt) !== toReminderMinute(base.reminderAt)) {
+    changes.reminderAt = draft.reminderAt
+    changes.reminderFiredAt = undefined
+    changes.reminderSnoozedUntil = undefined
+  }
+  if (!equalStringArrays(draft.tags, base.tags)) changes.tags = draft.tags
+  if (!equalSubtasks(draft.subtasks, base.subtasks)) changes.subtasks = draft.subtasks
+  const ids = (items: TaskItem['attachments']) => (items ?? []).map(item => item.id)
+  if (!equalStringArrays(ids(draft.attachments), ids(base.attachments))) changes.attachments = draft.attachments
+  return changes
+}
+
+const TaskDrawerSession = ({
   open,
   task,
   projects = [],
@@ -226,23 +251,8 @@ const TaskDrawer = ({
 
   const currentTask = task ?? taskSnapshotRef.current
 
-  const baselineRef = useRef<{
-    title: string
-    description: string
-    priority: TaskPriority | null
-    isToday: boolean
-    dueDate: string
-    startDate: string
-    endDate: string
-    reminderAt?: number
-    projectId?: string
-    tags: string[]
-    subtasks: TaskItem['subtasks']
-    taskNoteContentMd?: TaskItem['taskNoteContentMd']
-    taskNoteContentJson?: TaskItem['taskNoteContentJson']
-    attachments: TaskItem['attachments']
-  } | null>(null)
-
+  const baselineRef = useRef<TaskItem | null>(null)
+  const lastDraftSource = useRef<TaskItem | null>(null)
   const directPatchRef = useRef<Partial<TaskItem>>({})
   const pendingSaveRef = useRef(false)
   const queuedDraftRef = useRef<TaskItem | null>(null)
@@ -254,7 +264,7 @@ const TaskDrawer = ({
   }, [isSaving])
 
   useEffect(() => {
-    if (open) return
+    if (open || isSavingRef.current) return
     setLastId(null)
   }, [open])
 
@@ -286,22 +296,7 @@ const TaskDrawer = ({
     setProjectId(task.projectId ?? undefined)
     setSubtasks(task.subtasks)
     setSubtaskFilter('todo')
-    baselineRef.current = {
-      title: task.title,
-      description: task.description ?? '',
-      priority: task.priority,
-      isToday: task.isToday === true,
-      dueDate: task.dueDate ?? '',
-      startDate: task.startDate ?? '',
-      endDate: task.endDate ?? '',
-      reminderAt: task.reminderAt,
-      projectId: task.projectId ?? undefined,
-      tags: task.tags,
-      subtasks: task.subtasks,
-      taskNoteContentMd: task.taskNoteContentMd,
-      taskNoteContentJson: task.taskNoteContentJson,
-      attachments: task.attachments ?? [],
-    }
+    baselineRef.current = lastDraftSource.current = task
   }, [open, task, lastId])
 
   const buildDraft = useCallback((sourceTask: TaskItem | null) => {
@@ -319,36 +314,13 @@ const TaskDrawer = ({
       projectId,
       tags,
       subtasks,
-      taskNoteBlocks: sourceTask.taskNoteBlocks ?? [],
-      taskNoteContentMd: sourceTask.taskNoteContentMd,
-      taskNoteContentJson: sourceTask.taskNoteContentJson,
       attachments,
     }
   }, [attachments, description, dueDate, endDate, isToday, priority, projectId, reminderDate, reminderTime, startDate, subtasks, tags, title])
 
-  const isDraftDirty = useCallback((nextDraft: TaskItem) => {
-    const baseline = baselineRef.current
-    if (!baseline) return false
-    if (nextDraft.title !== baseline.title) return true
-    if ((nextDraft.description ?? '') !== baseline.description) return true
-    if (nextDraft.priority !== baseline.priority) return true
-    if (nextDraft.isToday !== baseline.isToday) return true
-    if ((nextDraft.dueDate ?? '') !== (baseline.dueDate ?? '')) return true
-    if ((nextDraft.startDate ?? '') !== (baseline.startDate ?? '')) return true
-    if ((nextDraft.endDate ?? '') !== (baseline.endDate ?? '')) return true
-    // The editor rebuilds reminderAt from date + HH:mm, so compare at minute
-    // precision — otherwise a stored reminder with seconds made every open
-    // look dirty and silently re-saved the task.
-    if (toReminderMinute(nextDraft.reminderAt) !== toReminderMinute(baseline.reminderAt)) return true
-    if ((nextDraft.projectId ?? undefined) !== (baseline.projectId ?? undefined)) return true
-    if (!equalStringArrays(nextDraft.tags, baseline.tags)) return true
-    if (!equalSubtasks(nextDraft.subtasks, baseline.subtasks)) return true
-    if ((nextDraft.taskNoteContentMd ?? '') !== (baseline.taskNoteContentMd ?? '')) return true
-    if (JSON.stringify(nextDraft.taskNoteContentJson ?? null) !== JSON.stringify(baseline.taskNoteContentJson ?? null)) return true
-    const nextAttachmentIds = (nextDraft.attachments ?? []).map((item) => item.id).join('|')
-    const baselineAttachmentIds = (baseline.attachments ?? []).map((item) => item.id).join('|')
-    if (nextAttachmentIds !== baselineAttachmentIds) return true
-    return false
+  const isDraftDirty = useCallback((draft: TaskItem) => {
+    const base = baselineRef.current
+    return base?.id === draft.id && Object.keys(draftChanges(draft, base)).length > 0
   }, [])
 
   const saveDraft = useCallback(
@@ -373,30 +345,22 @@ const TaskDrawer = ({
       isSavingRef.current = true
       setIsSaving(true)
       try {
-        const next = await tasksRepo.update(nextDraft)
+        const base = baselineRef.current
+        if (base?.id !== draft.id) return
+        const changes = { ...draftChanges(draft, base), ...directPatch }
+        const next = await tasksRepo.updateFields(draft.id, changes)
+        const latest = baselineRef.current
+        if (latest?.id !== draft.id) return
         const remainingPatch = { ...directPatchRef.current }
         for (const key of Object.keys(directPatch) as Array<keyof TaskItem>) {
           if (remainingPatch[key] === directPatch[key]) delete remainingPatch[key]
         }
         directPatchRef.current = remainingPatch
         emitTasksChanged('task-drawer:update')
-        onUpdated(next)
-        baselineRef.current = {
-          title: next.title,
-          description: next.description ?? '',
-          priority: next.priority,
-          isToday: next.isToday === true,
-          dueDate: next.dueDate ?? '',
-          startDate: next.startDate ?? '',
-          endDate: next.endDate ?? '',
-          reminderAt: next.reminderAt,
-          projectId: next.projectId ?? undefined,
-          tags: next.tags,
-          subtasks: next.subtasks,
-          taskNoteContentMd: next.taskNoteContentMd,
-          taskNoteContentJson: next.taskNoteContentJson,
-          attachments: next.attachments ?? [],
-        }
+        // A newer snapshot may already have reached the drawer while the
+        // write was pending. Acknowledge only our own fields in that case.
+        baselineRef.current = { ...latest, ...changes }
+        onUpdated(latest === base ? next : { ...next, ...latest, ...changes, updatedAt: Math.max(latest.updatedAt, next.updatedAt) })
       } catch {
         toast.push({
           variant: 'error',
@@ -440,8 +404,34 @@ const TaskDrawer = ({
   }, [isDraftDirty, lastId, open, saveDraft, task])
 
   useEffect(() => {
-    scheduleSave(buildDraft(task))
-  }, [buildDraft, scheduleSave, task])
+    let draft: TaskItem | null = buildDraft(task)
+    const base = baselineRef.current
+    if (task && task.id === lastId && draft && base && task !== lastDraftSource.current) {
+      // Also rebase the queued edit while another write is in flight.
+      const local = draftChanges(draft, base)
+      const incoming = draftChanges(task, base)
+      lastDraftSource.current = baselineRef.current = task
+      draft = { ...task, ...local }
+      if ('title' in incoming && !('title' in local)) setTitle(task.title)
+      if ('description' in incoming && !('description' in local)) setDescription(task.description ?? '')
+      if ('isToday' in incoming && !('isToday' in local)) setIsToday(task.isToday)
+      if ('priority' in incoming && !('priority' in local)) setPriority(task.priority)
+      if ('projectId' in incoming && !('projectId' in local)) setProjectId(task.projectId)
+      if ('tags' in incoming && !('tags' in local)) setTags(task.tags)
+      if ('subtasks' in incoming && !('subtasks' in local)) setSubtasks(task.subtasks)
+      if ('attachments' in incoming && !('attachments' in local)) setAttachments(task.attachments ?? [])
+      if ('dueDate' in incoming && !('dueDate' in local)) setDueDate(task.dueDate ?? '')
+      if ('startDate' in incoming && !('startDate' in local)) setStartDate(task.startDate ?? '')
+      if ('endDate' in incoming && !('endDate' in local)) setEndDate(task.endDate ?? '')
+      if ('reminderAt' in incoming && !('reminderAt' in local)) {
+        const parts = getReminderDateParts(task.reminderAt)
+        setReminderDate(parts.reminderDate)
+        setReminderTime(parts.reminderTime)
+      }
+      if (pendingSaveRef.current) queuedDraftRef.current = draft
+    }
+    scheduleSave(draft)
+  }, [buildDraft, lastId, scheduleSave, task])
 
   const flushSaveRef = useRef(flushSave)
   useEffect(() => { flushSaveRef.current = flushSave }, [flushSave])
@@ -653,7 +643,7 @@ const TaskDrawer = ({
     const reminderParts = getReminderDateParts(chased.reminderAt)
     setReminderDate(reminderParts.reminderDate)
     setReminderTime(reminderParts.reminderTime)
-    commitDirect({ chasedAt: chased.chasedAt, dueDate: chased.dueDate, reminderAt: chased.reminderAt, reminderFiredAt: undefined, progressHistory: chased.progressHistory })
+    commitDirect({ chasedAt: chased.chasedAt, dueDate: chased.dueDate, reminderAt: chased.reminderAt, reminderFiredAt: undefined, reminderSnoozedUntil: undefined, progressHistory: chased.progressHistory })
     toast.push({ message: t('tasks.chase.toast', { date: formatTaskDate(chased.dueDate!) ?? chased.dueDate! }) })
   }
 
@@ -1564,6 +1554,17 @@ const TaskDrawer = ({
       ) : null}
     </Dialog>
   )
+}
+
+// Let the closing drawer finish both its animation and its own queued
+// writes. Opening a different task must never reuse that save queue.
+const TaskDrawer = (props: TaskDrawerProps) => {
+  const id = props.task?.id
+  const [lastId, setLastId] = useState(id)
+  useEffect(() => {
+    if (id) setLastId(id)
+  }, [id])
+  return <TaskDrawerSession key={id ?? lastId} {...props} />
 }
 
 export default TaskDrawer

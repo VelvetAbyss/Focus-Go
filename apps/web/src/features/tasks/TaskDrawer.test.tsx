@@ -86,6 +86,7 @@ vi.mock('../../shared/ui/Dialog', () => ({
 vi.mock('../../data/repositories/tasksRepo', () => ({
   tasksRepo: {
     update: (...args: unknown[]) => updateMock(...args),
+    updateFields: (id: string, changes: Partial<TaskItem>) => updateMock({ ...createdTask, id, ...changes }),
     remove: vi.fn(),
     updateStatus: (...args: unknown[]) => updateStatusMock(...args),
   },

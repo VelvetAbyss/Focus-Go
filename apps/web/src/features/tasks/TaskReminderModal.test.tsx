@@ -51,6 +51,31 @@ describe('TaskReminderModal', () => {
     expect(screen.queryByText('Ship the release')).not.toBeInTheDocument()
   })
 
+  it('keeps display order, refreshes titles and retires outdated reminders without dismissing a later one', () => {
+    const first = { ...task('a/b', 'First'), reminderAt: 100, reminderFiredAt: 97 }
+    const second = { ...task('b', 'Second'), reminderAt: 200, reminderFiredAt: 196 }
+    render(<MemoryRouter><TaskReminderModal /></MemoryRouter>)
+    act(() => {
+      reminderQueueStore.enqueue(first)
+      reminderQueueStore.enqueue(second)
+      reminderQueueStore.reconcile([second, { ...first, title: 'Updated' }])
+    })
+    expect(screen.getByText('Updated')).toBeInTheDocument()
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/tasks?task=a%2Fb')
+    fireEvent.click(screen.getByRole('button', { name: 'Snooze' }))
+    expect(screen.getByText('In 5 min')).toBeInTheDocument()
+    act(() => reminderQueueStore.reconcile([{ ...first, reminderAt: 300 }, second]))
+    expect(screen.getByText('Second')).toBeInTheDocument()
+    expect(screen.queryByText('In 5 min')).not.toBeInTheDocument()
+    act(() => {
+      reminderQueueStore.enqueue({ ...second, title: 'Later', reminderAt: 500, reminderFiredAt: 497 })
+      reminderQueueStore.dismiss(second.id, second.reminderFiredAt)
+    })
+    expect(screen.getByText('Later')).toBeInTheDocument()
+    act(() => reminderQueueStore.reconcile([]))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('advances to the next queued reminder after dismissing the first', () => {
     render(
       <MemoryRouter>

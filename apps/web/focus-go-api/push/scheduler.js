@@ -50,7 +50,10 @@ export const collectDueReminders = (db, { now = Date.now() } = {}) => {
       const task = parsePayload(row)
       if (!task || CLOSED_STATUSES.has(task.status) || typeof task.reminderAt !== 'number') continue
       for (const subscription of subscriptions) {
-        const dueAt = task.reminderAt - subscription.leadMinutes * 60_000 + REMINDER_GRACE_MS
+        // Snooze already specifies when to ring. Applying advance notice
+        // a second time can make a five-minute snooze fire immediately.
+        const leadMs = task.reminderSnoozedUntil === task.reminderAt ? 0 : subscription.leadMinutes * 60_000
+        const dueAt = task.reminderAt - leadMs + REMINDER_GRACE_MS
         // Stale is judged by the reminder itself: one still ahead (set 5 minutes out with a
         // 10-minute lead) goes out at once; one long past does not.
         if (now < dueAt || now - task.reminderAt > REMINDER_STALE_MS) continue

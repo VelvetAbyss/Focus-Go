@@ -24,3 +24,10 @@ describe('getNextReminderDueAt', () => {
 it('never schedules notifications for completed or dropped follow-ups', () => {
   expect(getNextReminderDueAt([task({ status: 'done', reminderAt: 1 }), task({ status: 'dropped', reminderAt: 2 })], 0)).toBeNull()
 })
+
+it('snoozes until the exact selected time and restores advance notice on a new schedule', () => {
+  const snoozed = task({ reminderAt: 900_500, reminderSnoozedUntil: 900_500 })
+  expect(getNextReminderDueAt([snoozed], 600_000)).toBe(900_500)
+  expect(getNextReminderDueAt([{ ...snoozed, reminderAt: 1_200_500 }], 600_000)).toBe(600_500)
+  expect(getNextReminderDueAt([task({ reminderAt: NaN }), task({ reminderAt: Infinity })], 600_000)).toBeNull()
+})

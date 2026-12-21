@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../db'
+import { syncStateRepo } from '../sync/repository'
 import { resetRxdbSyncDatabase } from '../sync/rxdb'
 import { tasksRepo } from './tasksRepo'
 import { TASK_TRASH_RETENTION_MS, taskTrashRepo } from './taskTrashRepo'
@@ -16,6 +17,59 @@ describe('tasksRepo remove/restore', () => {
   afterEach(async () => {
     await resetRxdbSyncDatabase()
     await db.delete({ disableAutoOpen: false })
+  })
+
+  it('claims a reminder once, preserves concurrent edits and rejects stale snooze or completion', async () => {
+    const task = await tasksRepo.add({ title: 'Original', status: 'todo', priority: null, reminderAt: 800000 })
+    await tasksRepo.update({ ...task, title: 'Changed elsewhere', description: 'Keep this' })
+    const claims = await Promise.all([1, 2].map(at => tasksRepo.applyReminder(task, { type: 'fire', at })))
+    const [shown] = claims.filter(row => row !== undefined)
+    expect(claims.filter(Boolean)).toHaveLength(1)
+    expect(shown).toMatchObject({ title: 'Changed elsewhere', description: 'Keep this' })
+    const snoozed = await tasksRepo.applyReminder(shown!, { type: 'snooze', until: 1080000 })
+    expect(snoozed).toMatchObject({ reminderAt: 1080000, reminderSnoozedUntil: 1080000 })
+    expect(snoozed?.reminderFiredAt).toBeUndefined()
+    expect(await tasksRepo.applyReminder(shown!, { type: 'complete' })).toBeUndefined()
+    expect(await tasksRepo.applyReminder(task, { type: 'fire', at: 100 })).toBeUndefined()
+    await tasksRepo.remove(task.id)
+    expect(await tasksRepo.applyReminder(snoozed!, { type: 'fire', at: 1080000 })).toBeUndefined()
+    expect(await tasksRepo.applyReminder(shown!, { type: 'snooze', until: 1100000 })).toBeUndefined()
+    expect(await db.tasks.get(task.id)).toBeUndefined()
+    expect(await tasksRepo.restoreFromTrash(task.id)).toMatchObject({ title: 'Changed elsewhere' })
+  })
+
+  it('defers a reminder while the same row awaits recovery from an interrupted pull', async () => {
+    const task = await tasksRepo.add({ title: 'Pending', status: 'todo', priority: null, reminderAt: 10000 })
+    await syncStateRepo.patch({ pendingRemoteApplies: { tasks: { accountId: 'test', ids: [task.id] } } })
+    expect(await tasksRepo.applyReminder(task, { type: 'fire', at: 10001 })).toBeUndefined()
+    expect((await db.tasks.get(task.id))?.reminderFiredAt).toBeUndefined()
+    await syncStateRepo.patch({ pendingRemoteApplies: {} })
+    expect(await tasksRepo.applyReminder(task, { type: 'fire', at: 10002 })).toMatchObject({ reminderFiredAt: 10002 })
+  })
+
+  it('applies drawer edits to the latest row without restoring cleared fields or deleted tasks', async () => {
+    const task = await tasksRepo.add({ title: 'Title', status: 'todo', priority: null, reminderAt: 10000 })
+    await tasksRepo.update({ ...task, reminderAt: undefined, description: 'New summary' })
+    const saved = await tasksRepo.updateFields(task.id, { title: 'New title' })
+    expect(saved.reminderAt).toBeUndefined()
+    expect(saved).toMatchObject({ title: 'New title', description: 'New summary' })
+    await tasksRepo.remove(task.id)
+    await expect(tasksRepo.updateFields(task.id, { title: 'Stale' })).rejects.toThrow()
+    expect(await db.tasks.get(task.id)).toBeUndefined()
+  })
+
+  it('completes a repeating reminder once under concurrent clicks', async () => {
+    const task = await tasksRepo.add({
+      title: 'Read', status: 'todo', priority: null, dueDate: '2030-02-12', reminderAt: 10000, reminderFiredAt: 9970,
+      recurrence: { frequency: 'daily', interval: 1 },
+    })
+    const results = await Promise.all([1, 2].map(() => tasksRepo.applyReminder(task, { type: 'complete' })))
+    expect(results.filter(Boolean)).toHaveLength(1)
+    const saved = await db.tasks.get(task.id)
+    expect(saved?.status).toBe('done')
+    expect(saved?.recurrenceNextId).toBeTruthy()
+    expect(await db.tasks.count()).toBe(2)
+    expect((await db.domainEvents.toArray()).filter(event => event.type === 'task.completed')).toHaveLength(1)
   })
 
   it('puts a deleted task back with its id, content and note links', async () => {

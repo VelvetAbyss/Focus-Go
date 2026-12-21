@@ -103,6 +103,26 @@ test('a reminder is sent once per device when due, honouring each device\'s lead
   assert.equal(sent.length, 2)
 })
 
+test('a snooze overrides each device lead time for that occurrence only', async () => {
+  const db = createDb()
+  const now = Date.UTC(2026, 9, 8, 7, 0)
+  const at = now + 5 * MINUTE
+  subscribe(db, 'u1', { leadMinutes: 10 })
+  subscribe(db, 'u1', { leadMinutes: 30 })
+  putTask(db, 'u1', { id: 'snoozed', status: 'todo', reminderAt: at, reminderSnoozedUntil: at })
+  for (const time of [now, at, at + REMINDER_GRACE_MS - 1]) {
+    assert.equal(collectDueReminders(db, { now: time }).length, 0)
+  }
+  const sent = []
+  const send = async subscription => { sent.push(subscription.id) }
+  await runReminderTick({ db, vapid, send, now: at + REMINDER_GRACE_MS })
+  await runReminderTick({ db, vapid, send, now: at + MINUTE })
+  assert.equal(sent.length, 2)
+  assert.equal(new Set(sent).size, 2)
+  putTask(db, 'u1', { id: 'snoozed', status: 'todo', reminderAt: at + MINUTE, reminderSnoozedUntil: at })
+  assert.equal(collectDueReminders(db, { now }).length, 2)
+})
+
 test('a reminder set inside the lead window goes out at once', () => {
   const db = createDb()
   const now = Date.UTC(2026, 9, 8, 7, 0)

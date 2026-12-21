@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { TaskItem } from './tasks.types'
 
-type QueuedReminder = {
+export type QueuedReminder = {
   taskId: string
   task: TaskItem
   firedAt: number
@@ -31,15 +31,27 @@ export const reminderQueueStore = {
   enqueue(task: TaskItem) {
     if (state.queue.some((entry) => entry.taskId === task.id)) {
       state.queue = state.queue.map((entry) =>
-        entry.taskId === task.id ? { ...entry, task, firedAt: Date.now() } : entry,
+        entry.taskId === task.id ? { ...entry, task, firedAt: task.reminderFiredAt ?? Date.now() } : entry,
       )
     } else {
-      state.queue = [...state.queue, { taskId: task.id, task, firedAt: Date.now() }]
+      state.queue = [...state.queue, { taskId: task.id, task, firedAt: task.reminderFiredAt ?? Date.now() }]
     }
     emit()
   },
-  dismiss(taskId: string) {
-    state.queue = state.queue.filter((entry) => entry.taskId !== taskId)
+  reconcile(active: TaskItem[]) {
+    if (!state.queue.length) return
+    const byId = new Map(active.map(task => [task.id, task]))
+    // Only update existing notifications. A different device may already
+    // have handled a reminder that never appeared in this queue.
+    state.queue = state.queue.flatMap(entry => {
+      const task = byId.get(entry.taskId)
+      return task && task.reminderAt === entry.task.reminderAt && task.reminderFiredAt === entry.firedAt
+        ? [{ ...entry, task }] : []
+    })
+    emit()
+  },
+  dismiss(taskId: string, firedAt?: number) {
+    state.queue = state.queue.filter(entry => entry.taskId !== taskId || (firedAt !== undefined && entry.firedAt !== firedAt))
     emit()
   },
   clear() {

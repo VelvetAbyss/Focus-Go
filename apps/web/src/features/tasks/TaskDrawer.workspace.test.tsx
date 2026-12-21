@@ -6,7 +6,11 @@ import TaskDrawer from './TaskDrawer'
 import type { TaskItem } from './tasks.types'
 
 const mocks = vi.hoisted(() => ({ update: vi.fn(), push: vi.fn() }))
-vi.mock('../../data/repositories/tasksRepo', () => ({ tasksRepo: { update: mocks.update } }))
+vi.mock('../../data/repositories/tasksRepo', () => ({
+  tasksRepo: {
+    updateFields: (id: string, changes: Partial<TaskItem>) => mocks.update({ ...baseTask, id, ...changes }),
+  },
+}))
 vi.mock('../../shared/i18n/useI18n', () => ({ useI18n: () => ({ language: 'en', t: (key: string) => key }) }))
 vi.mock('../../shared/ui/toast/toast', () => ({ useToast: () => ({ push: mocks.push }) }))
 vi.mock('../auth/AuthGateContext', () => ({ useAuthGate: () => ({ isGated: false, requireAuth: vi.fn() }) }))
@@ -53,6 +57,51 @@ describe('Task execution document', () => {
     expect(input).toHaveValue('Latest edit')
     finishFirst({ ...baseTask, title: 'First edit' })
     await waitFor(() => expect(mocks.update).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Latest edit' })))
+  })
+  it('does not bring a cleared reminder back when another edit is waiting to save', async () => {
+    let finishFirst!: (task: TaskItem) => void
+    mocks.update.mockImplementationOnce(() => new Promise<TaskItem>(resolve => { finishFirst = resolve }))
+    const scheduled = { ...baseTask, dueDate: '2030-01-01', reminderAt: 1893492000012 }
+    const props = { open: true, onClose: vi.fn(), onUpdated: vi.fn(), onDeleted: vi.fn() }
+    const view = render(<TaskDrawer {...props} task={scheduled} />)
+    const input = await screen.findByPlaceholderText('tasks.drawer.title')
+    fireEvent.change(input, { target: { value: 'First edit' } })
+    fireEvent.change(input, { target: { value: 'Latest edit' } })
+    view.rerender(<TaskDrawer {...props} task={{ ...baseTask, description: 'New summary' }} />)
+    finishFirst({ ...scheduled, title: 'First edit' })
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2))
+    const saved = mocks.update.mock.calls[1][0]
+    expect(saved.title).toBe('Latest edit')
+    expect(saved.reminderAt).toBeUndefined()
+    expect(saved.dueDate).toBeUndefined()
+    expect(screen.getByDisplayValue('New summary')).toBeInTheDocument()
+  })
+  it('keeps the last queued edit on the original task when switching drawers', async () => {
+    let finishFirst!: (task: TaskItem) => void
+    mocks.update.mockImplementationOnce(() => new Promise<TaskItem>(resolve => { finishFirst = resolve }))
+    const props = { onClose: vi.fn(), onUpdated: vi.fn(), onDeleted: vi.fn() }
+    const view = render(<TaskDrawer {...props} open task={baseTask} />)
+    const input = await screen.findByPlaceholderText('tasks.drawer.title')
+    fireEvent.change(input, { target: { value: 'First' } })
+    fireEvent.change(input, { target: { value: 'Final' } })
+    view.rerender(<TaskDrawer {...props} open={false} task={null} />)
+    view.rerender(<TaskDrawer {...props} open task={{ ...baseTask, id: 'other', title: 'Other' }} />)
+    finishFirst({ ...baseTask, title: 'First' })
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2))
+    expect(mocks.update.mock.calls[1][0]).toMatchObject({ id: baseTask.id, title: 'Final' })
+    expect(screen.getByPlaceholderText('tasks.drawer.title')).toHaveValue('Other')
+  })
+  it('keeps the space between words when a trimmed title comes back during typing', async () => {
+    const props = { open: true, onClose: vi.fn(), onUpdated: vi.fn(), onDeleted: vi.fn() }
+    mocks.update.mockImplementation(async task => ({ ...task, title: task.title.trim() }))
+    const view = render(<TaskDrawer {...props} task={baseTask} />)
+    const input = await screen.findByPlaceholderText('tasks.drawer.title')
+    fireEvent.change(input, { target: { value: 'Plan ' } })
+    await waitFor(() => expect(props.onUpdated).toHaveBeenCalled())
+    view.rerender(<TaskDrawer {...props} task={props.onUpdated.mock.calls[0][0]} />)
+    expect(input).toHaveValue('Plan ')
+    fireEvent.change(input, { target: { value: 'Plan trip' } })
+    await waitFor(() => expect(props.onUpdated).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Plan trip' })))
   })
   it('keeps direct metadata edits when typing continues during a pending save', async () => {
     let finishFirst!: (task: TaskItem) => void

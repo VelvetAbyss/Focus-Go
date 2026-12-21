@@ -82,6 +82,7 @@
 .task-detail-workspace .task-detail-kicker + .task-detail-title { display:none; }
 .task-detail-workspace .task-detail-summary { padding-bottom:22px; border-bottom:1px solid var(--rule); }
 .task-detail-workspace .task-detail-summary textarea { min-height:90px; background:transparent; font-family:var(--font-body); line-height:1.75; border:1px solid var(--rule); }
+.task-detail-workspace .task-detail-aside [data-slot="field"] { background:transparent; }
 .task-detail-workspace .task-detail-picker { min-height:36px; background:var(--paper-raised) !important; border-radius:6px; }
 .task-detail-workspace .task-detail-progress h2 { font-family:var(--font-body) !important; font-size:var(--fs-body) !important; }
 .task-detail-workspace .task-detail-progress textarea { font-family:var(--font-body) !important; }

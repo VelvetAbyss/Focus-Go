@@ -12,11 +12,11 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { ROUTES } from '../../app/routes/routes'
+import { buildTaskDetailRoute } from '../../app/routes/routes'
 import { tasksRepo } from '../../data/repositories/tasksRepo'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { emitTasksChanged } from './taskSync'
-import { reminderQueueStore, useReminderQueue } from './reminderQueueStore'
+import { reminderQueueStore, useReminderQueue, type QueuedReminder } from './reminderQueueStore'
 import { appIntlLocale } from '../../shared/i18n/format'
 import { formatClockMinutes, nextMorning, workStartMinutes } from './reminderSnooze'
 
@@ -26,32 +26,31 @@ const ONE_HOUR = 60 * 60 * 1000
 const ONE_DAY = 24 * 60 * 60 * 1000
 
 const TaskReminderModal = () => {
-  const { t, language } = useI18n()
   const queue = useReminderQueue()
+  const head = queue[0]
+  return head ? <ReminderDialog key={`${head.taskId}:${head.firedAt}`} head={head} total={queue.length} /> : null
+}
+
+const ReminderDialog = ({ head, total }: { head: QueuedReminder; total: number }) => {
+  const { t, language } = useI18n()
   const [busy, setBusy] = useState(false)
   const [snoozeOpen, setSnoozeOpen] = useState(false)
 
-  const head = queue[0] ?? null
-  const total = queue.length
   const totalLabel = useMemo(
     () => (total > 1 ? t('tasks.reminder.queueCounter', { current: 1, total }) : ''),
     [total, t],
   )
 
-  if (!head) return null
-
   const dismiss = () => {
-    reminderQueueStore.dismiss(head.taskId)
+    reminderQueueStore.dismiss(head.taskId, head.firedAt)
   }
 
-  const handleSnooze = async (deltaMs: number) => {
+  const handleSnooze = async (nextReminderAt: number) => {
     if (busy) return
     setBusy(true)
     try {
-      const nextReminderAt = Date.now() + deltaMs
-      const updated = { ...head.task, reminderAt: nextReminderAt, reminderFiredAt: undefined }
-      await tasksRepo.update(updated)
-      emitTasksChanged('reminder-snooze')
+      const updated = await tasksRepo.applyReminder(head.task, { type: 'snooze', until: nextReminderAt })
+      if (updated) emitTasksChanged('reminder-snooze')
       dismiss()
     } catch (error) {
       console.error('[TaskReminderModal] snooze failed', error)
@@ -64,7 +63,7 @@ const TaskReminderModal = () => {
     if (busy) return
     setBusy(true)
     try {
-      const updated = await tasksRepo.updateStatus(head.taskId, 'done')
+      const updated = await tasksRepo.applyReminder(head.task, { type: 'complete' })
       if (updated) playTaskStatusSound(head.task.status, updated.status)
       emitTasksChanged('reminder-mark-done')
       dismiss()
@@ -79,27 +78,32 @@ const TaskReminderModal = () => {
   const progressPreview = head.task.progressNote?.trim()
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? null : dismiss())}>
-      <DialogContent className="max-w-[440px]">
-        <DialogHeader>
-          <div className="flex items-center justify-between gap-2">
+    <Dialog open onOpenChange={(open) => (open || busy ? null : dismiss())}>
+      <DialogContent closeLabel={t('common.close')} className="max-w-[440px] grid-cols-1 p-5 sm:p-6">
+        <DialogHeader className="text-left">
+          <div className="flex min-w-0 items-center justify-between gap-2 pr-9">
             <DialogTitle className="flex items-center gap-2 text-base">
               <AlarmClock className="h-4 w-4 text-tone-warn" />
               {t('tasks.reminder.modalTitle')}
             </DialogTitle>
-            {totalLabel ? <span className="text-muted-foreground text-xs">{totalLabel}</span> : null}
+            {totalLabel ? <span className="text-muted-foreground shrink-0 text-xs">{totalLabel}</span> : null}
           </div>
-          <DialogDescription className="text-foreground mt-1 text-base font-semibold">
+          <DialogDescription className="text-foreground mt-1 text-base font-semibold [overflow-wrap:anywhere]">
             {head.task.title?.trim() || t('calendar.untitled')}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3 text-sm">
+        <div className="space-y-3 text-sm [overflow-wrap:anywhere] empty:hidden">
           {dueLabel ? (
             <p className="text-muted-foreground">
               <span className="font-semibold">{t('tasks.reminder.dueLabel')}{language === 'zh' ? '：' : ': '}</span>
               {new Date(`${dueLabel}T12:00:00`).toLocaleDateString(appIntlLocale(), { month: 'long', day: 'numeric', weekday: 'short' })}
               {head.task.reminderAt ? <span className="ml-2 opacity-70">· {t('tasks.quickAdd.reminder', { time: new Date(head.task.reminderAt).toLocaleTimeString(appIntlLocale(), { hour: '2-digit', minute: '2-digit', hour12: false }) })}</span> : null}
+            </p>
+          ) : null}
+          {!dueLabel && head.task.reminderAt ? (
+            <p className="text-muted-foreground">
+              {t('tasks.quickAdd.reminder', { time: new Date(head.task.reminderAt).toLocaleTimeString(appIntlLocale(), { hour: '2-digit', minute: '2-digit', hour12: false }) })}
             </p>
           ) : null}
           {progressPreview ? (
@@ -114,7 +118,7 @@ const TaskReminderModal = () => {
           ) : null}
         </div>
 
-        <DialogFooter className="flex-row flex-wrap justify-end gap-2 sm:justify-end">
+        <DialogFooter className="grid grid-cols-2 gap-2 sm:space-x-0 [&>*]:h-auto [&>*]:min-h-10 [&>*]:min-w-0 [&>*]:whitespace-normal [&>*]:px-2">
           <Popover open={snoozeOpen} onOpenChange={setSnoozeOpen}>
             <PopoverTrigger asChild>
               <Button type="button" variant="outline" size="sm" disabled={busy}>
@@ -122,7 +126,7 @@ const TaskReminderModal = () => {
                 <ChevronDown className="ml-1 h-3.5 w-3.5" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-44 p-1">
+            <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-44 overflow-y-auto p-1">
               {(
                 [
                   { ms: FIVE_MIN, label: t('tasks.reminder.snoozeFiveMin') },
@@ -134,7 +138,7 @@ const TaskReminderModal = () => {
                     const start = workStartMinutes()
                     const morning = nextMorning(new Date(), start)
                     return {
-                      ms: morning.at.getTime() - Date.now(),
+                      morningStart: start,
                       label: t(morning.today ? 'tasks.reminder.snoozeMorningToday' : 'tasks.reminder.snoozeMorningTomorrow', {
                         time: formatClockMinutes(start),
                       }),
@@ -148,7 +152,10 @@ const TaskReminderModal = () => {
                   className="hover:bg-muted w-full rounded-md px-2 py-1.5 text-left text-sm"
                   onClick={() => {
                     setSnoozeOpen(false)
-                    void handleSnooze(option.ms)
+                    const at = 'morningStart' in option
+                      ? nextMorning(new Date(), option.morningStart).at.getTime()
+                      : Date.now() + option.ms
+                    void handleSnooze(at)
                   }}
                 >
                   {option.label}
@@ -161,7 +168,7 @@ const TaskReminderModal = () => {
             {t('tasks.reminder.markDone')}
           </Button>
           <Button asChild type="button" variant="outline" size="sm">
-            <Link to={ROUTES.TASKS} onClick={dismiss}>
+            <Link to={buildTaskDetailRoute(head.taskId)} onClick={event => busy ? event.preventDefault() : dismiss()}>
               {t('tasks.reminder.openInTasks')}
             </Link>
           </Button>

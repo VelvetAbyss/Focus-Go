@@ -146,6 +146,7 @@ const taskItemSchema = baseEntitySchema.extend({
   endDate: z.string().optional(),
   reminderAt: z.number().optional(),
   reminderFiredAt: z.number().optional(),
+  reminderSnoozedUntil: z.number().optional(),
   tags: z.array(z.string()),
   subtasks: z.array(taskSubtaskSchema),
   taskNoteBlocks: z.array(taskNoteBlockSchema),

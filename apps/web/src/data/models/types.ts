@@ -163,6 +163,8 @@ export type TaskItem = BaseEntity & {
   endDate?: string
   reminderAt?: number
   reminderFiredAt?: number
+  /** A snooze is an exact time, independent of each device's advance notice. */
+  reminderSnoozedUntil?: number
   tags: string[]
   subtasks: TaskSubtask[]
   taskNoteBlocks: TaskNoteBlock[]
