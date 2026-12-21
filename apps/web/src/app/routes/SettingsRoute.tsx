@@ -715,6 +715,15 @@ const SettingsRoute = () => {
   const [discoveryResetDone, setDiscoveryResetDone] = useState(false)
   const discoveryReset = useDiscoveryReset()
   const importInputRef = useRef<HTMLInputElement | null>(null)
+
+  useLayoutEffect(() => {
+    // Wait for React to re-enable the trigger after the file check.
+    if (!backupError || checkingBackup) return
+    if (document.activeElement === document.body || document.activeElement === importInputRef.current) {
+      restoreButtonRef.current?.focus()
+    }
+  }, [backupError, checkingBackup])
+
   const {
     setLanguage,
     uiAnimationsEnabled,
@@ -1115,7 +1124,6 @@ const SettingsRoute = () => {
       setPendingImport({ fileName: file.name, payload: backup, takenAt: createdAt, backupCounts: counts, deviceCounts })
     } catch (error) {
       setBackupError(error instanceof IncompleteBackupError ? 'incomplete' : 'invalidFile')
-      requestAnimationFrame(() => restoreButtonRef.current?.focus())
     } finally {
       setCheckingBackup(false)
     }

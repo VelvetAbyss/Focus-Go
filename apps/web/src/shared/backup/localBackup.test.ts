@@ -89,6 +89,16 @@ describe('localBackup', () => {
     })).rejects.toThrow('Missing backup content')
   })
 
+  it('stops before download when cached content is shorter than the manifest promises', async () => {
+    const db = createDbAdapter({ tasks: [{ id: 'task', taskNoteContentMd: 'Keep this note' }] })
+    const backup = await exportLocalBackup({
+      db, storage: createStorageAdapter(), tableNames: ['tasks'], dbName: 'test', dbVersion: 49,
+    })
+    const blob = Object.values(backup.blobs)[0]
+    blob.dataBase64 = 'YQ=='
+    await expect(createBackupDownload(backup)).rejects.toThrow('Missing backup content')
+  })
+
   it('rebuilds task content references after a restored note was cleared', async () => {
     const db = createDbAdapter({ tasks: [{ id: 'task', taskNoteContentMd: '', bodyRefs: { taskNoteContentMd: 'stale' } }] })
     const backup = await exportLocalBackup({ db, storage: createStorageAdapter(), tableNames: ['tasks'], dbName: 'test', dbVersion: 49 })

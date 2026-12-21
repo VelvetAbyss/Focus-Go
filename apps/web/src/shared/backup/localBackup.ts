@@ -417,7 +417,9 @@ export const createBackupDownload = async (payload: LocalBackupPayload): Promise
   zip.file('manifest.json', JSON.stringify(payload.manifest, null, 2))
   zip.file('localStorage/settings.json', JSON.stringify(payload.localStorage, null, 2))
   for (const blob of Object.values(payload.blobs)) {
-    zip.file(`blobs/${blob.hash}.bin`, await encodeBackupBlobBytes(blob))
+    const bytes = await encodeBackupBlobBytes(blob)
+    if (bytes.byteLength !== payload.manifest.blobs[blob.hash]?.byteLength) throw new IncompleteBackupError()
+    zip.file(`blobs/${blob.hash}.bin`, bytes)
   }
   const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true })
   const url = URL.createObjectURL(blob)
