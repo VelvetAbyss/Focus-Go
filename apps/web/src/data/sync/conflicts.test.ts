@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { syncNoteMetadataDiffer } from './conflicts'
+import { generatedTitleLanguage, syncNoteMetadataDiffer } from './conflicts'
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -15,6 +15,23 @@ describe('sync conflict recovery copies', () => {
 
   afterEach(async () => {
     await db.delete({ disableAutoOpen: false })
+  })
+
+  it('ignores only initialization times on shared defaults', async () => {
+    const settings = { id: 'focus_settings', createdAt: 1, duration: 25 }
+    const sub = { id: 'subscription:local-user', createdAt: 1, tier: 'free', role: 'member' }
+    expect(syncDocumentsDiffer(settings, { ...settings, createdAt: 2 }, 'focusSettings')).toBe(false)
+    expect(syncDocumentsDiffer(settings, { ...settings, createdAt: 2, duration: 30 }, 'focusSettings')).toBe(true)
+    expect(syncDocumentsDiffer(settings, { ...settings, createdAt: 2 }, 'tasks')).toBe(true)
+    expect(await recordSyncConflict('a', 'userSubscriptions', sub, { ...sub, createdAt: 2 })).toBe(false)
+    expect(await recordSyncConflict('a', 'userSubscriptions', sub, { ...sub, createdAt: 2, tier: 'pro' })).toBe(true)
+  })
+  it('distinguishes actual preference changes and missing initialization from different seed times', () => {
+    const a = { id: 'synced_preferences', createdAt: 1, initialSeedCompletedAt: 1, language: 'zh' }
+    const b = { ...a, createdAt: 2, initialSeedCompletedAt: 2 }
+    expect(syncDocumentsDiffer(a, b, 'syncedPreferences')).toBe(false)
+    expect(syncDocumentsDiffer(a, { ...b, initialSeedCompletedAt: null }, 'syncedPreferences')).toBe(true)
+    expect(syncDocumentsDiffer(a, { ...b, language: 'en' }, 'syncedPreferences')).toBe(true)
   })
 
   it('keeps both divergent versions under the matching account and avoids duplicate alerts', async () => {
@@ -97,6 +114,26 @@ describe('sync conflict recovery copies', () => {
 
 
 describe('CRDT acknowledgement metadata', () => {
+  it('treats only titles generated from both bodies as part of the merged content', () => {
+    const sent = { id: 'note', title: 'First', contentMd: 'First', crdtState: 'first' }
+    const merged = { ...sent, title: 'First together', contentMd: 'First together', crdtState: 'merged' }
+    const base = { ...sent, title: 'Draft', contentMd: 'Draft', crdtState: 'initial' }
+    expect(generatedTitleLanguage(sent, merged, base)).toBe('en')
+    expect(generatedTitleLanguage(sent, merged)).toBeUndefined()
+    expect(syncNoteMetadataDiffer(sent, merged)).toBe(true)
+    expect(syncNoteMetadataDiffer(sent, merged, true)).toBe(false)
+    const rename = { ...base, title: 'Plan', contentMd: '# Plan' }
+    const previous = { ...rename, title: 'Draft' }
+    const heading = { ...merged, contentMd: '# Budget', title: 'Budget' }
+    expect(generatedTitleLanguage(rename, heading, previous)).toBeUndefined()
+    expect(generatedTitleLanguage(heading, rename, previous)).toBeUndefined()
+    expect(generatedTitleLanguage({ ...sent, title: 'Custom' }, merged, base)).toBeUndefined()
+    expect(generatedTitleLanguage(rename, heading, base)).toBe('en')
+    expect(syncNoteMetadataDiffer({ ...sent, title: 'Custom' }, merged)).toBe(true)
+    expect(syncNoteMetadataDiffer(sent, { ...merged, title: 'Custom' })).toBe(true)
+    expect(syncNoteMetadataDiffer(sent, { ...merged, deletedAt: 100 }, true)).toBe(true)
+    expect(syncNoteMetadataDiffer(sent, { ...merged, tags: ['work'] }, true)).toBe(true)
+  })
   it('keeps tags, pinning, collection and title pending even with identical CRDT state', () => {
     const sent = { id: 'note', title: 'Title', tags: [], pinned: false, collection: 'all-notes', crdtState: 'same', contentMd: 'body' }
     for (const change of [{ tags: ['new'] }, { pinned: true }, { collection: 'work' }, { title: 'New title' }]) {

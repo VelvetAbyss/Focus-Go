@@ -1,3 +1,4 @@
+import { getNoteListText } from '../../features/notes/model/noteListText'
 import { db } from '../db'
 import { notesRepo } from '../repositories/notesRepo'
 import type { NoteCollection } from '../models/types'
@@ -23,9 +24,20 @@ const stripInternalFields = (document: Record<string, unknown>) => {
   return result
 }
 
-const comparable = (document: Record<string, unknown>) => {
+const comparable = (document: Record<string, unknown>, entityType?: SyncEntityType) => {
   const result = stripInternalFields(document)
   delete result.updatedAt
+  // Two new devices independently initialize these singletons. Their local
+  // creation times do not describe the setting, role or subscription tier.
+  if (!result._deleted && (
+    (entityType === 'focusSettings' && result.id === 'focus_settings') ||
+    (entityType === 'userSubscriptions' && result.id === 'subscription:local-user')
+  )) delete result.createdAt
+  if (!result._deleted && entityType === 'syncedPreferences' && result.id === 'synced_preferences') {
+    delete result.createdAt
+    // Completion is a flag. Two devices never finish their first seed at the same millisecond.
+    if (typeof result.initialSeedCompletedAt === 'number' && result.initialSeedCompletedAt > 0) result.initialSeedCompletedAt = true
+  }
   // Body refs and note statistics are transport/derived representations. The
   // decoded content is authoritative; those fields must not create a conflict.
   if ('contentMd' in result || 'contentJson' in result) {
@@ -48,13 +60,30 @@ const stableStringify = (value: unknown): string => {
   return JSON.stringify(value) ?? 'null'
 }
 
-export const syncDocumentsDiffer = (left: Record<string, unknown>, right: Record<string, unknown>) =>
-  stableStringify(comparable(left)) !== stableStringify(comparable(right))
+export const syncDocumentsDiffer = (left: Record<string, unknown>, right: Record<string, unknown>, entityType?: SyncEntityType) =>
+  stableStringify(comparable(left, entityType)) !== stableStringify(comparable(right, entityType))
+
+// The editor derives an untitled note's title from its body. Only collapse a
+// title difference if both versions match that rule in the same language.
+export const generatedTitleLanguage = (
+  left: Record<string, unknown>, right: Record<string, unknown>, base?: Record<string, unknown>,
+) => {
+  // The linked-note panel also accepts independent renames, even to an H1.
+  // Without a common baseline there is no safe way to exclude a rename.
+  if (!base || left.title === right.title || left.contentMd === right.contentMd) return
+  if ([left, right].some(value => value.title !== base.title && value.contentMd === base.contentMd)) return
+  const matches = (value: Record<string, unknown>, language: 'zh' | 'en') =>
+    typeof value.contentMd === 'string' && typeof value.title === 'string' &&
+    value.title === getNoteListText({ title: '', contentMd: value.contentMd, excerpt: '' }, language).title
+  return (['en', 'zh'] as const).find(language => matches(left, language) && matches(right, language))
+}
 
 // CRDT inclusion can confirm a merged body, but cannot confirm unrelated
 // note metadata such as tags or pinning that has never reached the server.
-export const syncNoteMetadataDiffer = (left: Record<string, unknown>, right: Record<string, unknown>) => {
-  const metadata = (value: Record<string, unknown>) => ({ ...value, contentMd: '', contentJson: null, crdtState: undefined })
+export const syncNoteMetadataDiffer = (left: Record<string, unknown>, right: Record<string, unknown>, generated = false) => {
+  const metadata = (value: Record<string, unknown>) => ({
+    ...value, title: generated ? undefined : value.title, contentMd: '', contentJson: null, crdtState: undefined,
+  })
   return syncDocumentsDiffer(metadata(left), metadata(right))
 }
 
@@ -66,7 +95,7 @@ export const recordSyncConflict = async (
 ) => {
   const local = stripInternalFields(localDocument)
   const remote = stripInternalFields(remoteDocument)
-  if (!syncDocumentsDiffer(local, remote)) return false
+  if (!syncDocumentsDiffer(local, remote, entityType)) return false
   const entityId = String(local.id)
   const existing = await db.syncConflicts
     .where('accountId').equals(accountId)

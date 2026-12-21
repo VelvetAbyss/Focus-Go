@@ -1,4 +1,7 @@
 import * as Y from 'yjs'
+import type { NoteUpdateInput } from '@focus-go/core'
+import type { NoteItem } from '../models/types'
+import { getNoteListText } from '../../features/notes/model/noteListText'
 import { getSchema, type JSONContent } from '@tiptap/core'
 import { prosemirrorJSONToYXmlFragment, yDocToProsemirrorJSON } from '@tiptap/y-tiptap'
 import { createRichTextExtensions } from '../../features/notes/model/richTextExtensions'
@@ -101,4 +104,25 @@ export const mergeNoteCrdt = (local: Record<string, unknown>, remote: Record<str
     const projected = noteCrdtProjection(left)
     return { ...remote, ...projected, updatedAt: Math.max(Number(local.updatedAt) || 0, Number(remote.updatedAt) || 0) + 1 }
   } catch { return null } finally { left?.destroy(); right?.destroy() }
+}
+
+// A second tab can hold an older editor document even while offline. Compare
+// against the row inside its write transaction, before queuing the next push.
+export const mergeConcurrentNoteEdit = (current: NoteItem, patch: NoteUpdateInput) => {
+  const incoming = patch.contentMd
+  if (!current.crdtState || !patch.crdtState || current.crdtState === patch.crdtState
+    || typeof incoming !== 'string' || containsNoteCrdtState(patch.crdtState, current.crdtState)) return
+  const merged = mergeNoteCrdt({ ...current }, { ...patch })
+  if (!merged) return
+  const { contentMd, contentJson, crdtState } = merged
+  const language = (['en', 'zh'] as const).find(lang =>
+    getNoteListText({ title: '', contentMd: incoming, excerpt: '' }, lang).title === patch.title)
+  let title = patch.title ?? current.title
+  if (language) {
+    const previous = getNoteListText({ title: '', contentMd: current.contentMd, excerpt: '' }, language)
+    title = current.title && current.title !== previous.title
+      ? current.title
+      : getNoteListText({ title: '', contentMd, excerpt: '' }, language).title
+  }
+  return { contentMd, contentJson, crdtState, title }
 }

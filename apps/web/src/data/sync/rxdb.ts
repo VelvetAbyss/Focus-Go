@@ -11,7 +11,8 @@ import { syncApi } from './client'
 import { getAuth } from '../../store/auth'
 import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
 import { runDomainEventProjections } from '../events/projections'
-import { listOpenSyncConflicts, recordSyncConflict, syncDocumentsDiffer, syncNoteMetadataDiffer } from './conflicts'
+import { getNoteListText } from '../../features/notes/model/noteListText'
+import { generatedTitleLanguage, listOpenSyncConflicts, recordSyncConflict, syncDocumentsDiffer, syncNoteMetadataDiffer } from './conflicts'
 import type { DomainEvent } from '../models/types'
 import type { RxdbCheckpoint, RxdbPullDocument, RxdbPushRow, SyncEntityType, SyncPayload, SyncState, SyncStatus } from './types'
 
@@ -123,8 +124,8 @@ const collectionSchema = {
 } as const
 
 const createConflictHandler = (entityType: SyncEntityType) => ({
-  isEqual: (left: SyncDocument, right: SyncDocument) => !syncDocumentsDiffer(left, right),
-  resolve: async (input: { newDocumentState: SyncDocument; realMasterState: SyncDocument }) => {
+  isEqual: (left: SyncDocument, right: SyncDocument) => !syncDocumentsDiffer(left, right, entityType),
+  resolve: async (input: { newDocumentState: SyncDocument; realMasterState: SyncDocument; assumedMasterState?: SyncDocument }) => {
     if (rxdbResetRequested || !isCycleAccountCurrent()) throw new Error('Sync account changed')
     const accountId = getAuth()?.user?.id
     if (typeof accountId !== 'string' || !accountId) {
@@ -135,12 +136,15 @@ const createConflictHandler = (entityType: SyncEntityType) => ({
       const { mergeNoteCrdt } = await import('./noteCrdt')
       const merged = mergeNoteCrdt(input.newDocumentState, input.realMasterState)
       if (merged) {
-        const metadata = (value: SyncDocument) => Object.fromEntries(['tags', 'collection', 'pinned', 'title'].map(key => [key, value[key as keyof SyncDocument]]))
-        if (!recordsEqual(metadata(input.newDocumentState), metadata(input.realMasterState))) {
+        const language = generatedTitleLanguage(input.newDocumentState, input.realMasterState, input.assumedMasterState)
+        const resolved = language ? {
+          ...merged, title: getNoteListText({ title: '', contentMd: merged.contentMd, excerpt: '' }, language).title,
+        } : merged
+        if (syncNoteMetadataDiffer(input.newDocumentState, input.realMasterState, !!language)) {
           await recordSyncConflict(accountId, entityType, input.newDocumentState, input.realMasterState)
         }
-        if (await writeDexieEntity(entityType, merged as SyncDocument, input.newDocumentState)) dispatchSyncDataUpdated(entityType)
-        return merged as SyncDocument
+        if (await writeDexieEntity(entityType, resolved as SyncDocument, input.newDocumentState)) dispatchSyncDataUpdated(entityType)
+        return resolved as SyncDocument
       }
     }
     await recordSyncConflict(accountId, entityType, input.newDocumentState, input.realMasterState)
@@ -291,6 +295,16 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
     const merged: Record<string, unknown> = existing ? { ...existing, ...payload } : payload
     if (existing && recordsEqual(existing, merged)) return false
     await table.put(merged)
+    if (entityType === 'notes' && expectedLocal) {
+      // Keep the resolved note and its retry payload atomic. If uploading the
+      // merge fails after this transaction, the next cycle must acknowledge
+      // the resolved title and body, without retiring a later independent edit.
+      const pending = await db.pendingSyncChanges.where('[entityType+entityId]').equals([entityType, normalized.id]).last()
+      if (pending?.id && pending.op === 'upsert' && (!pending.accountId || pending.accountId === cycleAccountId)
+        && !syncDocumentsDiffer(pending.payload, expectedLocal)) {
+        await db.pendingSyncChanges.update(pending.id, { payload: merged as SyncPayload })
+      }
+    }
     baseline?.set(normalized.id, merged as SyncDocument)
     if (entityType === 'domainEvents') await runDomainEventProjections(merged as DomainEvent)
     return true
@@ -304,12 +318,37 @@ const writeDexieEntity = (entityType: SyncEntityType, document: SyncDocument, ex
     return writeDexieEntityUnprotected(entityType, document, expectedLocal)
   })
 
+// RxDB can advance its pull cursor before received$ finishes writing to Dexie.
+// Record IDs before returning the page, while a storage failure can still stop
+// that cursor. The resolved data stays in the account's RxDB, never in this list.
+const trackRemoteApplies = (entityType: SyncEntityType, ids: string[] | null, signal?: AbortSignal) =>
+  db.transaction('rw', db.syncState, async () => {
+    const state = await db.syncState.get('cloud-sync')
+    if (signal?.aborted || !state || !cycleAccountId || rxdbResetRequested || !isCycleAccountCurrent()) throw new Error('Sync account changed')
+    const pending = { ...state.pendingRemoteApplies }
+    const previous = pending[entityType]
+    if (previous && previous.accountId !== cycleAccountId) throw new Error('Local recovery belongs to another account')
+    if (ids) {
+      pending[entityType] = { accountId: cycleAccountId, ids: [...new Set([...(previous?.ids ?? []), ...ids])] }
+    } else {
+      delete pending[entityType]
+    }
+    await db.syncState.update('cloud-sync', {
+      pendingRemoteApplies: pending,
+      pendingRemoteRecordCount: Object.values(pending).reduce((count, item) => count + item.ids.length, 0),
+    })
+  })
+
 const seedCollectionFromDexie = async (entityType: SyncEntityType, collection: RxCollection<SyncDocument>) => {
+  const recovery = (await db.syncState.get('cloud-sync'))?.pendingRemoteApplies?.[entityType]
+  if (recovery && recovery.accountId !== getAuth()?.user?.id) throw new Error('Local recovery belongs to another account')
+  const retryIds = new Set(recovery?.ids)
   const rows = await db.table(SYNC_ENTITY_TABLES[entityType]).toArray()
   cycleBaselines.set(entityType, new Map(rows.map(row => [row.id, row])))
-  if (rows.length === 0) return
   const missingOrStaleRows: SyncDocument[] = []
   for (const row of rows) {
+    // A failed local delete must not resurrect the old row over the RxDB tombstone.
+    if (retryIds.has(row.id)) continue
     const local = { ...(row as SyncPayload), _deleted: false } as SyncDocument
     const queued = await collection.findOne(local.id).exec()
     if (!queued) {
@@ -322,6 +361,7 @@ const seedCollectionFromDexie = async (entityType: SyncEntityType, collection: R
     }
   }
   if (missingOrStaleRows.length > 0) await collection.bulkUpsert(missingOrStaleRows)
+  return retryIds
 }
 
 const pullHandler = async (entityType: SyncEntityType, checkpoint: RxdbCheckpoint | undefined, batchSize: number) => {
@@ -359,7 +399,8 @@ const pullHandler = async (entityType: SyncEntityType, checkpoint: RxdbCheckpoin
   }
 }
 
-const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>) => {
+const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>, signal: AbortSignal,
+  deferred: Map<string, SyncDocument>) => {
   if (!isCycleAccountCurrent()) throw new Error('Sync account changed')
   // Snapshot operation IDs before the request: a later edit must never be ACKed
   // merely because a previous state of the same record reached the cloud.
@@ -400,6 +441,7 @@ const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>)
     rows: encodedRows,
     blobs: Array.from(blobMap.values()),
   })
+  if (signal.aborted || !isCycleAccountCurrent()) throw new Error('Sync account changed')
   const conflictBlobMap = createBlobMap(response.blobs)
   const conflicts: SyncDocument[] = []
   await Promise.all(
@@ -420,7 +462,14 @@ const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>)
   if (conflicts.length !== response.conflicts.length) throw new Error(`Invalid ${entityType} conflict; outbox retained for retry`)
   for (const row of rows) {
     const conflict = conflicts.find(document => document.id === row.newDocumentState.id)
-    if (conflict && entityType !== 'notes') {
+    if (signal.aborted || !isCycleAccountCurrent()) throw new Error('Sync account changed')
+    if (conflict && entityType === 'notes') {
+      // A rejected push is not an acknowledgment. Wait for the resolver to
+      // persist the merge or recovery copy and for local writes to finish.
+      deferred.set(row.newDocumentState.id, row.newDocumentState)
+      continue
+    }
+    if (conflict) {
       const accountId = getAuth()?.user?.id
       if (!accountId) throw new Error('Cannot preserve sync conflict without an account ID')
       await recordSyncConflict(accountId, entityType, row.newDocumentState, conflict)
@@ -435,7 +484,7 @@ const acknowledgeOutbox = async (entityType: SyncEntityType, document: SyncDocum
     const matching = []
     for (const change of outbox.filter(change => change.entityId === document.id)) {
       const original = { ...change.payload, _deleted: change.op === 'delete', ...(change.op === 'delete' ? { deletedAt: change.deletedAt } : {}) }
-      let included = !syncDocumentsDiffer(original, document)
+      let included = !syncDocumentsDiffer(original, document, entityType)
       const source = (change.payload as Record<string, unknown>).crdtState
       const target = (document as Record<string, unknown>).crdtState
       if (!included && entityType === 'notes' && change.op !== 'delete' && !document._deleted && typeof source === 'string' && typeof target === 'string') {
@@ -451,7 +500,10 @@ const acknowledgeOutbox = async (entityType: SyncEntityType, document: SyncDocum
 
 const syncEntity = async (entityType: SyncEntityType) =>
   withCollection(entityType, async (collection) => {
-    await seedCollectionFromDexie(entityType, collection)
+    const controller = new AbortController()
+    const retryIds = await seedCollectionFromDexie(entityType, collection)
+    let hasPulls = retryIds.size > 0
+    const deferredNotes = new Map<string, SyncDocument>()
     const outboxAtStart = (await db.pendingSyncChanges.toArray()).filter(change => change.entityType === entityType)
     const replication = replicateRxCollection<SyncDocument, RxdbCheckpoint>({
       // v2 starts a fresh pull cursor so existing clients move from device
@@ -469,25 +521,32 @@ const syncEntity = async (entityType: SyncEntityType) =>
       retryTime: 60_000,
       pull: {
         batchSize: RXDB_SYNC_BATCH_SIZE,
-        handler: (checkpoint: RxdbCheckpoint | undefined, batchSize: number) => pullHandler(entityType, checkpoint, batchSize),
+        handler: async (checkpoint: RxdbCheckpoint | undefined, batchSize: number) => {
+          const page = await pullHandler(entityType, checkpoint, batchSize)
+          if (page.documents.length) {
+            const ids = page.documents.map(document => document.id)
+            await trackRemoteApplies(entityType, ids, controller.signal)
+            for (const id of ids) retryIds.add(id)
+            hasPulls = true
+          }
+          return page
+        },
       },
       push: {
         batchSize: RXDB_SYNC_BATCH_SIZE,
-        handler: (rows: Array<RxdbPushRow>) => pushHandler(entityType, rows),
+        handler: (rows: Array<RxdbPushRow>) => pushHandler(entityType, rows, controller.signal, deferredNotes),
       },
     } as never)
 
     const pendingWrites: Promise<boolean>[] = []
-    let receivedDocumentCount = 0
-    const receivedSub = replication.received$.subscribe({
-      next: (document) => {
-        receivedDocumentCount++
-        const write = writeDexieEntity(entityType, document as SyncDocument)
-        // Observe rejection immediately while replication is still running; report it below.
-        void write.catch(() => {})
-        pendingWrites.push(write)
-      },
-    })
+    const queueLocalWrite = (document: SyncDocument) => {
+      retryIds.delete(document.id)
+      const write = writeDexieEntity(entityType, document)
+      // Observe rejection immediately while replication is still running; report it below.
+      void write.catch(() => {})
+      pendingWrites.push(write)
+    }
+    const receivedSub = replication.received$.subscribe({ next: queueLocalWrite })
     const sentSub = replication.sent$.subscribe({
       next: () => {
         void buildStatePatch({ lastPushedAt: now() }).catch(() => {})
@@ -514,11 +573,20 @@ const syncEntity = async (entityType: SyncEntityType) =>
         errorPromise,
         timeoutPromise,
       ])
+      if (retryIds.size) {
+        // A crash can happen before or after RxDB commits a page. Let replication
+        // catch up first, then use its conflict-resolved value, including tombstones.
+        const missing = [...retryIds]
+        const documents = await collection.storageInstance.findDocumentsById(missing, true)
+        if (documents.length !== missing.length) throw new Error(`Local ${entityType} recovery incomplete`)
+        for (const document of documents) queueLocalWrite(document)
+      }
       for (const id of new Set(outboxAtStart.map(change => change.entityId))) {
         const confirmed = await collection.findOne(id).exec()
         if (confirmed) await acknowledgeOutbox(entityType, confirmed.toJSON() as SyncDocument, outboxAtStart)
       }
     } finally {
+      controller.abort()
       if (timeoutId) globalThis.clearTimeout(timeoutId)
       receivedSub.unsubscribe()
       sentSub.unsubscribe()
@@ -539,18 +607,25 @@ const syncEntity = async (entityType: SyncEntityType) =>
       if (!rxdbResetRequested && writeResults.some((result) => result.status === 'fulfilled' && result.value)) {
         dispatchSyncDataUpdated(entityType)
       }
-      if (!rxdbResetRequested && receivedDocumentCount > 0) {
+      if (!rxdbResetRequested && !localWriteFailed && pendingWrites.length > 0) {
         await buildStatePatch({ lastPulledAt: now(), missingBlobPull: false }).catch(() => {})
       }
       await Promise.race([replication.cancel(), timeoutAfter(2_000)])
       cycleBaselines.delete(entityType)
     }
     if (!rxdbResetRequested && localWriteFailed) throw new Error(`Local ${entityType} save failed; cloud confirmation withheld`)
+    if (rxdbResetRequested) return
+    if (hasPulls) await trackRemoteApplies(entityType, null)
+    for (const note of deferredNotes.values()) await acknowledgeOutbox(entityType, note, outboxAtStart)
   })
 
 const handoffPendingSyncChanges = async () => {
   const accountId = getAuth()?.user?.id
   if (!accountId) return
+  const recovery = (await db.syncState.get('cloud-sync'))?.pendingRemoteApplies
+  if (Object.values(recovery ?? {}).some(item => item.accountId !== accountId)) {
+    throw new Error('Local recovery belongs to another account')
+  }
   const changes = await pendingForAccount(accountId)
   const latest = new Map(changes.map(change => [`${change.entityType}/${change.entityId}`, change]))
   for (const { id, entityType, op, payload, deletedAt } of latest.values()) {
@@ -561,7 +636,7 @@ const handoffPendingSyncChanges = async () => {
       await collection.upsert({
         ...source,
         updatedAt: timestamp,
-        deletedAt: op === 'delete' ? timestamp : undefined,
+        ...(op === 'delete' ? { deletedAt: timestamp } : {}),
         _deleted: op === 'delete',
       })
     })
@@ -608,6 +683,8 @@ export const runRxdbSyncCycle = async (requestedEntities?: SyncEntityType[]) =>
     // open more than RXDB_SYNC_PARALLEL_LIMIT databases at once while still
     // keeping all workers busy.
     const dirty = (await db.pendingSyncChanges.toArray()).map(change => change.entityType)
+    const recovery = (await db.syncState.get('cloud-sync'))?.pendingRemoteApplies
+    for (const type of SYNC_ENTITY_TYPES) if (recovery?.[type]) dirty.push(type)
     const queue = requestedEntities
       ? [...new Set([...requestedEntities, ...dirty])].filter(entity => SYNC_ENTITY_TYPES.includes(entity))
       : [...SYNC_ENTITY_TYPES]
@@ -653,7 +730,7 @@ export const runRxdbSyncCycle = async (requestedEntities?: SyncEntityType[]) =>
     await setStatus('idle')
     const pending = await db.pendingSyncChanges.count()
     const state = await db.syncState.get('cloud-sync')
-    if (isCycleAccountCurrent() && pending === 0 && !state?.pendingBlobPush && !state?.missingBlobPull
+    if (isCycleAccountCurrent() && pending === 0 && !state?.pendingRemoteRecordCount && !state?.pendingBlobPush && !state?.missingBlobPull
       && (!requestedEntities || (state?.lastCloudConfirmedAt && state.cloudConfirmedAccountId === accountId))) {
       await buildStatePatch({ lastCloudConfirmedAt: now(), cloudConfirmedAccountId: accountId })
     }
@@ -673,7 +750,7 @@ export const enqueueRxdbSyncChange = async <T extends SyncEntityType>(
       await collection.upsert({
         ...(payload as SyncPayload),
         updatedAt: timestamp,
-        deletedAt: op === 'delete' ? timestamp : undefined,
+        ...(op === 'delete' ? { deletedAt: timestamp } : {}),
         _deleted: op === 'delete',
       })
     })

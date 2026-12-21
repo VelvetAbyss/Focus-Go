@@ -287,6 +287,7 @@ test('Chinese narrow dark conflict recovery works with keyboard and reduced moti
       )
     })
     await page.reload()
+    await page.getByRole('button', { name: '全部', exact: true }).press('Enter')
     await page.getByRole('tab', { name: /数据/ }).click()
     const compare = page.getByText('对照两份内容', { exact: true })
     await compare.focus()
@@ -622,11 +623,19 @@ test('data safety: expired session pauses once and same-account sign-in uploads 
     await expect(page.getByText('Your session has expired. Sync is paused and local changes are preserved. Sign in to the same account to resume.', { exact: true })).toBeVisible()
     expect(await page.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.tasks.get(id))?.title, task.id)).toBe(task.title)
     await expect.poll(() => page.evaluate(async () => (await import('/src/data/db/index.ts')).db.pendingSyncChanges.count())).toBeGreaterThan(0)
+    await page.getByTestId('sync-status-trigger').click()
+    const status = page.locator('.sidebar-sync__popover')
+    await expect(status).toContainText('Sign in to the same account')
+    await expect(status).toContainText('pending')
+    await expect(status).not.toContainText('automatic retry', { ignoreCase: true })
+    await expect(status.getByRole('button', { name: 'Retry upload' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
     const stoppedAt = syncRequests
     await page.evaluate(() => { window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus')) })
     await page.waitForTimeout(1500)
     expect(syncRequests).toBe(stoppedAt)
-    await page.getByRole('button', { name: 'Sign in again', exact: true }).click()
+    await page.getByTestId('sync-status-trigger').click()
+    await status.getByRole('button', { name: 'Sign in again' }).press('Enter')
     const login = page.locator('.login-modal')
     await login.locator('input[autocomplete="username"]').fill(credentials.email)
     await login.locator('input[autocomplete="current-password"]').fill(credentials.password)
@@ -697,5 +706,218 @@ test('data safety: large notes cross a 1 MiB proxy limit and preserve pending co
       return { same: restored.contentMd === (await db.notes.get(id))?.contentMd, pending: (await db.pendingSyncChanges.toArray()).some(change => change.entityId === id) }
     }, noteId)).toEqual({ same: true, pending: false })
     expect(Math.max(...sizes)).toBeLessThan(1024 * 1024)
+  } finally { await context.close() }
+})
+
+test('data safety: a failed push retains the latest edit and retry delivers it once', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const credentials = { email: `retry-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookie = await authRequest('sign-up/email', { ...credentials, name: 'Retry Test' })
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addCookies([cookie])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    await page.goto('/tasks')
+    const status = page.getByTestId('sync-safety-status')
+    await expect(status).toContainText('Cloud confirmed', { timeout: 45000 })
+    const confirmed = () => page.evaluate(async () =>
+      (await (await import('/src/data/db/index.ts')).db.syncState.get('cloud-sync'))?.lastCloudConfirmedAt)
+    let rejected = 0
+    let offline = true
+    await page.route('**/sync/rxdb/push', route => {
+      if (offline && route.request().method() === 'POST' && route.request().postDataJSON().entityType === 'tasks') {
+        rejected++
+        return route.fulfill({ status: 503, json: { message: 'Temporary failure' } })
+      }
+      return route.continue()
+    })
+    const task = await page.evaluate(async () => {
+      const { createDexieDatabaseService } = await import('/src/data/services/DexieDatabaseService.ts')
+      return createDexieDatabaseService().tasks.add({ title: 'First edit', description: '', status: 'todo', priority: null, tags: [], subtasks: [] })
+    })
+    await expect.poll(() => rejected, { timeout: 30000 }).toBeGreaterThan(0)
+    await expect(status).toContainText('Sync failed')
+    const previous = await confirmed()
+    await page.evaluate(async task => {
+      const { createDexieDatabaseService } = await import('/src/data/services/DexieDatabaseService.ts')
+      await createDexieDatabaseService().tasks.update({ ...task, title: 'Last edit' })
+    }, task)
+    await expect(status).toContainText('pending')
+    await page.getByTestId('sync-status-trigger').click()
+    await expect(page.locator('.sidebar-sync__popover')).toContainText('Saved on device')
+    expect(await confirmed()).toBe(previous)
+    const retried = page.waitForRequest(request => request.url().endsWith('/sync/rxdb/push')
+      && request.method() === 'POST' && request.postDataJSON().entityType === 'tasks', { timeout: 10000 })
+    offline = false
+    await Promise.all([retried, page.getByRole('button', { name: 'Retry upload' }).click()])
+    await expect(status).toContainText('Cloud confirmed', { timeout: 45000 })
+    expect(await confirmed()).toBeGreaterThan(previous!)
+    const result = await page.evaluate(async id => {
+      const { db } = await import('/src/data/db/index.ts')
+      const { syncApi } = await import('/src/data/sync/client.ts')
+      const remote = await syncApi.rxdbPull({ entityType: 'tasks', checkpoint: null, limit: 100 })
+      return {
+        cloud: remote.documents.filter(row => row.id === id).map(row => row.title),
+        local: (await db.tasks.get(id))?.title,
+        pending: await db.pendingSyncChanges.count(),
+      }
+    }, task.id)
+    expect(result).toEqual({ cloud: ['Last edit'], local: 'Last edit', pending: 0 })
+  } finally { await context.close() }
+})
+
+test('data safety: trash and restore reach a second browser as reversible changes', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const credentials = { email: `trash-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookieA = await authRequest('sign-up/email', { ...credentials, name: 'Trash Sync Test' })
+  const cookieB = await authRequest('sign-in/email', credentials)
+  const first = await browser.newContext({ serviceWorkers: 'block' })
+  const second = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await first.addCookies([cookieA])
+    await second.addCookies([cookieB])
+    const [a, b] = await Promise.all([first.newPage(), second.newPage()])
+    for (const page of [a, b]) {
+      await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+      await page.goto('/tasks')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    }
+    const ids = await a.evaluate(async () => {
+      const { createDexieDatabaseService } = await import('/src/data/services/DexieDatabaseService.ts')
+      const { notes, diary } = createDexieDatabaseService()
+      const note = await notes.create()
+      await notes.update(note.id, { title: 'Keep this note' })
+      const entry = await diary.add({ dateKey: '2026-12-21', entryAt: Date.now(), contentMd: 'Keep this entry', tags: [] })
+      return { note: note.id, entry: entry.id }
+    })
+    const check = async (trashed: boolean) => {
+      await a.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['notes', 'diaryEntries']))
+      await expect.poll(() => b.evaluate(async ({ note, entry }) => {
+        const { runRxdbSyncCycle } = await import('/src/data/sync/rxdb.ts')
+        await runRxdbSyncCycle(['notes', 'diaryEntries'])
+        const { db } = await import('/src/data/db/index.ts')
+        const n = await db.notes.get(note)
+        const d = await db.diaryEntries.get(entry)
+        return [n?.title, d?.contentMd, !!n?.deletedAt, !!d?.deletedAt]
+      }, ids), { timeout: 25000 }).toEqual(['Keep this note', 'Keep this entry', trashed, trashed])
+    }
+    await check(false)
+    await a.evaluate(async ({ note, entry }) => {
+      const { notes, diary } = (await import('/src/data/services/DexieDatabaseService.ts')).createDexieDatabaseService()
+      await notes.softDelete(note)
+      await diary.softDeleteById(entry)
+    }, ids)
+    await check(true)
+    await a.evaluate(async ({ note, entry }) => {
+      const { notes, diary } = (await import('/src/data/services/DexieDatabaseService.ts')).createDexieDatabaseService()
+      await notes.restore(note)
+      await diary.restoreById(entry)
+    }, ids)
+    await check(false)
+    await expect.poll(() => a.evaluate(async () => (await import('/src/data/db/index.ts')).db.pendingSyncChanges.count())).toBe(0)
+  } finally { await Promise.all([first.close(), second.close()]) }
+})
+
+test('data safety: a failed device write is recovered after reloading without a second edit', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const credentials = { email: `recovery-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookieA = await authRequest('sign-up/email', { ...credentials, name: 'Write Recovery Test' })
+  const cookieB = await authRequest('sign-in/email', credentials)
+  const first = await browser.newContext({ serviceWorkers: 'block' })
+  const second = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await first.addCookies([cookieA])
+    await second.addCookies([cookieB])
+    const [a, b] = await Promise.all([first.newPage(), second.newPage()])
+    for (const page of [a, b]) {
+      await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+      await page.goto('/tasks')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    }
+    const title = 'Recover this task after reload'
+    // Simulate a full device only at the final app write. The real RxDB
+    // checkpoint and recovery marker must survive destroying this page.
+    await b.evaluate(async title => {
+      const { db } = await import('/src/data/db/index.ts')
+      const put = db.tasks.put.bind(db.tasks)
+      db.tasks.put = (row, key) => {
+        if (row.title === title) throw new DOMException('Simulated storage limit', 'QuotaExceededError')
+        return put(row, key)
+      }
+    }, title)
+    const id = await a.evaluate(async title => {
+      const { createDexieDatabaseService } = await import('/src/data/services/DexieDatabaseService.ts')
+      const task = await createDexieDatabaseService().tasks.add({ title, status: 'todo', priority: null, tags: [], subtasks: [] })
+      await (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['tasks'])
+      return task.id
+    }, title)
+    const status = b.getByTestId('sync-safety-status')
+    await expect(status).toContainText('not yet saved on this device', { timeout: 30000 })
+    await expect(status).not.toContainText('Cloud confirmed')
+    const read = () => b.evaluate(async id => {
+      const { db } = await import('/src/data/db/index.ts')
+      const state = await db.syncState.get('cloud-sync')
+      return { title: (await db.tasks.get(id))?.title ?? null, pending: !!state?.pendingRemoteApplies?.tasks?.ids.includes(id) }
+    }, id)
+    expect(await read()).toEqual({ title: null, pending: true })
+    await b.getByTestId('sync-status-trigger').click()
+    await expect(b.getByRole('button', { name: 'Retry sync' })).toBeVisible()
+    await b.reload()
+    await expect.poll(read, { timeout: 45000 }).toEqual({ title, pending: false })
+    await expect(status).toContainText('Cloud confirmed', { timeout: 45000 })
+    await expect(b.getByText(title, { exact: true }).first()).toBeVisible()
+  } finally { await Promise.all([first.close(), second.close()]) }
+})
+
+test('data safety: two tabs in one offline browser retain both edits after reconnect and reload', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const credentials = { email: `tabs-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }
+  const cookie = await authRequest('sign-up/email', { ...credentials, name: 'Same Browser Test' })
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addCookies([cookie])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const [a, b] = await Promise.all([context.newPage(), context.newPage()])
+    await a.goto('/note')
+    await a.getByRole('button', { name: 'New note' }).first().click()
+    const first = a.locator('.note-editor .ProseMirror')
+    await first.fill('Shared baseline')
+    const id = new URL(a.url()).searchParams.get('note')!
+    const read = (page: typeof a) => page.evaluate(async id => {
+      const { db } = await import('/src/data/db/index.ts')
+      const { isNoteCrdtSnapshot } = await import('/src/data/sync/noteCrdt.ts')
+      const note = await db.notes.get(id)
+      const pending = (await db.pendingSyncChanges.toArray()).filter(row => row.entityId === id).length
+      return { body: note?.contentMd, valid: !!note && isNoteCrdtSnapshot(note), pending }
+    }, id)
+    await expect.poll(async () => (await read(a)).valid).toBe(true)
+    await a.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle())
+    await b.goto(`/note?note=${id}`)
+    const second = b.locator('.note-editor .ProseMirror')
+    await expect(second).toContainText('Shared baseline')
+    await expect.poll(async () => (await read(b)).valid).toBe(true)
+    await context.setOffline(true)
+    await first.click()
+    await first.press('ControlOrMeta+Home')
+    await first.pressSequentially('AAAA ')
+    await expect.poll(async () => (await read(a)).body).toContain('AAAA')
+    await second.click()
+    await second.press('ControlOrMeta+End')
+    await second.pressSequentially(' BBBB')
+    await expect.poll(async () => (await read(b)).body).toContain('BBBB')
+    const offline = await read(b)
+    expect(offline.pending).toBeGreaterThan(0)
+    expect(offline.body).toContain('AAAA')
+    await context.setOffline(false)
+    await expect.poll(async () => (await read(a)).pending, { timeout: 30000 }).toBe(0)
+    await b.reload()
+    await expect(second).toContainText('Shared baseline')
+    const saved = await read(b)
+    expect(saved).toEqual({ body: offline.body, valid: true, pending: 0 })
+    for (const mark of ['AAAA', 'BBBB', 'Shared baseline']) {
+      expect(saved.body?.split(mark)).toHaveLength(2)
+      await expect(second).toContainText(mark)
+    }
   } finally { await context.close() }
 })
