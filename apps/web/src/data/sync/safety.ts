@@ -1,3 +1,4 @@
+import { unsavedDiaryEdits } from '../../features/diary/unsavedDiaryEdits'
 import { unsavedNoteEdits } from '../../features/notes/model/unsavedNoteEdits'
 import { db } from '../db'
 import { getAuth } from '../../store/auth'
@@ -38,6 +39,9 @@ export const assertLocalDataSafeToRemove = async (allOwners = false) => {
     || safety.state?.status === 'syncing' || safety.state?.status === 'blocked') throw new LocalDataNotSafeError()
   // A closed editor can leave a newer draft only in localStorage. Clearing
   // its source row would break recovery even with an empty upload queue.
+  for (const edit of unsavedDiaryEdits.list(allOwners)) {
+    if (edit.patch.guard || await db.diaryEntries.get(edit.id)) throw new LocalDataNotSafeError()
+  }
   for (const edit of unsavedNoteEdits.list()) {
     const copy = edit.patch.linkedBase?.targetCopyId
     if (await db.notes.get(edit.id) || (copy && await db.notes.get(copy))) throw new LocalDataNotSafeError()

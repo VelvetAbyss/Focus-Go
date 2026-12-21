@@ -1,3 +1,4 @@
+import { DIARY_DRAFT_CHANGED, isDiaryJournal, unsavedDiaryEdits } from '../../features/diary/unsavedDiaryEdits'
 import { liveQuery } from 'dexie'
 import { useEffect, useState } from 'react'
 import { readSyncSafety, type SyncSafety } from './safety'
@@ -7,6 +8,23 @@ export const useSyncSafety = () => {
   const [failed, setFailed] = useState(false)
   const [online, setOnline] = useState(() => navigator.onLine)
   const [now, setNow] = useState(Date.now)
+  const [diaryPending, setDiaryPending] = useState(() => unsavedDiaryEdits.list().some(edit => !!edit.patch.guard))
+  useEffect(() => {
+    // Do not flash an alert for the short handoff to a normal local write.
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => setDiaryPending(unsavedDiaryEdits.list().some(edit => !!edit.patch.guard)), 150)
+    }
+    const onStorage = (event: StorageEvent) => { if (!event.key || isDiaryJournal(event.key)) refresh() }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener(DIARY_DRAFT_CHANGED, refresh)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener(DIARY_DRAFT_CHANGED, refresh)
+      clearTimeout(timer)
+    }
+  }, [])
   useEffect(() => {
     let subscription: { unsubscribe: () => void } | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -27,5 +45,5 @@ export const useSyncSafety = () => {
       clearInterval(timer)
     }
   }, [])
-  return { safety, failed, online, now }
+  return { safety, failed, online, now, diaryPending }
 }

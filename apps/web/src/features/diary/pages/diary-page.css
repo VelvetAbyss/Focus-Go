@@ -854,3 +854,28 @@ html[data-theme='dark'] .diary-font-controls__import-btn {
   .diary-page__meta-hero { padding: 0; }
   .diary-page__meta-subline { margin-top: 4px; }
 }
+
+.diary-page__recovery {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px clamp(12px, 3vw, 32px);
+  border-bottom: 1px solid var(--rule);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+.diary-page__recovery span { flex: 1; }
+.diary-page__recovery button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 36px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.diary-page__recovery button:hover { text-decoration: underline; }
