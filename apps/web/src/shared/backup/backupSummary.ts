@@ -10,6 +10,12 @@ export const BACKUP_SUMMARY_KINDS = [
   { kind: 'focus', table: TABLES.focusSessions },
   { kind: 'habits', table: TABLES.habits },
   { kind: 'spends', table: TABLES.spends },
+  { kind: 'trips', table: TABLES.trips },
+  { kind: 'tripAttachments', table: TABLES.tripAttachments },
+  { kind: 'books', table: TABLES.books },
+  { kind: 'customers', table: TABLES.crmCustomers },
+  { kind: 'deals', table: TABLES.crmDeals },
+  { kind: 'activities', table: TABLES.crmActivities },
 ] as const
 
 export type BackupSummaryKind = (typeof BACKUP_SUMMARY_KINDS)[number]['kind']
@@ -30,17 +36,20 @@ export const countRows = (tables: Record<string, unknown[] | undefined>): Backup
 export const summarizeBackup = (payload: ParsedLocalBackup): { createdAt: number | null; counts: BackupCounts } => {
   const source = 'manifest' in payload ? payload.manifest : payload
   return {
-    createdAt: typeof source.createdAt === 'number' ? source.createdAt : null,
+    createdAt: Number.isFinite(new Date(source.createdAt).getTime()) && source.createdAt > 0 ? source.createdAt : null,
     counts: countRows(source.db.tables as Record<string, unknown[]>),
   }
 }
 
-type CountableDatabase = { table: (name: string) => { toArray: () => Promise<unknown[]> } }
+type CountableDatabase = { table: (name: string) => { toArray: () => Promise<unknown[]>; count?: () => Promise<number> } }
 
 /** The same counts for what is on this device now. */
 export const countLocalData = async (database: CountableDatabase): Promise<BackupCounts> => {
-  const entries = await Promise.all(
-    BACKUP_SUMMARY_KINDS.map(async ({ table }) => [table, await database.table(table).toArray()] as const),
-  )
-  return countRows(Object.fromEntries(entries))
+  const entries = await Promise.all(BACKUP_SUMMARY_KINDS.map(async ({ kind, table }) => {
+    const source = database.table(table)
+    // Count attachment keys without reading every file into memory.
+    if (table === TABLES.tripAttachments && source.count) return [kind, await source.count()] as const
+    return [kind, (await source.toArray()).filter(isLive).length] as const
+  }))
+  return Object.fromEntries(entries) as BackupCounts
 }

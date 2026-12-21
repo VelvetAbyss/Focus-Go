@@ -1,6 +1,9 @@
+import 'fake-indexeddb/auto'
+import Dexie from 'dexie'
+import { installSyncCapture } from '../../data/sync/capture'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
-import { createBackupDownload, exportLocalBackup, importLocalBackup, type LocalBackupDatabaseAdapter, type LocalBackupStorageAdapter } from './localBackup'
+import { createBackupDownload, createTableDatabaseAdapter, exportLocalBackup, importLocalBackup, readBackupFile, type LocalBackupDatabaseAdapter, type LocalBackupStorageAdapter } from './localBackup'
 import { PERSONAL_API_KEY_STORAGE_KEYS } from '../integrations/personalApiKeys'
 
 const createDbAdapter = (tables: Record<string, unknown[]> = {}): LocalBackupDatabaseAdapter & { tables: Record<string, unknown[]> } => ({
@@ -24,6 +27,93 @@ const createStorageAdapter = (entries: Record<string, string> = {}): LocalBackup
 })
 
 describe('localBackup', () => {
+  it.each([
+    { unknown: [{ id: 'future' }] },
+    { tasks: 'broken' },
+    { tasks: [null] },
+    { tasks: [{}] },
+    { tasks: [{ id: 'duplicate' }, { id: 'duplicate' }] },
+  ])('rejects unusable tables before replacing local data: %j', async (tables) => {
+    const db = createDbAdapter({ tasks: [{ id: 'original' }] })
+    const storage = createStorageAdapter({ theme: 'dark' })
+    const payload = { format: 'focus-go-local-backup', schemaVersion: 1, createdAt: 1, db: { name: 'test', version: 1, tables }, localStorage: {} }
+    await expect(readBackupFile(new File([JSON.stringify(payload)], 'test.json'))).rejects.toThrow('Invalid backup file')
+    await expect(importLocalBackup(payload as never, { db, storage, tableNames: ['tasks'] })).rejects.toThrow('Invalid backup file')
+    expect(db.tables.tasks).toEqual([{ id: 'original' }])
+    expect(storage.entries).toEqual({ theme: 'dark' })
+  })
+
+  it('rolls back earlier writes and keeps preferences if another table fails', async () => {
+    const database = new Dexie('restore-rollback-test')
+    database.version(1).stores({ tasks: 'id', notes: 'id, &title' })
+    try {
+      await database.table('tasks').put({ id: 'original' })
+      await database.table('notes').put({ id: 'note', title: 'Before' })
+      const tableNames = ['tasks', 'notes']
+      const db = createTableDatabaseAdapter(database, tableNames)
+      const storage = createStorageAdapter({ theme: 'dark' })
+      const tables = { tasks: [{ id: 'new' }], notes: [{ id: 'a', title: 'Same' }, { id: 'b', title: 'Same' }] }
+      await expect(importLocalBackup({
+        format: 'focus-go-local-backup', schemaVersion: 1, createdAt: 1,
+        db: { name: 'test', version: 1, tables }, localStorage: {},
+      }, { db, storage, tableNames })).rejects.toThrow()
+      expect(await database.table('tasks').toArray()).toEqual([{ id: 'original' }])
+      expect(await database.table('notes').toArray()).toEqual([{ id: 'note', title: 'Before' }])
+      expect(storage.entries).toEqual({ theme: 'dark' })
+    } finally {
+      database.close()
+    }
+  })
+
+  it('does not turn intermediate clears into new cloud deletions', async () => {
+    const database = new Dexie('restore-sync-test')
+    database.version(1).stores({ tasks: 'id', pending_sync_changes: '++id', trips: 'id' })
+    installSyncCapture(database)
+    try {
+      await database.table('trips').put({ id: 'old' })
+      const saved = { id: 7, entityType: 'tasks', entityId: 'saved', op: 'upsert' }
+      const adapter = createTableDatabaseAdapter(database, ['tasks', 'pending_sync_changes', 'trips'])
+      await adapter.replaceTables({ tasks: [{ id: 'saved' }], pending_sync_changes: [saved] })
+      expect(await database.table('pending_sync_changes').toArray()).toEqual([saved])
+      await database.table('trips').put({ id: 'later' })
+      expect(await database.table('pending_sync_changes').count()).toBe(2)
+    } finally {
+      database.close()
+    }
+  })
+
+  it('will not offer an incomplete safety copy when a task attachment is unavailable', async () => {
+    const db = createDbAdapter({ tasks: [{ id: 'task', attachments: [{ hash: 'absent' }] }] })
+    await expect(exportLocalBackup({
+      db, storage: createStorageAdapter(), tableNames: ['tasks'], dbName: 'test', dbVersion: 49,
+    })).rejects.toThrow('Missing backup content')
+  })
+
+  it('stops before download when cached content is shorter than the manifest promises', async () => {
+    const db = createDbAdapter({ tasks: [{ id: 'task', taskNoteContentMd: 'Keep this note' }] })
+    const backup = await exportLocalBackup({
+      db, storage: createStorageAdapter(), tableNames: ['tasks'], dbName: 'test', dbVersion: 49,
+    })
+    const blob = Object.values(backup.blobs)[0]
+    blob.dataBase64 = 'YQ=='
+    await expect(createBackupDownload(backup)).rejects.toThrow('Missing backup content')
+  })
+
+  it('rebuilds task content references after a restored note was cleared', async () => {
+    const db = createDbAdapter({ tasks: [{ id: 'task', taskNoteContentMd: '', bodyRefs: { taskNoteContentMd: 'stale' } }] })
+    const backup = await exportLocalBackup({ db, storage: createStorageAdapter(), tableNames: ['tasks'], dbName: 'test', dbVersion: 49 })
+    expect(backup.manifest.db.tables.tasks[0]).not.toHaveProperty('bodyRefs')
+  })
+
+  it('rejects incomplete note content before attempting a restore', async () => {
+    const db = createDbAdapter({ notes: [{ id: 'here' }] })
+    const storage = createStorageAdapter()
+    const payload = await exportLocalBackup({ db, storage, tableNames: ['notes'], dbName: 'test', dbVersion: 49 })
+    payload.manifest.db.tables.notes = [{ id: 'note', bodyRefs: { contentMd: 'missing' } }]
+    await expect(importLocalBackup(payload, { db, storage, tableNames: ['notes'] })).rejects.toThrow('Missing backup content')
+    expect(db.tables.notes).toEqual([{ id: 'here' }])
+  })
+
   it('keeps account-scoped astrology preferences out of backups and preserves them during restore', async () => {
     const key = 'focusgo:astrology-selection:v2:other-account'
     const db = createDbAdapter()
@@ -222,6 +312,8 @@ describe('localBackup', () => {
 
     const download = await createBackupDownload(backup)
     expect(download.blob.size).toBeGreaterThan(0)
+    const parsed = await readBackupFile(new File([download.blob], 'backup.ZIP'))
+    expect(parsed).toEqual(backup)
 
     const zip = await JSZip.loadAsync(await download.blob.arrayBuffer())
     expect(await zip.file('manifest.json')?.async('string')).toContain('focus-go-local-backup-v2')

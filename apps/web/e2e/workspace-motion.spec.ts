@@ -151,6 +151,52 @@ test('calendar dates keep drafts separate and include events on adjacent month c
   await expect(date).toHaveAttribute('datetime', '2027-02-28')
 })
 
+test('backup preview recovers from a broken file and keeps the comparison and actions reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.goto('/workspace/settings?section=data')
+  const restore = page.getByRole('button', { name: 'Restore from backup' })
+  const dialog = page.getByRole('alertdialog')
+  const selectFile = async (name: string, text: string) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), restore.click()])
+    await chooser.setFiles({ name, mimeType: name.endsWith('.zip') ? 'application/zip' : 'application/json', buffer: Buffer.from(text) })
+  }
+  await expect(page.getByRole('button', { name: 'Export ZIP' })).toBeVisible()
+  await selectFile('broken.zip', 'corrupt')
+  await expect(page.locator('#backup-error')).toContainText('Cannot read this backup')
+  await expect(dialog).toHaveCount(0)
+  await expect(restore).toBeFocused()
+  const tables = Object.fromEntries(['tasks', 'notes', 'projects', 'books', 'trips', 'crm_customers', 'spends']
+    .map(name => [name, [{ id: 'example' }]]))
+  const sample = JSON.stringify({
+    format: 'focus-go-local-backup', schemaVersion: 1, createdAt: Date.now(),
+    db: { name: 'workbench-app', version: 17, tables }, localStorage: {},
+  })
+  const name = 'backup-' + 'December'.repeat(15) + '.JSON'
+  for (const [width, height] of [[320, 568], [568, 320], [1440, 900]]) {
+    await page.setViewportSize({ width, height })
+    await selectFile(name, sample)
+    await expect(dialog).toContainText(name)
+    await expect(page.locator('#backup-error')).toHaveCount(0)
+    await expect(dialog.getByRole('row', { name: /Trips/ })).toContainText('1')
+    const region = dialog.getByRole('region')
+    const action = dialog.getByRole('button', { name: 'Restore and reload' })
+    const cancel = dialog.getByRole('button', { name: 'Cancel' })
+    await expect(cancel).toBeFocused()
+    await expect(action).toBeInViewport({ ratio: 0.98 })
+    for (const element of [dialog, region]) {
+      expect(await element.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    }
+    await region.press('End')
+    await expect(region.getByText(/safety copy/i)).toBeInViewport()
+    await expect(action).toBeInViewport({ ratio: 0.98 })
+    if (width === 568) await cancel.click()
+    else await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(restore).toBeFocused()
+  }
+})
+
 test('leaving legal keeps the requested settings tab, including on reload and back', async ({ page }) => {
   await page.goto('/workspace/settings/legal/privacy-policy')
   const tab = (section: string) => page.locator(`.settings-nav [id$="trigger-${section}"]`)

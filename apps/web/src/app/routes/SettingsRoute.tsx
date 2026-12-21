@@ -80,6 +80,7 @@ import {
   downloadBackupFile,
   exportLocalBackup,
   importLocalBackup,
+  IncompleteBackupError,
   readBackupFile,
   type ParsedLocalBackup,
 } from '../../shared/backup/localBackup'
@@ -699,6 +700,9 @@ const SettingsRoute = () => {
   const [dashboard, setDashboard] = useState<DashboardLayout | null>(null)
   const [isResetting, setIsResetting] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
+  const [checkingBackup, setCheckingBackup] = useState(false)
+  const [backupError, setBackupError] = useState<'invalidFile' | 'incomplete' | null>(null)
+  const restoreButtonRef = useRef<HTMLButtonElement>(null)
   const [isImporting, setIsImporting] = useState(false)
   const [pendingImport, setPendingImport] = useState<{
     fileName: string
@@ -711,6 +715,15 @@ const SettingsRoute = () => {
   const [discoveryResetDone, setDiscoveryResetDone] = useState(false)
   const discoveryReset = useDiscoveryReset()
   const importInputRef = useRef<HTMLInputElement | null>(null)
+
+  useLayoutEffect(() => {
+    // Wait for React to re-enable the trigger after the file check.
+    if (!backupError || checkingBackup) return
+    if (document.activeElement === document.body || document.activeElement === importInputRef.current) {
+      restoreButtonRef.current?.focus()
+    }
+  }, [backupError, checkingBackup])
+
   const {
     setLanguage,
     uiAnimationsEnabled,
@@ -1047,8 +1060,8 @@ const SettingsRoute = () => {
       downloadBackupFile(await buildCurrentBackup())
       toast.push({ variant: 'success', message: t('settings.data.export.success') })
     } catch (error) {
-      const message = error instanceof Error ? error.message : t('settings.data.export.failed')
-      toast.push({ variant: 'error', message })
+      toast.push({ variant: 'error', message: t(error instanceof IncompleteBackupError
+        ? 'settings.data.export.incomplete' : 'settings.data.export.failed') })
     } finally {
       setIsExporting(false)
     }
@@ -1100,21 +1113,31 @@ const SettingsRoute = () => {
   const onImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
-    if (!file) return
+    if (!file || checkingBackup || isImporting) return
 
+    setCheckingBackup(true)
+    setBackupError(null)
     try {
-      const backup = await readBackupFile(file)
+      const backup = await readBackupFile(file, backupTableNames)
       const { createdAt, counts } = summarizeBackup(backup)
       const deviceCounts = await countLocalData(db).catch(() => null)
       setPendingImport({ fileName: file.name, payload: backup, takenAt: createdAt, backupCounts: counts, deviceCounts })
     } catch (error) {
-      const message = error instanceof Error ? error.message : t('settings.data.import.invalidFile')
-      toast.push({ variant: 'error', message })
+      setBackupError(error instanceof IncompleteBackupError ? 'incomplete' : 'invalidFile')
+    } finally {
+      setCheckingBackup(false)
     }
   }
 
+  const comparisonRows = pendingImport ? BACKUP_SUMMARY_KINDS.filter(({ kind }) =>
+    pendingImport.backupCounts[kind] > 0 || (pendingImport.deviceCounts?.[kind] ?? 0) > 0
+  ) : []
+  const hasFewerRecords = pendingImport && comparisonRows.some(({ kind }) =>
+    pendingImport.backupCounts[kind] < (pendingImport.deviceCounts?.[kind] ?? 0)
+  )
+
   const confirmImport = async () => {
-    if (!pendingImport) return
+    if (!pendingImport || isImporting) return
 
     setIsImporting(true)
     // A copy of what is here now goes to Downloads first. If that can't be made, nothing is overwritten.
@@ -1123,8 +1146,8 @@ const SettingsRoute = () => {
       const safety = await buildCurrentBackup()
       downloadBackupFile({ ...safety, fileName: safety.fileName.replace('focus-go-backup-', 'focus-go-before-restore-') })
     } catch (error) {
-      console.error('[settings] safety backup before restore failed', error)
-      toast.push({ variant: 'error', message: t('settings.data.import.safetyFailed') })
+      toast.push({ variant: 'error', message: t(error instanceof IncompleteBackupError
+        ? 'settings.data.export.incomplete' : 'settings.data.import.safetyFailed') })
       setIsImporting(false)
       setImportStep(null)
       return
@@ -1172,10 +1195,8 @@ const SettingsRoute = () => {
       // Let the browser take over the safety download before the page goes away.
       await new Promise((resolve) => window.setTimeout(resolve, 1200))
       window.location.reload()
-    } catch (error) {
-      const fallback = t('settings.data.import.failed')
-      const message = error instanceof Error ? error.message : fallback
-      toast.push({ variant: 'error', message: message || fallback })
+    } catch {
+      toast.push({ variant: 'error', message: t('settings.data.import.failed') })
       setIsImporting(false)
       setImportStep(null)
       setPendingImport(null)
@@ -1889,8 +1910,8 @@ const SettingsRoute = () => {
                             description={t('settings.data.export.description')}
                           >
                             <div className="flex flex-wrap gap-2">
-                              <Button variant="outline" disabled={isExporting || isImporting} onClick={() => void exportBackup()}>
-                                {t('settings.data.export.json')}
+                              <Button variant="outline" disabled={isExporting || isImporting || checkingBackup || isResetting} onClick={() => void exportBackup()}>
+                                {t('settings.data.export.zip')}
                               </Button>
                             </div>
                           </SettingRow>
@@ -1910,11 +1931,19 @@ const SettingsRoute = () => {
                               />
                               <Button
                                 variant="outline"
-                                disabled={isExporting || isImporting}
+                                disabled={isExporting || isImporting || checkingBackup || isResetting}
+                                ref={restoreButtonRef}
+                                aria-busy={checkingBackup}
+                                aria-describedby={backupError ? 'backup-error' : undefined}
                                 onClick={() => requireAuth(() => importInputRef.current?.click())}
                               >
-                                {t('settings.data.import.action')}
+                                {t(checkingBackup ? 'settings.data.import.reading' : 'settings.data.import.action')}
                               </Button>
+                              {backupError && (
+                                <p role="alert" id="backup-error" className="restore-compare__warning basis-full">
+                                  {t(`settings.data.import.${backupError}`)}
+                                </p>
+                              )}
                               {isGated && (
                                 <span className="text-xs text-muted-foreground">
                                   {language === 'zh' ? '需要登录' : 'Sign in required'}
@@ -1939,7 +1968,7 @@ const SettingsRoute = () => {
 
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
-                                <Button variant="outline" className="border-destructive/60 text-destructive hover:bg-destructive/5 hover:text-destructive" disabled={isResetting}>
+                                <Button variant="outline" className="border-destructive/60 text-destructive hover:bg-destructive/5 hover:text-destructive" disabled={isResetting || isExporting || isImporting || checkingBackup}>
                                   {isResetting ? t('settings.data.resetting') : t('settings.data.reset')}
                                 </Button>
                               </AlertDialogTrigger>
@@ -1961,50 +1990,61 @@ const SettingsRoute = () => {
                           <AlertDialog open={pendingImport !== null} onOpenChange={(open) => {
                             if (!open && !isImporting) setPendingImport(null)
                           }}>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>{t('settings.data.import.confirmTitle')}</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  {t('settings.data.import.confirmDescription')}
-                                  {pendingImport ? ` ${pendingImport.fileName}` : ''}
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              {pendingImport ? (
-                                <div className="restore-compare">
-                                  <table className="restore-compare__table">
-                                    <thead>
-                                      <tr>
-                                        <th scope="col" />
-                                        <th scope="col">
-                                          {t('settings.data.import.compareBackup')}
-                                          {pendingImport.takenAt ? (
-                                            <span className="restore-compare__date">
-                                              {new Date(pendingImport.takenAt).toLocaleDateString(language === 'zh' ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
-                                            </span>
-                                          ) : null}
-                                        </th>
-                                        <th scope="col">{t('settings.data.import.compareDevice')}</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {BACKUP_SUMMARY_KINDS.map(({ kind }) => {
-                                        const backup = pendingImport.backupCounts[kind]
-                                        const device = pendingImport.deviceCounts?.[kind]
-                                        if (backup === 0 && !device) return null
-                                        return (
-                                          <tr key={kind} className={device !== undefined && backup < device ? 'is-fewer' : undefined}>
-                                            <th scope="row">{t(`settings.data.import.kind.${kind}`)}</th>
-                                            <td>{backup}</td>
-                                            <td>{device ?? '—'}</td>
-                                          </tr>
-                                        )
-                                      })}
-                                    </tbody>
-                                  </table>
+                            <AlertDialogContent
+                              className="restore-dialog"
+                              onCloseAutoFocus={(event) => {
+                                event.preventDefault()
+                                restoreButtonRef.current?.focus()
+                              }}
+                            >
+                              <AlertDialogTitle>{t('settings.data.import.confirmTitle')}</AlertDialogTitle>
+                              {pendingImport && (
+                                <div className="restore-compare" tabIndex={0} role="region" aria-label={t('settings.data.import.title')}>
+                                  <AlertDialogDescription>{t('settings.data.import.confirmDescription')}</AlertDialogDescription>
+                                  <div className="restore-compare__file">
+                                    <bdi>{pendingImport.fileName}</bdi>
+                                    {pendingImport.takenAt && (
+                                      <time dateTime={new Date(pendingImport.takenAt).toISOString()}>
+                                        {new Date(pendingImport.takenAt).toLocaleString(language === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })}
+                                      </time>
+                                    )}
+                                  </div>
+                                  {!pendingImport.deviceCounts && (
+                                    <p className="restore-compare__warning">{t('settings.data.import.unavailable')}</p>
+                                  )}
+                                  {hasFewerRecords && (
+                                    <p className="restore-compare__warning">{t('settings.data.import.fewer')}</p>
+                                  )}
+                                  {comparisonRows.length ? (
+                                    <table className="restore-compare__table">
+                                      <thead>
+                                        <tr>
+                                          <th scope="col" />
+                                          <th scope="col">{t('settings.data.import.compareBackup')}</th>
+                                          <th scope="col">{t('settings.data.import.compareDevice')}</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {comparisonRows.map(({ kind }) => {
+                                          const backup = pendingImport.backupCounts[kind]
+                                          const device = pendingImport.deviceCounts?.[kind]
+                                          return (
+                                            <tr key={kind} className={device !== undefined && backup < device ? 'is-fewer' : undefined}>
+                                              <th scope="row">{t(`settings.data.import.kind.${kind}`)}</th>
+                                              <td>{backup}</td>
+                                              <td>{device ?? '—'}</td>
+                                            </tr>
+                                          )
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  ) : pendingImport.deviceCounts && (
+                                    <p className="restore-compare__note">{t('settings.data.import.noRecords')}</p>
+                                  )}
                                   <p className="restore-compare__note">{t('settings.data.import.safetyNote')}</p>
                                 </div>
-                              ) : null}
-                              <AlertDialogFooter>
+                              )}
+                              <AlertDialogFooter className="restore-dialog__actions">
                                 <AlertDialogCancel disabled={isImporting}>{t('settings.data.import.confirmCancel')}</AlertDialogCancel>
                                 <AlertDialogAction
                                   disabled={isImporting}
