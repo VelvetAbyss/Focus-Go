@@ -50,6 +50,9 @@ const BooksCard = () => {
 
   const searchRef = useRef<AbortController | null>(null)
   const addingRef = useRef(false)
+  // A confirmed import can finish in the background once the reader moves on.
+  const followImport = useRef(false)
+  const keepSelection = () => { followImport.current = false }
   const writes = useRef(Promise.resolve())
   const enqueue = <T,>(write: () => Promise<T>) => {
     const result = writes.current.then(write)
@@ -134,6 +137,7 @@ const BooksCard = () => {
     if (!candidate || !search || addingRef.current) return
     addingRef.current = true
     setError(null)
+    followImport.current = true
     setAddingCandidateId(candidateId)
     try {
       const hydrated = await hydrateRemoteBookCandidate(candidate, search.signal)
@@ -153,10 +157,11 @@ const BooksCard = () => {
         return
       }
       if (!saved) throw new Error('Book no longer available')
+      const selectImported = searchRef.current === search && followImport.current
       setBooks((current) => {
         const existing = current.find(item => item.id === saved.id)
         const book = existing ? { ...saved, reflection: existing.reflection } : saved
-        if (search.signal.aborted) {
+        if (!selectImported) {
           return existing ? current.map(item => item.id === saved.id ? book : item) : [...current, saved]
         }
         return [book, ...current.filter(item => item.id !== saved.id)]
@@ -164,8 +169,10 @@ const BooksCard = () => {
       if (searchRef.current === search) {
         clearSearch()
         setQuery('')
-        setShelf(current => current === saved.status ? current : 'all')
-        setSelectedBookId(saved.id)
+        if (selectImported) {
+          setShelf(current => current === saved.status ? current : 'all')
+          setSelectedBookId(saved.id)
+        }
       }
     } catch {
       if (!search.signal.aborted) setError(t('life.library.saveFailed'))
@@ -211,7 +218,7 @@ const BooksCard = () => {
       selectedBook={selectedBook}
       visibleBooks={visibleBooks}
       shelf={shelf}
-      onShelfChange={setShelf}
+      onShelfChange={next => { keepSelection(); setShelf(next) }}
       open={open}
       loading={loading}
       query={query}
@@ -229,8 +236,12 @@ const BooksCard = () => {
       onQueryChange={(value) => { clearSearch(); setQuery(value) }}
       onSearch={() => void handleSearch()}
       onQuickAdd={() => void handleQuickAdd()}
-      onClearResults={clearSearch}
-      onSelectBook={setSelectedBookId}
+      onClearResults={() => {
+        if (addingRef.current) setResults([])
+        else clearSearch()
+      }}
+      onSelectBook={id => { keepSelection(); setSelectedBookId(id) }}
+      onDetailInteraction={keepSelection}
       onAddBook={(id) => void handleAddBook(id)}
       onPatchBook={handleBookPatch}
       onRemoveBook={(id) => void handleRemove(id)}

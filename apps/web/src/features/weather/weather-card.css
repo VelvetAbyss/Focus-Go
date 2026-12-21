@@ -126,6 +126,9 @@
 
 .weather-card__condition > :not(.weather-card__tomorrow) { flex-shrink: 0; }
 .weather-card__tomorrow { overflow: hidden; text-overflow: ellipsis; }
+@container (width < 470px) {
+  .weather-card__condition:has(.weather-card__tomorrow) .weather-card__sun { display: none; }
+}
 
 .weather-card__sep {
   opacity: 0.55;

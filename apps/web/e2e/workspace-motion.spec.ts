@@ -874,3 +874,58 @@ test('desktop sidebar fits default links at laptop heights and keeps focus durin
   await expect(search).toBeFocused()
   await expect(search).toBeInViewport({ ratio: 1 })
 })
+
+test('weather stops using device coordinates on revocation and can open settings on a small screen', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 30.2936, longitude: 120.1614 })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  let forecasts = 0
+  await page.route('https://api.open-meteo.com/v1/forecast?**', route => {
+    forecasts++
+    return route.fulfill({ json: {
+      current: { time: '2026-12-21T13:20', temperature_2m: 13, weather_code: 1, is_day: 1 },
+      daily: { time: ['2026-12-21', '2026-12-22'], weather_code: [1, 61],
+        temperature_2m_max: [15, 6], temperature_2m_min: [10, 2], sunset: ['2026-12-21T18:00'] },
+    } })
+  })
+  await page.goto('/')
+  const card = page.locator('.weather-card')
+  const tip = card.locator('.weather-card__tomorrow')
+  await expect(tip).toContainText('colder tomorrow')
+  expect(await tip.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await context.clearPermissions()
+  await expect(card).toContainText('Location access off')
+  await expect(card.locator('.weather-card__temp-value')).toHaveCount(0)
+  expect(forecasts).toBe(1)
+  await context.grantPermissions(['geolocation'])
+  await expect(card.locator('.weather-card__temp-value')).toHaveText('13')
+  expect(forecasts).toBe(2)
+  await context.clearPermissions()
+  await expect(card).toContainText('Location access off')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.locator('[data-widget=weather] .widget-glance').click()
+  const settings = page.getByRole('link', { name: 'Weather settings' })
+  await expect(settings).toBeInViewport({ ratio: 1 })
+  await settings.press('Enter')
+  await expect(page.locator('.settings-nav [id$=trigger-weather]')).toHaveAttribute('aria-selected', 'true')
+  expect(forecasts).toBe(2)
+})
+
+test('mobile navigation keeps the close button in its header after scrolling', async ({ page }) => {
+  for (const [width, height] of [[568, 320], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/note')
+    await page.locator('.focus-shell__mobile-bar [aria-controls]').click()
+    const sidebar = page.locator('aside.focus-sidebar')
+    const close = page.locator('.focus-shell__nav-close')
+    await expect(close).toBeFocused()
+    await sidebar.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect.poll(() => sidebar.evaluate(el => {
+      const header = el.querySelector('.focus-sidebar__top')!.getBoundingClientRect()
+      const button = document.querySelector('.focus-shell__nav-close')!.getBoundingClientRect()
+      return button.top >= header.top && button.bottom <= header.bottom
+    })).toBe(true)
+    await close.press('Escape')
+    await expect(page.locator('.focus-shell__mobile-bar [aria-controls]')).toBeFocused()
+  }
+})

@@ -64,4 +64,16 @@ describe('fetchThreeDayForecast', () => {
     })
     expect(forecast.days[2].precipitationProbability).toBeUndefined()
   })
+
+  it('does not send a cancelled location to the fallback provider', async () => {
+    const controller = new AbortController()
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+      controller.abort()
+      throw new DOMException('Cancelled', 'AbortError')
+    })
+    await expect(fetchThreeDayForecast(
+      { name: 'Sample', latitude: 30, longitude: 120 }, 'celsius', controller.signal,
+    )).rejects.toMatchObject({ name: 'AbortError' })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
 })

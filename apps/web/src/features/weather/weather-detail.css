@@ -139,3 +139,20 @@
 .weather-detail__days li > :last-child { color:var(--accent); }
 .weather-detail__section { break-inside:avoid; }
 .weather-detail__days li { padding-block:3px; }
+
+.weather-detail--denied {
+  min-height: 100%; align-content: center; justify-items: center;
+  gap: 12px; text-align: center;
+}
+.weather-detail--denied > svg, .weather-detail--denied p { color: var(--weather-muted); }
+.weather-detail--denied h3 { font-size: 20px; font-weight: 600; }
+.weather-detail--denied p { max-width: 40ch; font-size: 14px; line-height: 1.6; }
+.weather-detail__actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.weather-detail__actions :is(a, button) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 16px; border: 1px solid var(--rule-strong);
+  border-radius: 8px; color: var(--weather-ink); background: var(--paper-raised);
+  text-decoration: none; font-size: 14px; font-weight: 500; cursor: pointer;
+}
+.weather-detail__actions a { background: var(--weather-ink); color: var(--paper-sheet); }
+.weather-detail__actions :is(a, button):hover { box-shadow: var(--elev-2); }

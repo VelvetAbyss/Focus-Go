@@ -314,7 +314,11 @@
 @container adaptive-widget (height < 150px) {
   .adaptive-widget[data-dense] {
     & .weather-card__content { padding: 4px 10px 6px; }
-    & .weather-card__head, & .weather-card__place { display: flex; align-items: center; gap: 8px; }
+    & .weather-card__head { align-items: center; }
+    & .weather-card:not([data-empty]) .weather-card__place:not(:has(.weather-card__tomorrow)) {
+      display: flex; align-items: center; gap: 8px;
+    }
+    & .weather-card__place:has(.weather-card__tomorrow) .weather-card__city { max-width: 100%; }
     & .weather-card__city { flex: none; max-width: 40%; }
     & .weather-card__condition { margin: 0; font-size: 12px; }
     & .weather-card__hero { gap: 8px; }
