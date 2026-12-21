@@ -413,10 +413,11 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       if (!pageHidingRef.current) {
         toast.push({ variant: 'error', title: t(pending.backedUp ? 'notes.saveFailed' : 'notes.saveFailedNoBackup'), message: '' })
       }
-      if (!pending.backedUp && latestSaveAtRef.current.get(pending.id) === pending.at) {
-        // Keep the only copy for another save attempt on the next switch.
-        pendingSaveRef.current = pending
-        return false
+      if (latestSaveAtRef.current.get(pending.id) === pending.at) {
+        // A journal backup protects reloads, but a manual retry still needs
+        // the failed draft in memory. Never replace a newer pending edit.
+        if (!pendingSaveRef.current) pendingSaveRef.current = pending
+        if (!pending.backedUp) return false
       }
     }
     if (recoveringImage.current && !imageSaveRef.current && latestSaveAtRef.current.get(pending.id) === pending.at) {

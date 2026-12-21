@@ -210,10 +210,16 @@ export const decodeSyncPayload = async (
   const refsCandidate = payloadObject && 'bodyRefs' in payloadObject ? payloadObject.bodyRefs : null
   const bodyRefs = isPlainObject(refsCandidate) ? (refsCandidate as Record<string, string | undefined>) : null
 
-  if (entityType === 'notes' && bodyRefs) {
-    const contentMd = bodyRefs.contentMd ? await ensureBlob(blobMap, bodyRefs.contentMd) : ''
-    const contentJson = bodyRefs.contentJson ? JSON.parse(await ensureBlob(blobMap, bodyRefs.contentJson)) : null
-    const crdtState = bodyRefs.crdtState ? await ensureBlob(blobMap, bodyRefs.crdtState) : undefined
+  // The encoder omits the reference object entirely for a blank note.
+  // Return an explicit empty body so a previous local value cannot survive
+  // a remote clear. Legacy inline bodies and tombstones pass through intact.
+  const blankNote = entityType === 'notes' && refsCandidate == null && payloadObject
+    && !('_deleted' in payloadObject && payloadObject._deleted)
+    && !('contentMd' in payloadObject || 'contentJson' in payloadObject || 'crdtState' in payloadObject)
+  if (entityType === 'notes' && (bodyRefs || blankNote)) {
+    const contentMd = bodyRefs?.contentMd ? await ensureBlob(blobMap, bodyRefs.contentMd) : ''
+    const contentJson = bodyRefs?.contentJson ? JSON.parse(await ensureBlob(blobMap, bodyRefs.contentJson)) : null
+    const crdtState = bodyRefs?.crdtState ? await ensureBlob(blobMap, bodyRefs.crdtState) : undefined
     return {
       ...payload,
       contentMd,

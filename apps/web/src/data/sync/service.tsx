@@ -11,6 +11,7 @@ import { SYNC_LOCAL_COMMIT_EVENT } from './capture'
 import { subscribeSyncStream } from './stream'
 import { db } from '../db'
 import { symbolicNeedsUpload } from './safety'
+import { prepareAppUpdate } from '../../shared/runtime/updateLifecycle'
 
 type SyncContextValue = {
   state: SyncState | null
@@ -46,6 +47,7 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
   const runningRef = useRef(false)
   const queuedEntitiesRef = useRef(new Set<SyncEntityType>())
   const fullSyncRequestedRef = useRef(false)
+  const manualRequestedRef = useRef(false)
   const changeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const syncNowRef = useRef<(trigger: string, entities?: SyncEntityType[]) => Promise<void>>(async () => {})
   const queueSync = useCallback((entities?: SyncEntityType[], delay = 500) => {
@@ -84,7 +86,8 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
   const syncNow = useCallback(async (trigger: string = 'manual', entities?: SyncEntityType[]) => {
     if (!enabled || !isLoggedIn || isSyncAuthRequired()) return
     if (runningRef.current) {
-      if (trigger === 'change' || trigger === 'manual' || trigger === 'online') {
+      if (trigger === 'manual') manualRequestedRef.current = true
+      else if (trigger === 'change' || trigger === 'online') {
         if (!entities) fullSyncRequestedRef.current = true
         else entities.forEach(entity => queuedEntitiesRef.current.add(entity))
       }
@@ -110,6 +113,9 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
     let cycleError: unknown = null
     let attemptedToken = getAuth()?.accessToken
     try {
+      // A manual retry can beat the editor debounce. Wait for the current
+      // draft to reach local storage before taking the outbox snapshot.
+      if (trigger === 'manual') await prepareAppUpdate()
       const { runRxdbSyncCycle } = await loadRxdbSync()
       await ensureSyncSession()
       attemptedToken = getAuth()?.accessToken
@@ -151,7 +157,10 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
         consecutiveErrors: consecutiveErrorsRef.current,
       })
       await refreshState()
-      if (fullSyncRequestedRef.current || queuedEntitiesRef.current.size) {
+      if (manualRequestedRef.current) {
+        manualRequestedRef.current = false
+        void syncNowRef.current('manual')
+      } else if (fullSyncRequestedRef.current || queuedEntitiesRef.current.size) {
         queueSync(fullSyncRequestedRef.current ? undefined : [...queuedEntitiesRef.current])
       }
     }
@@ -165,6 +174,7 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
     return subscribeAuth(() => {
       const auth = getAuth()
       if (auth?.accessToken === token && auth?.user?.id === accountId) return
+      manualRequestedRef.current = false
       token = auth?.accessToken
       accountId = auth?.user?.id
       if (token && !isSyncAuthRequired()) {
@@ -215,7 +225,9 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
       runningRef.current = false
       await refreshState()
     }
-    await syncNow('initialize')
+    const manual = manualRequestedRef.current
+    manualRequestedRef.current = false
+    await syncNow(manual ? 'manual' : 'initialize')
     const seeded = await seedDatabase()
     if (seeded) {
       dispatchSyncDataUpdated('all')

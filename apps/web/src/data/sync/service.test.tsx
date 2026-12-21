@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SyncProvider } from './service'
+import { SyncProvider, useSyncActions } from './service'
+import { onPrepareAppUpdate } from '../../shared/runtime/updateLifecycle'
 import { SYNC_LOCAL_COMMIT_EVENT } from './capture'
 
 const mocks = vi.hoisted(() => ({ cycle: vi.fn(), ready: vi.fn(), stop: vi.fn(), session: vi.fn(), paused: false, token: 'token', authListener: (() => {}) as () => void, markStatus: vi.fn().mockResolvedValue({}) }))
@@ -21,6 +22,44 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-16T12:
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('sync scheduling', () => {
+  it('waits for the last editor save on manual retry, without forcing saves on background cycles', async () => {
+    let finish!: () => void
+    const save = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+    const stop = onPrepareAppUpdate(save)
+    try {
+      const { result } = renderHook(useSyncActions, { wrapper: SyncProvider })
+      await tick(0)
+      expect(mocks.cycle).toHaveBeenCalledTimes(1)
+      expect(save).not.toHaveBeenCalled()
+      await act(async () => {
+        const pending = result.current.syncNow()
+        await Promise.resolve()
+        expect(save).toHaveBeenCalledTimes(1)
+        expect(mocks.cycle).toHaveBeenCalledTimes(1)
+        finish()
+        await pending
+      })
+      expect(mocks.cycle).toHaveBeenCalledTimes(2)
+    } finally { stop() }
+  })
+
+  it('keeps one manual retry behind a failed in-flight cycle and waits for its draft', async () => {
+    let fail!: (error: Error) => void
+    mocks.cycle.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    const save = vi.fn()
+    const stop = onPrepareAppUpdate(save)
+    try {
+      const { result } = renderHook(useSyncActions, { wrapper: SyncProvider })
+      await tick(0)
+      await act(async () => { await result.current.syncNow(); await result.current.syncNow() })
+      expect(save).not.toHaveBeenCalled()
+      await act(async () => { fail(new Error('upload interrupted')) })
+      await tick(1000)
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(mocks.cycle).toHaveBeenCalledTimes(2)
+    } finally { stop() }
+  })
+
   it('coalesces local commits and syncs only changed entities after the minimum gap', async () => {
     render(<SyncProvider><div /></SyncProvider>)
     await tick(0)

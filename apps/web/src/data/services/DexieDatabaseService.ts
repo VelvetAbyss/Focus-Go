@@ -191,28 +191,6 @@ const normalizeNote = (note: NoteItem): NoteItem => {
   }
 }
 
-const noteNeedsNormalizationWrite = (source: NoteItem | undefined, normalized: NoteItem) => {
-  if (!source) return true
-  return (
-    source.title !== normalized.title ||
-    source.contentMd !== normalized.contentMd ||
-    source.contentJson !== normalized.contentJson ||
-    source.editorMode !== normalized.editorMode ||
-    source.collection !== normalized.collection ||
-    source.pinned !== normalized.pinned ||
-    source.excerpt !== normalized.excerpt ||
-    source.wordCount !== normalized.wordCount ||
-    source.charCount !== normalized.charCount ||
-    source.paragraphCount !== normalized.paragraphCount ||
-    source.imageCount !== normalized.imageCount ||
-    source.fileCount !== normalized.fileCount ||
-    source.deletedAt !== normalized.deletedAt ||
-    JSON.stringify(source.tags) !== JSON.stringify(normalized.tags) ||
-    JSON.stringify(source.headings) !== JSON.stringify(normalized.headings) ||
-    JSON.stringify(source.backlinks) !== JSON.stringify(normalized.backlinks)
-  )
-}
-
 let normalizedNotesListPromise: Promise<NoteItem[]> | null = null
 
 const loadNormalizedNotes = async () => {
@@ -220,11 +198,9 @@ const loadNormalizedNotes = async () => {
     normalizedNotesListPromise = (async () => {
       await purgeExpiredTrashedNotes()
       const notes = await db.notes.toArray()
-      const normalized = notes.map((note) => normalizeNote(note)).sort((left, right) => right.updatedAt - left.updatedAt)
-      const notesById = new Map(notes.map((note) => [note.id, note] as const))
-      const changed = normalized.some((note) => noteNeedsNormalizationWrite(notesById.get(note.id), note))
-      if (changed) await db.notes.bulkPut(normalized)
-      return normalized
+      // Display defaults are not edits. Writing the whole snapshot back here
+      // could queue untouched remote notes and overwrite a concurrent save.
+      return notes.map((note) => normalizeNote(note)).sort((left, right) => right.updatedAt - left.updatedAt)
     })().finally(() => {
       normalizedNotesListPromise = null
     })
@@ -826,10 +802,10 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
         const patch = concurrent
           ? { ...input, ...concurrent, ...buildNoteStats(concurrent.contentMd), excerpt: buildNoteExcerpt(concurrent.contentMd) }
           : input
-        const contentMd = patch.contentMd ?? current.contentMd
+        const contentMd = patch.contentMd ?? current.contentMd ?? ''
         // Task notes can replace Markdown without sending a rich-text projection.
         // Never let an older editor snapshot win when reopening the note.
-        const bodyChanged = contentMd !== current.contentMd
+        const bodyChanged = patch.contentMd !== undefined && contentMd !== current.contentMd
         const stats = buildNoteStats(contentMd)
         const next = touch(
           normalizeNote({
@@ -837,7 +813,7 @@ export const createDexieDatabaseService = (): IDatabaseService => ({
             ...patch,
             id,
             ...(bodyChanged ? { contentJson: patch.contentJson ?? null, crdtState: patch.crdtState } : {}),
-            excerpt: typeof patch.excerpt === 'string' ? patch.excerpt : buildNoteExcerpt(patch.contentMd ?? current.contentMd),
+            excerpt: typeof patch.excerpt === 'string' ? patch.excerpt : buildNoteExcerpt(contentMd),
             wordCount: typeof patch.wordCount === 'number' ? patch.wordCount : stats.wordCount,
             charCount: typeof patch.charCount === 'number' ? patch.charCount : stats.charCount,
             paragraphCount: typeof patch.paragraphCount === 'number' ? patch.paragraphCount : stats.paragraphCount,

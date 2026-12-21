@@ -40,6 +40,18 @@ describe('DexieDatabaseService', () => {
     expect(await focusRepo.get()).toMatchObject({ timer, noise })
   })
 
+  it('lists legacy blank notes without rewriting them and still accepts metadata edits', async () => {
+    const { notes } = createDexieDatabaseService()
+    const legacy = { id: 'legacy-empty', title: '', createdAt: 1, updatedAt: 2, pinned: false }
+    await db.notes.put(legacy as never)
+    const before = await db.pendingSyncChanges.count()
+    expect((await notes.list()).find(note => note.id === legacy.id)).toMatchObject({ contentMd: '', contentJson: null })
+    await notes.listTrash()
+    expect(await db.notes.get(legacy.id)).toEqual(legacy)
+    expect(await db.pendingSyncChanges.count()).toBe(before)
+    expect(await notes.update(legacy.id, { pinned: true })).toMatchObject({ contentMd: '', pinned: true })
+  })
+
   it('preserves both an autosave and a simultaneous pin of the same note', async () => {
     const { notes } = createDexieDatabaseService()
     const note = await notes.create({ contentMd: 'before', crdtState: 'old-state' })
