@@ -22,7 +22,16 @@ type DayNotesSectionProps = {
 const DayNotesSection = ({ dateKey, todayKey, notes, showOnDashboard }: DayNotesSectionProps) => {
   const { t } = useI18n()
   const toast = useToast()
-  const [draft, setDraft] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const draft = drafts[dateKey] ?? ''
+  const setDraft = (value: string) => {
+    setDrafts(current => {
+      const next = { ...current }
+      if (value) next[dateKey] = value
+      else delete next[dateKey]
+      return next
+    })
+  }
   const [editingId, setEditingId] = useState<string | null>(null)
   // Enter and Escape blur the field; the blur commits unless Escape cancelled.
   const cancelEditRef = useRef(false)

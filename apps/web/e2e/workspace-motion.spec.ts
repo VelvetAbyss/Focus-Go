@@ -61,6 +61,96 @@ test('mobile navigation and calendar dismiss without tabbing into a hidden panel
   await expect(page.locator('.calendar-v2__drawer')).toHaveCount(2)
 })
 
+test('calendar day panel has one surface and keeps its spacing on desktop and mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 1640, height: 900 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/calendar')
+  const drawer = page.locator('#calendar-day-panel')
+  const panel = drawer.locator('.calendar-side-panel')
+  const task = panel.locator('.widget-todos__input')
+  const checkSurface = async () => {
+    await expect(task).toBeInViewport({ ratio: 0.98 })
+    await expect(panel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(panel).toHaveCSS('box-shadow', 'none')
+    const surface = await drawer.evaluate(element => getComputedStyle(element).backgroundColor)
+    await expect(panel.locator('.calendar-day-heading')).toHaveCSS('background-color', surface)
+    const spacing = await drawer.evaluate(root => {
+      const { top, left, right } = root.getBoundingClientRect()
+      const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect()
+      const form = rect('.calendar-side-panel__composer')
+      return {
+        top: Math.min(rect('.calendar-day-heading > div').top, rect('.calendar-day-heading button').top) - top,
+        left: rect('.day-notes__composer input').left - left,
+        right: right - rect('.calendar-side-panel__add').right,
+        bottom: rect('.calendar-side-panel').bottom - form.bottom,
+        gap: form.top - rect('.calendar-side-panel > h3.calendar-side-panel__title').bottom,
+        overflow: root.scrollWidth - root.clientWidth,
+      }
+    })
+    for (const inset of [spacing.top, spacing.left, spacing.right, spacing.bottom]) {
+      expect(inset).toBeGreaterThanOrEqual(12)
+      expect(inset).toBeLessThanOrEqual(20)
+    }
+    expect(spacing.gap).toBeGreaterThanOrEqual(8)
+    expect(spacing.gap).toBeLessThanOrEqual(14)
+    expect(spacing.overflow).toBe(0)
+  }
+  await checkSurface()
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.locator('[aria-controls="calendar-day-panel"]').click()
+  await checkSurface()
+  for (let i = 1; i <= 4; i++) {
+    await task.fill('Review the train schedule ' + i)
+    await task.press('Enter')
+    await expect(panel.locator('.calendar-task-card')).toHaveCount(i)
+    await expect(task).toHaveValue('')
+    await expect(task).toBeInViewport({ ratio: 0.95 })
+  }
+  await expect(panel.locator('.calendar-day-heading')).toBeInViewport({ ratio: 0.98 })
+  await expect(panel.locator('.calendar-v2__drawer-close')).toBeInViewport({ ratio: 0.98 })
+})
+
+test('calendar dates keep drafts separate and include events on adjacent month cells', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.clock.setFixedTime(new Date('2026-12-21T12:00:00'))
+  await page.addInitScript(() => {
+    const base = { sourceType: 'custom', enabled: true, color: '#6b7280', syncPermission: 'read' }
+    localStorage.setItem('focusgo.calendar.subscriptions.v1', JSON.stringify([
+      { ...base, id: 'custom-lunar', name: '农历', provider: 'builtin', order: 0 },
+      { ...base, id: 'team', name: 'Team', provider: 'ics', order: 1 },
+    ]))
+    localStorage.setItem('focusgo.calendar.icsEvents.v1', JSON.stringify({
+      team: [{ id: 'review', subscriptionId: 'team', title: 'Monthly review', dateKey: '2027-01-02', kind: 'event' }],
+    }))
+  })
+  await page.goto('/calendar')
+  const panel = page.locator('#calendar-day-panel')
+  const date = panel.locator('time')
+  const note = panel.locator('.day-notes__composer input')
+  const task = panel.locator('.widget-todos__input')
+  await expect(date).toHaveAttribute('datetime', '2026-12-21')
+  await expect(panel.locator('.calendar-day-heading')).toContainText('十一月十三')
+  await expect(panel.locator('.calendar-side-row')).toHaveCount(0)
+  await note.fill('Monday note')
+  await task.fill('Monday task')
+  await panel.getByRole('button', { name: 'Next day' }).click()
+  await expect(note).toHaveValue('')
+  await expect(task).toHaveValue('')
+  await panel.getByRole('button', { name: 'Previous day' }).click()
+  await expect(note).toHaveValue('Monday note')
+  await expect(task).toHaveValue('Monday task')
+  await page.locator('.calendar-mini__cell.is-dim').filter({ hasText: /^2$/ }).click()
+  await expect(date).toHaveAttribute('datetime', '2027-01-02')
+  await expect(panel.locator('.calendar-side-row')).toHaveText('Monthly review')
+  await page.locator('.calendar-mini__cell:not(.is-dim)').filter({ hasText: /^31$/ }).click()
+  const nextMonth = page.locator('.calendar-toolbar__nav-btn').last()
+  await nextMonth.click()
+  await expect(date).toHaveAttribute('datetime', '2027-01-31')
+  await nextMonth.click()
+  await expect(date).toHaveAttribute('datetime', '2027-02-28')
+})
+
 test('leaving legal keeps the requested settings tab, including on reload and back', async ({ page }) => {
   await page.goto('/workspace/settings/legal/privacy-policy')
   const tab = (section: string) => page.locator(`.settings-nav [id$="trigger-${section}"]`)

@@ -11,10 +11,12 @@ export const buildLunarEvents = (dateKeys: string[], subscriptionId: string): Ca
   dateKeys.map((dateKey) => {
     const date = new Date(`${dateKey}T12:00:00`)
     const { month, day, dayLabel } = lunarDay(date)
+    const festival = lunarFestivalOn(date)
     return {
       id: `${subscriptionId}-${dateKey}`,
       subscriptionId,
-      title: lunarFestivalOn(date) ?? (day === 1 ? month : dayLabel),
+      title: festival ?? (day === 1 ? month : dayLabel),
+      lunarDateLabel: festival ? undefined : month + dayLabel,
       dateKey,
       kind: 'lunar',
     }

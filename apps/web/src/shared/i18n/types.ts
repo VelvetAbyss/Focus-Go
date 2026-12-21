@@ -1046,6 +1046,7 @@ export type TranslationKey =
   | 'calendar.untitledEvent'
   | 'calendar.eventsTools'
   | 'calendar.calendarEvent'
+  | 'calendar.noEvents'
   | 'calendar.tasks'
   | 'calendar.tasksList'
   | 'calendar.edit'
