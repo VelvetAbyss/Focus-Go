@@ -24,7 +24,14 @@ export async function migrateSymbolicRecords(owner: string) {
     if (!old || old.deleted) return
     if (!validProfile(old.payload)) throw new Error('Invalid birth profile')
     const id = 'birth:legacy'
-    if (!await db.localSymbolic.get([owner, id])) {
+    const migrated = await db.localSymbolic.get([owner, id])
+    if (migrated && (!validProfile(migrated.payload) || migrated.payload.version !== old.payload.version)) {
+      const historyId = 'profile:' + old.payload.version
+      if (!await db.localSymbolic.get([owner, historyId])) {
+        await db.localSymbolic.put({ ...dirtyRecord(owner, historyId, 'profile-version', old.payload), conflict: null })
+      }
+    }
+    if (!migrated) {
       const profile = { ...old.payload, id }
       await db.localSymbolic.put(dirtyRecord(owner, id, 'birth-profile', profile))
     }
@@ -62,11 +69,15 @@ export async function saveBirthProfile(owner: string, input: BirthInput, expecte
     const profile: BirthProfile = { ...input, id, name: input.name.trim().slice(0,60), version: crypto.randomUUID(), savedAt: Date.now() }
     if (!validProfile(profile)) throw new Error('Invalid profile')
     assertSymbolicOwner(owner)
-    await db.localSymbolic.bulkPut([
-      dirtyRecord(owner, id, 'birth-profile', profile, current),
-      dirtyRecord(owner, 'profile:' + profile.version, 'profile-version', profile),
-      dirtyRecord(owner, 'settings', 'settings', { activeProfileId: id, timeZone: settings?.timeZone ?? input.timeZone }, rows.find(r => r.id === 'settings')),
-    ])
+    const history = dirtyRecord(owner, 'profile:' + profile.version, 'profile-version', profile)
+    const changes = [dirtyRecord(owner, id, 'birth-profile', profile, current), history]
+    // An edit during review must not publish a copy through its history or
+    // replace an unrelated selection that arrived with the new dataset.
+    if (current?.conflict !== undefined) history.conflict = null
+    else if (settings?.activeProfileId !== id) {
+      changes.push(dirtyRecord(owner, 'settings', 'settings', { activeProfileId: id, timeZone: settings?.timeZone ?? input.timeZone }, rows.find(r => r.id === 'settings')))
+    }
+    await db.localSymbolic.bulkPut(changes)
     return profile
   })
   signalSymbolicChange(); return result
@@ -77,6 +88,7 @@ export async function selectBirthProfile(owner: string, id: string) {
     const row = await db.localSymbolic.get([owner, id])
     if (!row || row.deleted || !validProfile(row.payload)) throw new Error('Profile unavailable')
     const settings = await db.localSymbolic.get([owner, 'settings'])
+    if (row.conflict !== undefined) throw new Error('Profile needs review')
     const existing = settings?.payload as { timeZone?: string } | undefined
     await db.localSymbolic.put(dirtyRecord(owner, 'settings', 'settings', { activeProfileId: id, timeZone: existing?.timeZone ?? row.payload.timeZone }, settings))
   })
@@ -141,6 +153,7 @@ export async function finishTarotSession(owner: string, sessionId: string, repor
   assertSymbolicOwner(owner)
   const row = await db.localSymbolic.get([owner, sessionId])
   if (!row || !validSession(row.payload)) throw new Error('Session unavailable')
+  if (row.conflict !== undefined) throw new Error('Selection needs review')
   const session = row.payload
   if (session.completedReadingId) {
     const previous = await db.localSymbolic.get([owner, session.completedReadingId])
@@ -153,7 +166,7 @@ export async function finishTarotSession(owner: string, sessionId: string, repor
   if (!validReading(reading)) throw new Error('Invalid reading report')
   if (owner !== 'guest' && session.spread === 'daily') {
     const { claimDailyReading, symbolicCloudEnabled } = await import('./sync')
-    reading = symbolicCloudEnabled() ? await claimDailyReading(owner, reading) : { ...reading, serverConfirmed: false }
+    reading = symbolicCloudEnabled() ? await claimDailyReading(owner, reading, sessionId) : { ...reading, serverConfirmed: false }
   }
   if (reading.id !== id) throw new Error('Daily date changed; reopen today’s draw')
   await db.transaction('rw', db.localSymbolic, async () => {
@@ -161,6 +174,7 @@ export async function finishTarotSession(owner: string, sessionId: string, repor
     const currentSession = await db.localSymbolic.get([owner, sessionId])
     if (!currentSession || !validSession(currentSession.payload)) throw new Error('Session unavailable')
     const previous = await db.localSymbolic.get([owner, id])
+    if (currentSession.conflict !== undefined || previous?.conflict !== undefined) throw new Error('Selection needs review')
     if (previous && validReading(previous.payload)) reading = previous.payload
     else await db.localSymbolic.put(dirtyRecord(owner, id, 'tarot', reading))
     await db.localSymbolic.put(dirtyRecord(owner, sessionId, 'tarot-session', { ...currentSession.payload, completedReadingId: reading.id }, currentSession))

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as Y from 'yjs'
 import { describe, expect, it } from 'vitest'
-import { applyNoteCrdt, containsNoteCrdtState, createNoteCrdt, encodeNoteCrdt, isNoteCrdtSnapshot, mergeNoteCrdt, noteCrdtProjection } from './noteCrdt'
+import { applyNoteCrdt, containsNoteCrdtState, createNoteCrdt, encodeNoteCrdt, isNoteCrdtSnapshot, mergeNoteCrdt, mergeNoteCrdtForSync, noteCrdtProjection } from './noteCrdt'
 
 const original = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello world' }] }] }
 const text = (doc: Y.Doc) => (doc.getXmlFragment('default').get(0) as Y.XmlElement).get(0) as Y.XmlText
@@ -80,4 +80,55 @@ describe('mergeable note bodies', () => {
     expect(mergeNoteCrdt({ id: 'n', ...noteCrdtProjection(implicit) }, { id: 'n', ...noteCrdtProjection(explicit) })?.contentMd).toContain('A Hello world B')
     implicit.destroy(); explicit.destroy()
   })
+})
+
+describe('two devices editing a shared delivery date', () => {
+  it.each(['周二', '周五'])('keeps the shared note readable and both open editors converged after a second edit to %s', other => {
+    const a = createNoteCrdt({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '交付时间：周三' }] }] })
+    const base = { id: 'n', ...noteCrdtProjection(a) }
+    const b = createNoteCrdt(original, base.crdtState)
+    text(a).delete(6, 1); text(a).insert(6, '二')
+    text(b).delete(6, 1); text(b).insert(6, other.slice(-1))
+    const local = { id: 'n', ...noteCrdtProjection(b) }
+    const remote = { id: 'n', ...noteCrdtProjection(a) }
+    const result = mergeNoteCrdtForSync(local, remote, base)!
+    expect(result.review).toBe(other !== '周二')
+    expect(result.document.contentMd).toBe('交付时间：周二')
+    expect(containsNoteCrdtState(result.document.crdtState, local.crdtState)).toBe(true)
+    expect(containsNoteCrdtState(result.document.crdtState, remote.crdtState)).toBe(true)
+    for (const doc of [a, b]) {
+      applyNoteCrdt(doc, result.document.crdtState)
+      applyNoteCrdt(doc, result.document.crdtState)
+      expect(noteCrdtProjection(doc).contentMd).toBe('交付时间：周二')
+    }
+    text(b).insert(text(b).length, '下午')
+    applyNoteCrdt(a, encodeNoteCrdt(b))
+    expect(noteCrdtProjection(a).contentMd).toBe('交付时间：周二下午')
+    a.destroy(); b.destroy()
+  })
+  it('continues to merge replacements of separate words', () => {
+    const a = createNoteCrdt(original)
+    const base = { id: 'n', ...noteCrdtProjection(a) }
+    const b = createNoteCrdt(original, base.crdtState)
+    text(a).delete(0, 5); text(a).insert(0, 'Hi')
+    text(b).delete(6, 5); text(b).insert(6, 'there')
+    const result = mergeNoteCrdtForSync({ id: 'n', ...noteCrdtProjection(a) }, { id: 'n', ...noteCrdtProjection(b) }, base)
+    expect(result?.review).toBe(false)
+    expect(result?.document.contentMd).toBe('Hi there')
+    a.destroy(); b.destroy()
+  })
+})
+
+it('does not treat two insertions around an existing word as replacing that word', () => {
+  const a = createNoteCrdt(original)
+  const base = { id: 'n', ...noteCrdtProjection(a) }
+  const b = createNoteCrdt(original, base.crdtState)
+  text(a).insert(0, '('); text(a).insert(text(a).length, ')')
+  text(b).delete(0, text(b).length); text(b).insert(0, 'Tomorrow')
+  const result = mergeNoteCrdtForSync({ id: 'n', ...noteCrdtProjection(a) }, { id: 'n', ...noteCrdtProjection(b) }, base)
+  expect(result?.review).toBe(false)
+  expect(result?.document.contentMd).toContain('Tomorrow')
+  expect(result?.document.contentMd).toContain('(')
+  expect(result?.document.contentMd).toContain(')')
+  a.destroy(); b.destroy()
 })

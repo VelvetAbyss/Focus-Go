@@ -7,7 +7,7 @@
 .symbolic-sync{font-size:12px;color:var(--text-secondary);margin-bottom:16px}
 .symbolic-sync>p{margin:7px 0}.symbolic-sync details{padding:10px 0}
 .symbolic-conflict{border-top:1px solid var(--symbolic-rule);padding:12px 0}
-.symbolic-conflict-diff{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.symbolic-conflict-diff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
 .symbolic-conflict-diff pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;font-size:11px}
 .forecast-controls{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:20px 0;border-bottom:1px solid var(--symbolic-rule)}
 .forecast-cycles{display:flex;gap:4px;padding:3px;border:1px solid var(--symbolic-rule);border-radius:999px}
@@ -93,4 +93,18 @@
 @media (min-width: 1000px) {
   .symbolic-page--bazi .symbolic-form { padding-block: 20px; margin-top: 14px; }
   .symbolic-page--bazi .symbolic-form-grid { margin-block: 16px; row-gap: 14px; }
+}
+
+.symbolic-sync .symbolic-conflict { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.symbolic-sync .symbolic-conflict strong { color: var(--text-primary); }
+.symbolic-sync .symbolic-conflict p { margin: 6px 0; }
+.symbolic-sync summary { cursor: pointer; width: fit-content; max-width: 100%; color: var(--symbolic-accent); }
+.symbolic-sync .symbolic-profile-buttons { margin-top: 8px; }
+.symbolic-sync .symbolic-button { min-height: 40px; white-space: normal; }
+.symbolic-conflict-diff > :only-child { grid-column: 1 / -1; }
+@container symbolic (max-width: 700px) {
+  .symbolic-sync .symbolic-conflict-diff { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+@container symbolic (max-width: 420px) {
+  .symbolic-sync .symbolic-button { width: 100%; min-height: 44px; }
 }

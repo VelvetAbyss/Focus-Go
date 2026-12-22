@@ -31,3 +31,28 @@ describe('Tarot conflict previews', () => {
   expect(screen.getByText('全部翻开后可比较解读')).toBeTruthy()
  })
 })
+
+describe('review after a reset', () => {
+ it('groups the local profile and its history and requires confirmation before discarding', async () => {
+  const { fireEvent, waitFor } = await import('@testing-library/react')
+  const { resolveSymbolicConflict } = await import('./sync')
+  state.conflicts = [
+   { ownerId: 'test-owner', kind: 'birth-profile', id: 'birth:a', payload: { name: '本机更新', version: 'v1', calendar: 'solar', zi: 2 }, conflict: null },
+   { ownerId: 'test-owner', kind: 'profile-version', id: 'profile:v1', payload: { id: 'birth:a', version: 'v1' }, conflict: null },
+   { ownerId: 'test-owner', kind: 'settings', id: 'settings', payload: { activeProfileId: 'birth:a' }, conflict: null },
+  ]
+  render(<SymbolicSyncStatus />)
+  expect(screen.getByRole('status').textContent).toContain('等待你确认')
+  expect(screen.getByText('公历')).toBeTruthy()
+  expect(screen.getByText('子正 · 00:00 换日')).toBeTruthy()
+  expect(screen.queryByText('两份都保留')).toBeNull()
+  expect(screen.getAllByText('保留并上传')).toHaveLength(1)
+  fireEvent.click(screen.getByText('放弃本机副本'))
+  expect(screen.getByRole('alert').textContent).toContain('无法恢复')
+  fireEvent.click(screen.getByText('取消'))
+  expect(resolveSymbolicConflict).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('放弃本机副本'))
+  fireEvent.click(screen.getByText('确认放弃'))
+  await waitFor(() => expect(resolveSymbolicConflict).toHaveBeenCalledWith('test-owner', 'birth:a', 'remote', state.conflicts))
+ })
+})

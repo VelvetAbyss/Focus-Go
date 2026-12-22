@@ -92,7 +92,44 @@ export const isNoteCrdtSnapshot = (value: { contentJson?: Record<string, unknown
   } catch { return false }
 }
 
-export const mergeNoteCrdt = (local: Record<string, unknown>, remote: Record<string, unknown>) => {
+type Snapshot = Record<string, unknown>
+
+// Inspect the operations, not the bounding box of a text diff. Adding a
+// prefix and a suffix around a word does not replace the word between them.
+const replacement = (base: string, branch: string) => {
+  const doc = createNoteCrdt({ type: 'doc', content: [] }, base)
+  let range: string | null = null
+  try {
+    doc.getXmlFragment(field).observeDeep(events => {
+      if (events.length !== 1 || !(events[0] instanceof Y.YTextEvent)) return
+      const event = events[0]
+      const delta = event.delta
+      const offset = delta[0]?.retain ?? 0
+      const edits = offset ? delta.slice(1) : delta
+      if (edits.length !== 2 || delta.some(part => part.attributes)) return
+      const removed = edits.find(part => part.delete)?.delete
+      const added = edits.find(part => part.insert)?.insert
+      if (removed && typeof added === 'string') range = JSON.stringify([event.path, offset, removed])
+    })
+    applyNoteCrdt(doc, branch)
+    return range
+  } finally { doc.destroy() }
+}
+
+const sameReplacementRange = (base: Snapshot, local: Snapshot, remote: Snapshot) => {
+  if (!base.id || base.id !== local.id || base.id !== remote.id || base._deleted || base.deletedAt
+    || typeof base.crdtState !== 'string' || typeof local.crdtState !== 'string' || typeof remote.crdtState !== 'string'
+    || !base.contentJson || typeof base.contentMd !== 'string'
+    || !isNoteCrdtSnapshot({ ...base, contentMd: base.contentMd })) return false
+  const range = replacement(base.crdtState, local.crdtState)
+  return !!range && range === replacement(base.crdtState, remote.crdtState)
+    && containsNoteCrdtState(local.crdtState, base.crdtState)
+    && containsNoteCrdtState(remote.crdtState, base.crdtState)
+    && !containsNoteCrdtState(local.crdtState, remote.crdtState)
+    && !containsNoteCrdtState(remote.crdtState, local.crdtState)
+}
+
+export const mergeNoteCrdtForSync = (local: Snapshot, remote: Snapshot, base?: Snapshot) => {
   if (local._deleted || remote._deleted || local.deletedAt || remote.deletedAt) return null
   let left: Y.Doc | null = null
   let right: Y.Doc | null = null
@@ -100,11 +137,26 @@ export const mergeNoteCrdt = (local: Record<string, unknown>, remote: Record<str
     left = verifiedDoc(local); right = verifiedDoc(remote)
     if (!left || !right) return null // Keep conflict copies for legacy/mixed clients.
     if (!left.getMap('focusgo').get('epoch') || left.getMap('focusgo').get('epoch') !== right.getMap('focusgo').get('epoch')) return null
+    const ours = canonicalBody(yDocToProsemirrorJSON(left, field)) as JSONContent
+    const theirs = canonicalBody(yDocToProsemirrorJSON(right, field)) as JSONContent
+    const same = local.contentMd === remote.contentMd && stable(ours) === stable(theirs)
+    const review = !same && !!base && sameReplacementRange(base, local, remote)
     Y.applyUpdate(left, Y.encodeStateAsUpdate(right), NOTE_CRDT_ORIGIN)
-    const projected = noteCrdtProjection(left)
-    return { ...remote, ...projected, updatedAt: Math.max(Number(local.updatedAt) || 0, Number(remote.updatedAt) || 0) + 1 }
+    let projected = noteCrdtProjection(left)
+    if ((same || review) && stable(projected.contentJson) !== stable(theirs)) {
+      // Keep both operation histories. Selecting only one document would let
+      // the other open editor reintroduce the duplicate on the next keystroke.
+      if (richDocToMarkdown(ours) !== local.contentMd || richDocToMarkdown(theirs) !== remote.contentMd) return null
+      prosemirrorJSONToYXmlFragment(getNoteSchema(), theirs, left.getXmlFragment(field))
+      projected = noteCrdtProjection(left)
+      if (stable(projected.contentJson) !== stable(theirs)) return null
+    }
+    const document = { ...remote, ...projected, updatedAt: Math.max(Number(local.updatedAt) || 0, Number(remote.updatedAt) || 0) + 1 }
+    return { document, review }
   } catch { return null } finally { left?.destroy(); right?.destroy() }
 }
+
+export const mergeNoteCrdt = (local: Snapshot, remote: Snapshot) => mergeNoteCrdtForSync(local, remote)?.document ?? null
 
 // A second tab can hold an older editor document even while offline. Compare
 // against the row inside its write transaction, before queuing the next push.
