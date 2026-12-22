@@ -218,6 +218,7 @@ const TaskDrawerSession = ({
   const [tagOptions, setTagOptions] = useState<string[]>(defaultTagOptions)
   const [tagDraft, setTagDraft] = useState('')
   const [tagPickerOpen, setTagPickerOpen] = useState(false)
+  const tagListRef = useRef<HTMLDivElement>(null)
   const [projectId, setProjectId] = useState<string | undefined>(undefined)
   const [subtasks, setSubtasks] = useState<TaskItem['subtasks']>([])
   const [subtaskFilter, setSubtaskFilter] = useState<SubtaskFilter>('todo')
@@ -765,6 +766,12 @@ const TaskDrawerSession = ({
       return [...prev, tagName]
     })
   }
+
+  // Keep a newly added tag visible without scrolling the drawer or moving focus.
+  useEffect(() => {
+    const list = tagListRef.current
+    if (list) list.scrollTop = list.scrollHeight
+  }, [tagOptions])
 
   const addCustomTag = () => {
     const next = tagDraft.trim()
@@ -1460,9 +1467,15 @@ const TaskDrawerSession = ({
                           {t('tasks.drawer.newTag')}
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-[260px] rounded-[var(--radius-lg)] border border-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] p-3 shadow-[var(--shadow-card-lg)]" align="end" sideOffset={10}>
-                        <div className="space-y-2.5">
-                          <div className="space-y-0.5">
+                      <PopoverContent
+                        className="w-[260px] max-w-[calc(100vw-2rem)] rounded-[var(--radius-lg)] border border-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] p-0 shadow-[var(--shadow-card-lg)] motion-reduce:!animate-none"
+                        align="end"
+                        sideOffset={10}
+                        collisionPadding={8}
+                        aria-label={t('tasks.drawer.tags')}
+                      >
+                        <div className="flex max-h-[calc(var(--radix-popover-content-available-height)/var(--overlay-scale,1)-2px)] flex-col overflow-y-auto overscroll-contain">
+                          <div ref={tagListRef} className="max-h-72 min-h-12 space-y-0.5 overflow-y-auto overscroll-contain p-1.5">
                             {tagOptions.map((tagName) => {
                               const selected = tags.some((item) => item.toLowerCase() === tagName.toLowerCase())
                               const tone = getTaskTagTone(tagName)
@@ -1470,28 +1483,30 @@ const TaskDrawerSession = ({
                                 <button
                                   key={tagName}
                                   type="button"
+                                  aria-pressed={selected}
                                   className={cn(
-                                    'flex w-full items-center justify-between rounded-[var(--radius-md)] px-3 py-2 text-left transition-colors',
+                                    'flex w-full items-center justify-between gap-2 rounded-[var(--radius-md)] px-3 py-2 text-left transition-colors',
                                     selected ? 'bg-[color:var(--surface-hover)]' : 'hover:bg-[color:var(--surface-hover)]',
                                   )}
                                   onClick={() => toggleTag(tagName)}
                                 >
-                                  <span className={cn('task-detail-tag inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-meta font-medium', tone.badge)}>
-                                    <span className={cn('h-1.5 w-1.5 rounded-full', tone.dot)} />
-                                    {tagName}
+                                  <span className={cn('task-detail-tag inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-0.5 text-meta font-medium', tone.badge)}>
+                                    <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', tone.dot)} />
+                                    <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{tagName}</span>
                                   </span>
-                                  {selected ? <Check className="h-3 w-3 text-[color:var(--text-secondary)]" /> : null}
+                                  {selected ? <Check className="h-3 w-3 shrink-0 text-[color:var(--text-secondary)]" /> : null}
                                 </button>
                               )
                             })}
                           </div>
                           <form
-                            className="flex items-center gap-2"
+                            className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] p-3"
                             onSubmit={(event) => { event.preventDefault(); addCustomTag() }}
                           >
                             <Input
                               value={tagDraft}
                               onChange={(event) => setTagDraft(event.target.value)}
+                              aria-label={t('tasks.drawer.customTag')}
                               placeholder={t('tasks.drawer.customTag')}
                               className="h-9 rounded-[var(--radius-md)] border-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] bg-[color:var(--bg-muted)] text-ui"
                             />

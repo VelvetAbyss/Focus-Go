@@ -1,9 +1,9 @@
 import * as React from 'react'
+import { ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 import { useI18n } from '../i18n/useI18n'
 import { normalizeTimeKey, parseDateKeyToLocalDate, toDateKey } from './datePicker/dateKey'
@@ -28,30 +28,16 @@ const TIME_OPTIONS = Array.from({ length: 24 * 12 }, (_, idx) => {
   return `${hours}:${minutes}`
 })
 
-const QUICK_TIME_PRESETS = ['09:00', '12:00', '14:00', '18:00', '21:00']
+const QUICK_TIME_PRESETS = ['09:00', '12:00', '14:00', '16:00', '18:00', '21:00']
 
 const FULL_TIME_KEY_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 // Accepts: "9" -> "09:00", "930" -> "09:30", "9:30" -> "09:30", "0930" -> "09:30"
 const coerceTypedTime = (raw: string): string | null => {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  if (FULL_TIME_KEY_RE.test(trimmed)) return trimmed
-  const digits = trimmed.replace(/[^\d]/g, '')
-  if (!digits) return null
-  let hh: string
-  let mm: string
-  if (digits.length <= 2) {
-    hh = digits.padStart(2, '0')
-    mm = '00'
-  } else if (digits.length === 3) {
-    hh = `0${digits[0]}`
-    mm = digits.slice(1)
-  } else {
-    hh = digits.slice(0, 2)
-    mm = digits.slice(2, 4).padEnd(2, '0')
-  }
-  const candidate = `${hh}:${mm}`
+  const match = /^(?:(\d{1,2})[:：]?(\d{2})|(\d{1,2}))$/.exec(raw.trim())
+  if (!match) return null
+  const hours = (match[1] ?? match[3]).padStart(2, '0')
+  const candidate = `${hours}:${match[2] ?? '00'}`
   return FULL_TIME_KEY_RE.test(candidate) ? candidate : null
 }
 
@@ -76,22 +62,55 @@ export function DateTimePicker({
   const dateLabel = selectedDate ? formatPickedDate(selectedDate, language) : placeholder ?? t('tasks.drawer.selectDatePlaceholder')
   const timeLabel = normalizedTime ?? t('tasks.drawer.selectTime')
 
+  const [invalid, setInvalid] = React.useState(false)
+  const hintId = React.useId()
+  const optionsId = React.useId()
+  const optionsRef = React.useRef<HTMLDivElement>(null)
+  const [cursor, setCursor] = React.useState(0)
+
   React.useEffect(() => {
-    if (timeOpen) setTypedTime(normalizedTime ?? '')
+    if (timeOpen) {
+      setTypedTime(normalizedTime ?? '')
+      setInvalid(false)
+      setShowAllTimes(false)
+    }
   }, [timeOpen, normalizedTime])
 
-  const commitTyped = React.useCallback(() => {
-    const coerced = coerceTypedTime(typedTime)
-    if (coerced) {
-      onTimeChange(coerced)
-      setTimeOpen(false)
-    } else if (!typedTime.trim()) {
-      onTimeChange(null)
-      setTimeOpen(false)
-    } else {
-      setTypedTime(normalizedTime ?? '')
+  // The full list is one Tab stop. Arrow keys follow its three columns.
+  React.useEffect(() => {
+    if (showAllTimes) optionsRef.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus()
+  }, [showAllTimes, cursor])
+
+  const moveCursor = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const last = TIME_OPTIONS.length - 1
+    const targets: Record<string, number> = {
+      ArrowLeft: cursor - 1, ArrowRight: cursor + 1, ArrowUp: cursor - 3, ArrowDown: cursor + 3,
+      Home: 0, End: last,
     }
-  }, [typedTime, normalizedTime, onTimeChange])
+    if (!Object.hasOwn(targets, event.key)) return
+    event.preventDefault()
+    setCursor(Math.min(last, Math.max(0, targets[event.key])))
+  }
+
+  const selectTime = (time: string | null) => {
+    if (time !== normalizedTime) onTimeChange(time)
+    setTimeOpen(false)
+  }
+
+  const commitTyped = () => {
+    const time = coerceTypedTime(typedTime)
+    if (!time && typedTime.trim()) {
+      setInvalid(true)
+      return
+    }
+    selectTime(time)
+  }
+
+  // Moving focus inside the panel must not submit a partial edit before a click.
+  const handleTimeOpenChange = (open: boolean) => {
+    if (!open && timeOpen && typedTime !== (normalizedTime ?? '')) commitTyped()
+    setTimeOpen(open)
+  }
 
   return (
     <FieldGroup className={cn('flex-row flex-wrap items-end gap-2', className)}>
@@ -114,10 +133,11 @@ export function DateTimePicker({
           </PopoverTrigger>
           <PopoverContent
             className={cn(
-              'overflow-hidden p-0 data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:zoom-in-90 data-[state=closed]:zoom-out-90 data-[side=bottom]:slide-in-from-top-3 data-[side=top]:slide-in-from-bottom-3',
+              'max-h-[calc(var(--radix-popover-content-available-height)/var(--overlay-scale,1))] w-auto overflow-y-auto overscroll-contain p-0 data-[state=closed]:!animate-none motion-reduce:!animate-none',
               popoverClassName,
             )}
             align="start"
+            collisionPadding={8}
           >
             <Calendar
               mode="single"
@@ -135,7 +155,7 @@ export function DateTimePicker({
       </Field>
       <Field className="w-[148px] min-w-[132px] shrink-0 gap-1">
         <FieldLabel>{t('tasks.drawer.time')}</FieldLabel>
-        <Popover open={timeOpen} onOpenChange={setTimeOpen}>
+        <Popover open={timeOpen} onOpenChange={handleTimeOpenChange}>
           <PopoverTrigger asChild>
             <Button
               type="button"
@@ -152,93 +172,78 @@ export function DateTimePicker({
           </PopoverTrigger>
           <PopoverContent
             className={cn(
-              'w-[176px] max-w-[calc(100vw-2rem)] overflow-hidden p-0 data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:zoom-in-90 data-[state=closed]:zoom-out-90 data-[side=bottom]:slide-in-from-top-3 data-[side=top]:slide-in-from-bottom-3',
+              'flex max-h-[calc(var(--radix-popover-content-available-height)/var(--overlay-scale,1))] w-64 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto overscroll-contain p-3 data-[state=closed]:!animate-none motion-reduce:!animate-none',
               popoverClassName,
             )}
-            align="start"
+            align="end"
+            collisionPadding={8}
+            aria-label={t('tasks.drawer.time')}
+            onEscapeKeyDown={(event) => {
+              event.preventDefault()
+              setTimeOpen(false)
+            }}
           >
-            <div className="border-border border-b px-3 py-2 text-sm font-semibold">{t('tasks.drawer.time')}</div>
-            <div className="space-y-2 p-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                autoFocus
-                value={typedTime}
-                placeholder="HH:MM"
-                aria-label={t('tasks.drawer.timeInputHint')}
-                onChange={(event) => setTypedTime(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    commitTyped()
-                  } else if (event.key === 'Escape') {
-                    event.preventDefault()
-                    setTimeOpen(false)
-                  }
-                }}
-                onBlur={commitTyped}
-                className="border-input bg-background focus-visible:ring-ring h-9 w-full rounded-md border px-3 text-center text-sm tracking-wider focus-visible:outline-none focus-visible:ring-1"
-              />
-              <p className="text-muted-foreground px-1 text-meta">{t('tasks.drawer.timeInputHint')}</p>
-              <div>
-                <p className="text-muted-foreground mb-1 px-1 text-meta uppercase tracking-[var(--tracking-caps)]">
-                  {t('tasks.drawer.timeQuickPresets')}
-                </p>
-                <div className="grid grid-cols-3 gap-1">
-                  {QUICK_TIME_PRESETS.map((time) => {
-                    const active = time === normalizedTime
-                    return (
-                      <button
-                        key={time}
-                        type="button"
-                        className={cn(
-                          'hover:bg-muted rounded-md border border-transparent px-2 py-1.5 text-sm transition',
-                          active && 'border-foreground/20 bg-foreground text-background hover:bg-foreground',
-                        )}
-                        onClick={() => {
-                          onTimeChange(time)
-                          setTimeOpen(false)
-                        }}
-                      >
-                        {time}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAllTimes((v) => !v)}
-                className="text-muted-foreground hover:text-foreground w-full rounded-md px-2 py-1 text-left text-xs underline-offset-4 hover:underline"
-              >
-                {showAllTimes ? t('tasks.drawer.timeHideAll') : t('tasks.drawer.timeShowAll')}
-              </button>
-              {showAllTimes ? (
-                <ScrollArea className="h-48">
-                  <div className="grid grid-cols-3 gap-1 p-1">
-                    {TIME_OPTIONS.map((time) => {
-                      const active = time === normalizedTime
-                      return (
-                        <button
-                          key={time}
-                          type="button"
-                          className={cn(
-                            'hover:bg-muted rounded-md px-2 py-1.5 text-center text-xs transition',
-                            active && 'bg-foreground text-background hover:bg-foreground',
-                          )}
-                          onClick={() => {
-                            onTimeChange(time)
-                            setTimeOpen(false)
-                          }}
-                        >
-                          {time}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </ScrollArea>
-              ) : null}
+            <div className="mb-2 flex items-center justify-between gap-2 text-meta">
+              <span className="font-semibold">{t('tasks.drawer.time')}</span>
+              <span id={hintId} className={invalid ? 'text-tone-urgent' : 'text-muted-foreground'} aria-live="polite">
+                {invalid ? t('tasks.drawer.invalidTime') : t('tasks.drawer.timeInputHint')}
+              </span>
             </div>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoFocus
+              value={typedTime}
+              placeholder="HH:MM"
+              aria-label={t('tasks.drawer.time')}
+              aria-describedby={hintId}
+              aria-invalid={invalid}
+              onChange={(event) => {
+                setTypedTime(event.target.value)
+                setInvalid(false)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  commitTyped()
+                }
+              }}
+              className="border-input bg-background mb-2 h-9 w-full shrink-0 rounded-md border px-3 text-center text-base tracking-wider tabular-nums"
+            />
+            <div
+              ref={optionsRef}
+              id={optionsId}
+              onKeyDown={showAllTimes ? moveCursor : undefined}
+              role="group"
+              aria-label={t(showAllTimes ? 'tasks.drawer.selectTime' : 'tasks.drawer.timeQuickPresets')}
+              className="grid max-h-48 min-h-12 grid-cols-3 gap-1 overflow-y-auto overscroll-contain p-1.5"
+            >
+              {(showAllTimes ? TIME_OPTIONS : QUICK_TIME_PRESETS).map((time, index) => (
+                <button
+                  key={time}
+                  type="button"
+                  tabIndex={!showAllTimes || index === cursor ? 0 : -1}
+                  aria-pressed={time === normalizedTime}
+                  className="hover:bg-muted aria-pressed:bg-foreground aria-pressed:text-background h-8 shrink-0 rounded-md text-sm whitespace-nowrap tabular-nums transition-colors motion-reduce:transition-none"
+                  onClick={() => selectTime(time)}
+                >
+                  {time}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              aria-expanded={showAllTimes}
+              aria-controls={optionsId}
+              onClick={() => {
+                setCursor(Math.max(0, TIME_OPTIONS.indexOf(coerceTypedTime(typedTime) ?? '')))
+                setShowAllTimes(!showAllTimes)
+              }}
+              className="text-muted-foreground hover:text-foreground mt-1 flex w-full shrink-0 items-center justify-center gap-1 border-t border-[var(--border)] pt-2 pb-1 text-meta"
+            >
+              {showAllTimes ? t('tasks.drawer.timeHideAll') : t('tasks.drawer.timeShowAll')}
+              <ChevronDown aria-hidden className={cn('size-3.5', showAllTimes && 'rotate-180')} />
+            </button>
           </PopoverContent>
         </Popover>
       </Field>
