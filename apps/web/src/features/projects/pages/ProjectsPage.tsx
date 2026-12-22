@@ -48,7 +48,6 @@ const ProjectsPage = () => {
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all')
   const [healthFilter, setHealthFilter] = useState<'all' | ProjectHealth>('all')
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [editingProject, setEditingProject] = useState<ProjectItem | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>(() => readStoredView())
 
   useEffect(() => {
@@ -136,7 +135,7 @@ const ProjectsPage = () => {
         <button
           type="button"
           className="pj-new-btn"
-          onClick={() => { setEditingProject(null); setDialogOpen(true) }}
+          onClick={() => setDialogOpen(true)}
         >
           <Plus size={15} strokeWidth={2.2} />
           {i18n.page.newProject}
@@ -277,7 +276,7 @@ const ProjectsPage = () => {
           <button
             type="button"
             className="pj-new-btn pj-new-btn--secondary"
-            onClick={() => { setEditingProject(null); setDialogOpen(true) }}
+            onClick={() => setDialogOpen(true)}
           >
             <Plus size={15} />
             {i18n.page.createFirst}
@@ -396,23 +395,11 @@ const ProjectsPage = () => {
       {/* ── Dialogs ─────────────────────────────────────────────── */}
       <ProjectFormDialog
         open={dialogOpen}
-        project={editingProject}
-        people={people.filter((p) => !editingProject || p.projectId === editingProject.id)}
-        onClose={async () => {
-          setDialogOpen(false)
-          if (editingProject) await load()
-        }}
-        onAutoSave={editingProject ? async (payload) => {
-          await projectsRepo.update(editingProject.id, payload)
-        } : undefined}
-        onSubmit={async (payload) => {
-          if (editingProject) {
-            await projectsRepo.update(editingProject.id, payload)
-          } else {
-            await projectsRepo.create(payload)
-          }
-          setDialogOpen(false)
-          await load()
+        people={people}
+        onClose={() => setDialogOpen(false)}
+        onSubmit={async payload => {
+          await projectsRepo.create(payload)
+          void load()
         }}
       />
     </section>

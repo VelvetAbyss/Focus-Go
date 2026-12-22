@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Calendar, Check, ChevronDown, Flag, ImagePlus, Palette, RefreshCcw, Search, Tag, Trash2, User } from 'lucide-react'
 import Avatar from '../../../shared/ui/Avatar'
@@ -14,36 +14,25 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Dialog as FormDialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { projectDraft, projectPayload, projectSaveQueue, type ProjectFormPayload, type SaveProjectChanges } from '../domain/projectForm'
 import Dialog from '../../../shared/ui/Dialog'
 import type { LifePerson, ProjectItem, ProjectPerson, TaskItem, TaskStatus } from '../../../data/models/types'
 import { peopleRepo } from '../../../data/repositories/peopleRepo'
-import { PROJECT_COLORS, resolveProjectColor } from '../../../shared/design/tokens'
+import { PROJECT_COLORS } from '../../../shared/design/tokens'
 import { useProjectsI18n } from '../projectsI18n'
 import { usePreferences } from '../../../shared/prefs/usePreferences'
+import { useToast } from '../../../shared/ui/toast/toast'
 import { useVisibleInterval } from '../../../shared/hooks/usePageActivity'
-
-type ProjectFormPayload = {
-  title: string
-  goal: string
-  description: string
-  color?: string
-  status: ProjectItem['status']
-  priority: ProjectItem['priority']
-  ownerId?: string
-  startDate?: string
-  dueDate?: string
-  nextAction?: string
-  riskSummary?: string
-}
 
 type ProjectFormDialogProps = {
   open: boolean
-  project?: ProjectItem | null
   people: ProjectPerson[]
   onClose: () => void
-  onAutoSave?: (payload: ProjectFormPayload) => Promise<void> | void
-  onSubmit: (payload: ProjectFormPayload) => Promise<void> | void
-}
+} & (
+  | { project: ProjectItem; onAutoSave: SaveProjectChanges; onSubmit?: never }
+  | { project?: never; onAutoSave?: never; onSubmit: (payload: ProjectFormPayload) => Promise<void> }
+)
 
 type PersonFormDialogProps = {
   open: boolean
@@ -105,7 +94,11 @@ const formatShortDate = (iso: string, locale: string) => {
   if (!iso) return ''
   const d = new Date(iso + 'T00:00:00')
   if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString(locale, { month: 'short', day: 'numeric' })
+  return d.toLocaleDateString(locale, {
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
 }
 
 const computeDatePresets = () => {
@@ -132,117 +125,125 @@ const initialsFromName = (name: string) => {
 
 export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, onSubmit }: ProjectFormDialogProps) => {
   const i18n = useProjectsI18n()
-  const [title, setTitle] = useState('')
-  const [goal, setGoal] = useState('')
-  const [description, setDescription] = useState('')
-  const [color, setColor] = useState<string>(PROJECT_COLORS[0])
-  const [status, setStatus] = useState<ProjectStatus>('planning')
-  const [priority, setPriority] = useState<ProjectPriority>('medium')
-  const [ownerId, setOwnerId] = useState<string>('unassigned')
-  const [startDate, setStartDate] = useState('')
-  const [dueDate, setDueDate] = useState('')
-  const [nextAction, setNextAction] = useState('')
-  const [riskSummary, setRiskSummary] = useState('')
-
+  const toast = useToast()
+  const [draft, setDraft] = useState(() => projectDraft(project))
+  const { title, goal, description, color, status, priority, ownerId, startDate, dueDate, nextAction, riskSummary } = draft
+  const [dirty, setDirty] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [titleError, setTitleError] = useState(false)
   const [ownerQuery, setOwnerQuery] = useState('')
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [now, setNow] = useState(Date.now())
+  const [composing, setComposing] = useState(false)
 
   const titleRef = useRef<HTMLInputElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
+  const startRef = useRef<HTMLInputElement>(null)
   const descRef = useRef<HTMLTextAreaElement>(null)
   const titleWrapRef = useRef<HTMLDivElement>(null)
-  const isInitializedRef = useRef(false)
+  const opener = useRef<HTMLElement | null>(null)
+  const saving = useRef(projectSaveQueue(draft))
+  const closingRef = useRef(false)
+  const drawerId = useId()
 
-  const isEditMode = !!project && !!onAutoSave
+  const isEditMode = Boolean(onAutoSave)
+  const invalidDates = Boolean(startDate && dueDate && Date.parse(startDate) > Date.parse(dueDate))
   const { language } = usePreferences()
   const locale = language === 'zh' ? 'zh-CN' : 'en-US'
 
-  // Reset on open
   useEffect(() => {
-    isInitializedRef.current = false
-    if (!open) return
-    setTitle(project?.title ?? '')
-    setGoal(project?.goal ?? '')
-    setDescription(project?.description ?? '')
-    setColor(project ? resolveProjectColor(project) : PROJECT_COLORS[0])
-    setStatus((project?.status as ProjectStatus | undefined) ?? 'planning')
-    setPriority((project?.priority as ProjectPriority | null | undefined) ?? 'medium')
-    setOwnerId(project?.ownerId ?? 'unassigned')
-    setStartDate(project?.startDate ?? '')
-    setDueDate(project?.dueDate ?? '')
-    setNextAction(project?.nextAction ?? '')
-    setRiskSummary(project?.riskSummary ?? '')
+    if (!open) {
+      setClosing(false)
+      return
+    }
+    const initial = projectDraft(project)
+    saving.current = projectSaveQueue(initial)
+    closingRef.current = false
+    setDraft(initial)
+    setDirty(false)
+    setClosing(false)
+    setSaveFailed(false)
     setTitleError(false)
+    setComposing(false)
     setOwnerQuery('')
     setSavedAt(null)
-    // Auto-expand drawer in edit mode when those fields have content
-    const drawerHasContent = !!(project?.startDate || project?.nextAction || project?.riskSummary)
-    setDrawerOpen(drawerHasContent)
+    setDrawerOpen(Boolean(project?.nextAction || project?.riskSummary))
   }, [open, project])
 
-  // Autofocus the title input on open
-  useEffect(() => {
-    if (!open) return
-    const id = window.setTimeout(() => {
-      titleRef.current?.focus()
-      titleRef.current?.select()
-    }, 50)
-    return () => window.clearTimeout(id)
-  }, [open])
+  const change = (patch: Partial<typeof draft>) => {
+    if (closingRef.current) return
+    setDraft(current => ({ ...current, ...patch }))
+    setDirty(true)
+    setSaveFailed(false)
+    setSavedAt(null)
+  }
 
-  // Auto-grow the description textarea
   useEffect(() => {
     const el = descRef.current
-    if (!el) return
+    if (!el || !open) return
     el.style.height = 'auto'
     el.style.height = `${Math.max(el.scrollHeight, 28)}px`
   }, [description, open])
 
-  // Autosave (preserve existing 400ms debouncer behavior for edit mode)
+  // Full page navigation can terminate IndexedDB writes. Only prompt while an
+  // edit is pending, and leave an untouched form and new-project cancel alone.
   useEffect(() => {
-    if (!open || !onAutoSave || !project) return
-    if (!isInitializedRef.current) {
-      isInitializedRef.current = true
-      return
+    if (!open || !isEditMode || !dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
     }
-    const timer = setTimeout(() => {
-      void Promise.resolve(
-        onAutoSave({
-          title, goal, description, status, priority,
-          color,
-          ownerId: ownerId === 'unassigned' ? undefined : ownerId,
-          startDate: startDate || undefined,
-          dueDate: dueDate || undefined,
-          nextAction: nextAction || undefined,
-          riskSummary: riskSummary || undefined,
-        }),
-      ).then(() => setSavedAt(Date.now()))
-    }, 400)
-    return () => clearTimeout(timer)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, goal, description, color, status, priority, ownerId, startDate, dueDate, nextAction, riskSummary])
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [open, isEditMode, dirty])
 
-  // Tick once a second so "Saved · 5s ago" stays fresh while editing
+  const canSave = open && isEditMode && dirty && !closing && !composing && !!title.trim() && !invalidDates && !saveFailed
+
+  // The router can unmount this editor before a popstate listener runs.
+  // Only flush on route exit, never on a rerender or an explicit discard.
+  const saveOnLeave = useEffectEvent(() => {
+    if (!canSave || !onAutoSave || closingRef.current) return
+    void saving.current.save(draft, onAutoSave).catch(() => {
+      toast.push({ variant: 'error', message: i18n.dialog.saveFailed })
+    })
+  })
+  useEffect(() => {
+    const path = window.location.pathname
+    return () => {
+      if (window.location.pathname !== path) saveOnLeave()
+    }
+  }, [])
+
+  // Discard stale feedback if editing resumes while the write is in flight.
+  useEffect(() => {
+    if (!canSave || !onAutoSave) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      if (closingRef.current) return
+      void saving.current.save(draft, onAutoSave).then(() => {
+        if (!current) return
+        setDirty(false)
+        setSavedAt(Date.now())
+      }, () => {
+        if (current) setSaveFailed(true)
+      })
+    }, 400)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [canSave, onAutoSave, draft])
+
+  useEffect(() => {
+    if (saveFailed && !closing && document.activeElement === document.body) submitRef.current?.focus()
+  }, [saveFailed, closing])
+
   useVisibleInterval(() => setNow(Date.now()), 1000, {
-    enabled: isEditMode && Boolean(savedAt),
+    enabled: open && isEditMode && Boolean(savedAt),
     runOnVisible: true,
   })
-
-  const buildPayload = useCallback((): ProjectFormPayload => ({
-    title: title.trim(),
-    goal,
-    description,
-    color,
-    status,
-    priority,
-    ownerId: ownerId === 'unassigned' ? undefined : ownerId,
-    startDate: startDate || undefined,
-    dueDate: dueDate || undefined,
-    nextAction: nextAction || undefined,
-    riskSummary: riskSummary || undefined,
-  }), [title, goal, description, color, status, priority, ownerId, startDate, dueDate, nextAction, riskSummary])
 
   const triggerTitleShake = useCallback(() => {
     setTitleError(true)
@@ -256,19 +257,51 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
     titleRef.current?.focus()
   }, [])
 
-  const handleCreate = useCallback(() => {
-    if (title.trim().length === 0) {
+  const finish = async (discard = false) => {
+    if (closingRef.current || !open) return
+    if (!discard && !title.trim()) {
       triggerTitleShake()
       return
     }
-    void onSubmit(buildPayload())
-  }, [title, buildPayload, onSubmit, triggerTitleShake])
+    if (!discard && invalidDates) {
+      startRef.current?.focus()
+      return
+    }
+    closingRef.current = true
+    setClosing(true)
+    try {
+      if (discard) await saving.current.settle()
+      else if (onAutoSave) await saving.current.save(draft, onAutoSave)
+      else await onSubmit(projectPayload(draft))
+      onClose()
+    } catch {
+      setSaveFailed(true)
+      closingRef.current = false
+      setClosing(false)
+    }
+  }
+
+  const dismiss = () => {
+    if (!isEditMode) {
+      if (!closingRef.current) onClose()
+    } else {
+      void finish()
+    }
+  }
 
   const handleRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
+      || !event.currentTarget.contains(event.target as Node)) return
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault()
-      if (isEditMode) onClose()
-      else handleCreate()
+      void finish()
+    }
+  }
+
+  const revealDrawerField = () => {
+    const field = document.activeElement
+    if (field?.closest('.pd-drawer__inner')) {
+      field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     }
   }
 
@@ -276,7 +309,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
     if (!current) return
     const focusables = current.closest('.pd-v2')?.querySelectorAll<HTMLElement>('input, textarea, button, [tabindex]:not([tabindex="-1"])')
     if (!focusables) return
-    const arr = Array.from(focusables).filter((el) => !el.hasAttribute('disabled') && el.tabIndex !== -1)
+    const arr = Array.from(focusables).filter((el) => !el.closest('[inert]') && !el.hasAttribute('disabled') && el.tabIndex !== -1)
     const idx = arr.indexOf(current)
     if (idx >= 0 && idx < arr.length - 1) arr[idx + 1].focus()
   }
@@ -284,6 +317,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
   const handleSingleLineEnter = (
     event: KeyboardEvent<HTMLInputElement>,
   ) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
       event.preventDefault()
       focusNext(event.currentTarget)
@@ -293,7 +327,13 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
   // Date presets
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const presets = useMemo(() => computeDatePresets(), [open])
-  const setDueFromPreset = (d: Date) => setDueDate(toISODate(d))
+  const duePresets = [
+    [presets.today, i18n.dialog.dueQuickToday],
+    [presets.tomorrow, i18n.dialog.dueQuickTomorrow],
+    [presets.weekend, i18n.dialog.dueQuickWeekend],
+    [presets.nextMonday, i18n.dialog.dueQuickNextWeek],
+    [presets.in30, i18n.dialog.dueQuickIn30Days],
+  ] as const
 
   // Owner filtering
   const filteredPeople = useMemo(() => {
@@ -315,386 +355,428 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
     return i18n.t(i18n.dialog.savedAgo, { n: sec })
   }, [savedAt, now, i18n])
 
+  const submitLabel = saveFailed ? i18n.dialog.retrySave : isEditMode ? i18n.dialog.done : i18n.dialog.createProject
+
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      panelClassName="w-[min(620px,calc(100vw-32px))] rounded-[var(--radius-lg)] border border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[var(--bg-elevated)]"
-      contentClassName="p-0"
-    >
-      <div
-        className="pd-v2"
-        onKeyDown={handleRootKeyDown}
-        style={{ ['--pd-accent' as string]: color }}
+    <FormDialog open={open} onOpenChange={next => { if (!next) dismiss() }}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="pd-v2-panel gap-0 p-0"
+        closeLabel={i18n.dialog.closeForm}
+        onOpenAutoFocus={event => {
+          event.preventDefault()
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+          titleRef.current?.focus({ preventScroll: true })
+          titleRef.current?.select()
+        }}
+        onCloseAutoFocus={event => {
+          event.preventDefault()
+          const trigger = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('.pj-header .pj-new-btn')
+          trigger?.focus({ preventScroll: true })
+        }}
+        onEscapeKeyDown={event => {
+          if (event.isComposing || event.keyCode === 229) event.preventDefault()
+        }}
       >
-        <div className="pd-v2__header">
-          <p className="project-dialog__eyebrow">{i18n.dialog.projectEyebrow}</p>
-          <h2 className="project-dialog__title">{project ? i18n.dialog.editProject : i18n.dialog.newProject}</h2>
-        </div>
-
-        <div className="pd-v2__hero">
-          <div className="pd-v2__title-wrap" ref={titleWrapRef}>
-            <input
-              ref={titleRef}
-              className="pd-v2__title-input"
-              value={title}
-              onChange={(e) => { setTitle(e.target.value); if (titleError) setTitleError(false) }}
-              onKeyDown={handleSingleLineEnter}
-              placeholder={i18n.dialog.titlePlaceholderHero}
-              aria-label={i18n.dialog.fieldTitle}
-              aria-invalid={titleError}
-              maxLength={120}
-              autoComplete="off"
-            />
-            <span className="pd-v2__title-underline" />
+        <div
+          className="pd-v2"
+          aria-busy={closing}
+          onKeyDown={handleRootKeyDown}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          style={{ ['--pd-accent' as string]: color }}
+        >
+          <div className="pd-v2__header">
+            <p className="project-dialog__eyebrow">{i18n.dialog.projectEyebrow}</p>
+            <DialogTitle className="project-dialog__title">{project ? i18n.dialog.editProject : i18n.dialog.newProject}</DialogTitle>
           </div>
-          {titleError ? (
-            <p className="pd-v2__hint" role="alert">{i18n.dialog.titleRequiredHint}</p>
-          ) : null}
 
-          <label className="project-field-label" htmlFor="project-goal">{i18n.dialog.fieldGoal}</label>
-          <input id="project-goal"
-            className="pd-v2__goal-input"
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-            onKeyDown={handleSingleLineEnter}
-            placeholder={i18n.dialog.goalPlaceholderShort}
-            aria-label={i18n.dialog.fieldGoal}
-            autoComplete="off"
-          />
+          <div className="pd-v2__scroll" inert={closing}>
+            <div className="pd-v2__hero">
+              <div className="pd-v2__title-wrap" ref={titleWrapRef}>
+                <input
+                  ref={titleRef}
+                  className="pd-v2__title-input"
+                  value={title}
+                  onChange={(e) => { change({ title: e.target.value }); if (titleError) setTitleError(false) }}
+                  onKeyDown={handleSingleLineEnter}
+                  placeholder={i18n.dialog.titlePlaceholderHero}
+                  aria-label={i18n.dialog.fieldTitle}
+                  aria-invalid={titleError}
+                  maxLength={120}
+                  autoComplete="off"
+                />
+                <span className="pd-v2__title-underline" />
+              </div>
+              {titleError ? (
+                <p className="pd-v2__hint" role="alert">{i18n.dialog.titleRequiredHint}</p>
+              ) : null}
 
-          <label className="project-field-label" htmlFor="project-outcome">{language === 'zh' ? '成功标准与说明' : 'Success criteria and notes'}</label>
-          <textarea id="project-outcome"
-            ref={descRef}
-            className="pd-v2__desc-input"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder={i18n.dialog.descriptionPlaceholderShort}
-            aria-label={i18n.dialog.fieldDescription}
-            rows={1}
-          />
-        </div>
+              <label className="project-field-label" htmlFor="project-goal">{i18n.dialog.fieldGoal}</label>
+              <input id="project-goal"
+                className="pd-v2__goal-input"
+                value={goal}
+                onChange={(e) => change({ goal: e.target.value })}
+                onKeyDown={handleSingleLineEnter}
+                placeholder={i18n.dialog.goalPlaceholderShort}
+                aria-label={i18n.dialog.fieldGoal}
+                autoComplete="off"
+              />
 
-        <div className="pd-v2__pills" role="toolbar" aria-label={i18n.dialog.sectionBasic}>
+              <label className="project-field-label" htmlFor="project-outcome">{language === 'zh' ? '成功标准与说明' : 'Success criteria and notes'}</label>
+              <textarea id="project-outcome"
+                ref={descRef}
+                className="pd-v2__desc-input"
+                value={description}
+                onChange={(e) => change({ description: e.target.value })}
+                placeholder={i18n.dialog.descriptionPlaceholderShort}
+                aria-label={i18n.dialog.fieldDescription}
+                rows={1}
+              />
+            </div>
+
+            <div className="pd-v2__pills" role="toolbar" aria-label={i18n.dialog.sectionBasic}>
               <div className="project-range">
                 <span className="pd-drawer__label">{i18n.dialog.pillStart}</span>
                 <input
+                  ref={startRef}
                   type="date" aria-label={i18n.dialog.pillStart}
+                  aria-invalid={invalidDates}
                   className="pd-drawer__input"
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  onChange={(e) => change({ startDate: e.target.value })}
                   max={dueDate || undefined}
                 />
               </div>
-          {/* Due date pill */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="pd-pill"
-                data-active={dueDate ? 'true' : 'false'}
-                aria-label={i18n.dialog.pillDue}
-              >
-                <Calendar className="pd-pill__icon" size={13} />
-                <span>{dueDate ? formatShortDate(dueDate, locale) : i18n.dialog.pillDue}</span>
-                {dueDate ? (
-                  <span
-                    aria-hidden
-                    className="pd-pill__clear"
-                    onClick={(e) => { e.stopPropagation(); setDueDate('') }}
-                  >×</span>
-                ) : null}
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="pd-popover" align="start" sideOffset={6}>
-              <div className="pd-popover__title">{i18n.dialog.pillDue}</div>
-              <div className="pd-date-presets">
-                <button type="button" className="pd-date-preset" onClick={() => setDueFromPreset(presets.today)}>
-                  <span className="pd-date-preset__label">{i18n.dialog.dueQuickToday}</span>
-                  <span className="pd-date-preset__date">{formatShortDate(toISODate(presets.today), locale)}</span>
-                </button>
-                <button type="button" className="pd-date-preset" onClick={() => setDueFromPreset(presets.tomorrow)}>
-                  <span className="pd-date-preset__label">{i18n.dialog.dueQuickTomorrow}</span>
-                  <span className="pd-date-preset__date">{formatShortDate(toISODate(presets.tomorrow), locale)}</span>
-                </button>
-                <button type="button" className="pd-date-preset" onClick={() => setDueFromPreset(presets.weekend)}>
-                  <span className="pd-date-preset__label">{i18n.dialog.dueQuickWeekend}</span>
-                  <span className="pd-date-preset__date">{formatShortDate(toISODate(presets.weekend), locale)}</span>
-                </button>
-                <button type="button" className="pd-date-preset" onClick={() => setDueFromPreset(presets.nextMonday)}>
-                  <span className="pd-date-preset__label">{i18n.dialog.dueQuickNextWeek}</span>
-                  <span className="pd-date-preset__date">{formatShortDate(toISODate(presets.nextMonday), locale)}</span>
-                </button>
-                <button type="button" className="pd-date-preset" onClick={() => setDueFromPreset(presets.in30)} style={{ gridColumn: 'span 2' }}>
-                  <span className="pd-date-preset__label">{i18n.dialog.dueQuickIn30Days}</span>
-                  <span className="pd-date-preset__date">{formatShortDate(toISODate(presets.in30), locale)}</span>
-                </button>
-              </div>
-              <div className="pd-date-custom">
-                <input
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  aria-label={i18n.dialog.dueCustom}
-                />
-                {dueDate ? (
-                  <button type="button" className="pd-date-clear" onClick={() => setDueDate('')}>
-                    {i18n.dialog.dueClear}
-                  </button>
-                ) : null}
-              </div>
-            </PopoverContent>
-          </Popover>
-
-          {drawerOpen && <>
-          {/* Status pill */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="pd-pill"
-                data-active={status !== 'planning' ? 'true' : 'false'}
-                aria-label={i18n.dialog.pillStatus}
-              >
-                <span className="pd-pill__dot" style={{ ['--pd-pill-dot' as string]: STATUS_COLORS[status] }} />
-                <span>{i18n.dialog[`status${status.charAt(0).toUpperCase()}${status.slice(1)}` as keyof typeof i18n.dialog] as string}</span>
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="pd-popover" align="start" sideOffset={6}>
-              <div className="pd-popover__title">{i18n.dialog.pillStatus}</div>
-              {(['planning', 'active', 'blocked', 'done', 'archived'] as ProjectStatus[]).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className="pd-popover__option"
-                  data-selected={status === s}
-                  onClick={() => setStatus(s)}
-                >
-                  <span className="pd-popover__option-dot" style={{ background: STATUS_COLORS[s] }} />
-                  <span>{i18n.dialog[`status${s.charAt(0).toUpperCase()}${s.slice(1)}` as keyof typeof i18n.dialog] as string}</span>
-                  {status === s ? <Check className="pd-popover__check" size={14} /> : null}
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
-
-          {/* Priority pill */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="pd-pill"
-                data-active={priority !== 'medium' ? 'true' : 'false'}
-                aria-label={i18n.dialog.pillPriority}
-                style={{ color: priority === 'medium' ? undefined : PRIORITY_COLORS[priority] }}
-              >
-                <Flag className="pd-pill__icon" size={13} />
-                <span className="pd-pill__priority-dots" aria-hidden>
-                  <i data-dim={PRIORITY_LEVEL[priority] < 1} />
-                  <i data-dim={PRIORITY_LEVEL[priority] < 2} />
-                  <i data-dim={PRIORITY_LEVEL[priority] < 3} />
-                </span>
-                <span>
-                  {priority === 'high' ? i18n.dialog.priorityHigh : priority === 'low' ? i18n.dialog.priorityLow : i18n.dialog.priorityMedium}
-                </span>
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="pd-popover" align="start" sideOffset={6}>
-              <div className="pd-popover__title">{i18n.dialog.pillPriority}</div>
-              {(['high', 'medium', 'low'] as ProjectPriority[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className="pd-popover__option"
-                  data-selected={priority === p}
-                  onClick={() => setPriority(p)}
-                >
-                  <span className="pd-popover__option-dot" style={{ background: PRIORITY_COLORS[p] }} />
-                  <span>
-                    {p === 'high' ? i18n.dialog.priorityHigh : p === 'low' ? i18n.dialog.priorityLow : i18n.dialog.priorityMedium}
-                  </span>
-                  {priority === p ? <Check className="pd-popover__check" size={14} /> : null}
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
-
-          </>}
-          {/* Owner pill */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="pd-pill"
-                data-active={ownerId !== 'unassigned' ? 'true' : 'false'}
-                aria-label={i18n.dialog.pillOwner}
-              >
-                {ownerName ? (
-                  <span className="pd-owner-avatar" style={{ width: 18, height: 18, fontSize: 'var(--fs-meta)' }}>
-                    {initialsFromName(ownerName)}
-                  </span>
-                ) : (
-                  <User className="pd-pill__icon" size={13} />
-                )}
-                <span>{ownerName ?? i18n.dialog.pillOwner}</span>
-                {ownerId !== 'unassigned' ? (
-                  <span
-                    aria-hidden
-                    className="pd-pill__clear"
-                    onClick={(e) => { e.stopPropagation(); setOwnerId('unassigned') }}
-                  >×</span>
-                ) : null}
-              </button>
-            </PopoverTrigger>
-            <PopoverContent className="pd-popover" align="start" sideOffset={6}>
-              <div className="pd-popover__title">{i18n.dialog.pillOwner}</div>
-              {people.length > 4 ? (
-                <input
-                  className="pd-owner-search"
-                  placeholder={i18n.dialog.searchContacts}
-                  value={ownerQuery}
-                  onChange={(e) => setOwnerQuery(e.target.value)}
-                />
-              ) : null}
-              <div className="pd-owner-list">
-                <button
-                  type="button"
-                  className="pd-popover__option"
-                  data-selected={ownerId === 'unassigned'}
-                  onClick={() => setOwnerId('unassigned')}
-                >
-                  <span className="pd-owner-avatar"><Tag size={11} /></span>
-                  <span>{i18n.dialog.unassigned}</span>
-                  {ownerId === 'unassigned' ? <Check className="pd-popover__check" size={14} /> : null}
-                </button>
-                {filteredPeople.map((person) => (
+              {/* Due date pill */}
+              <Popover>
+                <PopoverTrigger asChild>
                   <button
-                    key={person.id}
                     type="button"
-                    className="pd-popover__option"
-                    data-selected={ownerId === person.id}
-                    onClick={() => setOwnerId(person.id)}
+                    className="pd-pill"
+                    data-active={dueDate ? 'true' : 'false'}
+                    aria-label={i18n.dialog.pillDue}
                   >
-                    <span className="pd-owner-avatar">{initialsFromName(person.name)}</span>
-                    <span>{person.name}</span>
-                    {ownerId === person.id ? <Check className="pd-popover__check" size={14} /> : null}
+                    <Calendar className="pd-pill__icon" size={13} />
+                    <span>{dueDate ? formatShortDate(dueDate, locale) : i18n.dialog.pillDue}</span>
+                    {dueDate ? (
+                      <span
+                        aria-hidden
+                        className="pd-pill__clear"
+                        onClick={(e) => { e.stopPropagation(); change({ dueDate: '' }) }}
+                      >×</span>
+                    ) : null}
                   </button>
-                ))}
-                {filteredPeople.length === 0 && ownerQuery ? (
-                  <p style={{ padding: '8px 10px', fontSize: 'var(--fs-label)', color: 'color-mix(in srgb, var(--text-primary) 50%, transparent)' }}>
-                    {i18n.dialog.noContactsMatch}
-                  </p>
-                ) : null}
-              </div>
-            </PopoverContent>
-          </Popover>
+                </PopoverTrigger>
+                <PopoverContent className="pd-popover" align="start" sideOffset={6} collisionPadding={10}>
+                  <div className="pd-popover__title">{i18n.dialog.pillDue}</div>
+                  <div className="pd-date-presets">
+                    {duePresets.map(([day, label]) => {
+                      const iso = toISODate(day)
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          className="pd-date-preset"
+                          disabled={Boolean(startDate && Date.parse(iso) < Date.parse(startDate))}
+                          onClick={() => change({ dueDate: iso })}
+                        >
+                          <span className="pd-date-preset__label">{label}</span>
+                          <span className="pd-date-preset__date">{formatShortDate(iso, locale)}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="pd-date-custom">
+                    <input
+                      type="date"
+                      min={startDate || undefined}
+                      aria-invalid={invalidDates}
+                      value={dueDate}
+                      onChange={(e) => change({ dueDate: e.target.value })}
+                      aria-label={i18n.dialog.dueCustom}
+                    />
+                    {dueDate ? (
+                      <button type="button" className="pd-date-clear" onClick={() => change({ dueDate: '' })}>
+                        {i18n.dialog.dueClear}
+                      </button>
+                    ) : null}
+                  </div>
+                </PopoverContent>
+              </Popover>
 
-          {drawerOpen && <>
-          {/* Color pill */}
-          <Popover>
-            <PopoverTrigger asChild>
+              {drawerOpen && (
+                <>
+                  {/* Status pill */}
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="pd-pill"
+                        data-active={status !== 'planning' ? 'true' : 'false'}
+                        aria-label={i18n.dialog.pillStatus}
+                      >
+                        <span className="pd-pill__dot" style={{ ['--pd-pill-dot' as string]: STATUS_COLORS[status] }} />
+                        <span>{i18n.dialog[`status${status.charAt(0).toUpperCase()}${status.slice(1)}` as keyof typeof i18n.dialog] as string}</span>
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent className="pd-popover" align="start" sideOffset={6} collisionPadding={10}>
+                      <div className="pd-popover__title">{i18n.dialog.pillStatus}</div>
+                      {(['planning', 'active', 'blocked', 'done', 'archived'] as ProjectStatus[]).map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          className="pd-popover__option"
+                          data-selected={status === s}
+                          onClick={() => change({ status: s })}
+                        >
+                          <span className="pd-popover__option-dot" style={{ background: STATUS_COLORS[s] }} />
+                          <span>{i18n.dialog[`status${s.charAt(0).toUpperCase()}${s.slice(1)}` as keyof typeof i18n.dialog] as string}</span>
+                          {status === s ? <Check className="pd-popover__check" size={14} /> : null}
+                        </button>
+                      ))}
+                    </PopoverContent>
+                  </Popover>
+
+                  {/* Priority pill */}
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="pd-pill"
+                        data-active={priority !== 'medium' ? 'true' : 'false'}
+                        aria-label={i18n.dialog.pillPriority}
+                        style={{ color: priority === 'medium' ? undefined : PRIORITY_COLORS[priority] }}
+                      >
+                        <Flag className="pd-pill__icon" size={13} />
+                        <span className="pd-pill__priority-dots" aria-hidden>
+                          <i data-dim={PRIORITY_LEVEL[priority] < 1} />
+                          <i data-dim={PRIORITY_LEVEL[priority] < 2} />
+                          <i data-dim={PRIORITY_LEVEL[priority] < 3} />
+                        </span>
+                        <span>
+                          {priority === 'high' ? i18n.dialog.priorityHigh : priority === 'low' ? i18n.dialog.priorityLow : i18n.dialog.priorityMedium}
+                        </span>
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent className="pd-popover" align="start" sideOffset={6} collisionPadding={10}>
+                      <div className="pd-popover__title">{i18n.dialog.pillPriority}</div>
+                      {(['high', 'medium', 'low'] as ProjectPriority[]).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          className="pd-popover__option"
+                          data-selected={priority === p}
+                          onClick={() => change({ priority: p })}
+                        >
+                          <span className="pd-popover__option-dot" style={{ background: PRIORITY_COLORS[p] }} />
+                          <span>
+                            {p === 'high' ? i18n.dialog.priorityHigh : p === 'low' ? i18n.dialog.priorityLow : i18n.dialog.priorityMedium}
+                          </span>
+                          {priority === p ? <Check className="pd-popover__check" size={14} /> : null}
+                        </button>
+                      ))}
+                    </PopoverContent>
+                  </Popover>
+                </>
+              )}
+              {/* Owner pill */}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="pd-pill"
+                    data-active={ownerId !== 'unassigned' ? 'true' : 'false'}
+                    aria-label={i18n.dialog.pillOwner}
+                  >
+                    {ownerName ? (
+                      <span className="pd-owner-avatar" style={{ width: 18, height: 18, fontSize: 'var(--fs-meta)' }}>
+                        {initialsFromName(ownerName)}
+                      </span>
+                    ) : (
+                      <User className="pd-pill__icon" size={13} />
+                    )}
+                    <span>{ownerName ?? i18n.dialog.pillOwner}</span>
+                    {ownerId !== 'unassigned' ? (
+                      <span
+                        aria-hidden
+                        className="pd-pill__clear"
+                        onClick={(e) => { e.stopPropagation(); change({ ownerId: 'unassigned' }) }}
+                      >×</span>
+                    ) : null}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="pd-popover" align="start" sideOffset={6} collisionPadding={10}>
+                  <div className="pd-popover__title">{i18n.dialog.pillOwner}</div>
+                  {people.length > 4 ? (
+                    <input
+                      className="pd-owner-search"
+                      placeholder={i18n.dialog.searchContacts}
+                      value={ownerQuery}
+                      onChange={(e) => setOwnerQuery(e.target.value)}
+                    />
+                  ) : null}
+                  <div className="pd-owner-list">
+                    <button
+                      type="button"
+                      className="pd-popover__option"
+                      data-selected={ownerId === 'unassigned'}
+                      onClick={() => change({ ownerId: 'unassigned' })}
+                    >
+                      <span className="pd-owner-avatar"><Tag size={11} /></span>
+                      <span>{i18n.dialog.unassigned}</span>
+                      {ownerId === 'unassigned' ? <Check className="pd-popover__check" size={14} /> : null}
+                    </button>
+                    {filteredPeople.map((person) => (
+                      <button
+                        key={person.id}
+                        type="button"
+                        className="pd-popover__option"
+                        data-selected={ownerId === person.id}
+                        onClick={() => change({ ownerId: person.id })}
+                      >
+                        <span className="pd-owner-avatar">{initialsFromName(person.name)}</span>
+                        <span>{person.name}</span>
+                        {ownerId === person.id ? <Check className="pd-popover__check" size={14} /> : null}
+                      </button>
+                    ))}
+                    {filteredPeople.length === 0 && ownerQuery ? (
+                      <p style={{ padding: '8px 10px', fontSize: 'var(--fs-label)', color: 'color-mix(in srgb, var(--text-primary) 50%, transparent)' }}>
+                        {i18n.dialog.noContactsMatch}
+                      </p>
+                    ) : null}
+                  </div>
+                </PopoverContent>
+              </Popover>
+
+              {/* Color pill */}
+              {drawerOpen && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="pd-pill"
+                      data-active="true"
+                      aria-label={i18n.dialog.pillColor}
+                    >
+                      <span className="pd-pill__dot" style={{ ['--pd-pill-dot' as string]: color }} />
+                      <Palette className="pd-pill__icon" size={12} style={{ opacity: 0.55 }} />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="pd-popover" align="start" sideOffset={6} collisionPadding={10}>
+                    <div className="pd-popover__title">{i18n.dialog.pillColor}</div>
+                    <div className="pd-color-grid" role="radiogroup" aria-label={i18n.dialog.fieldColor}>
+                      {PROJECT_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          role="radio"
+                          aria-checked={color === c}
+                          data-active={color === c}
+                          className="pd-color-swatch"
+                          style={{ background: c }}
+                          onClick={() => change({ color: c })}
+                        >
+                          <span className="sr-only">{c}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
+            </div>
+
+            {invalidDates && <p className="pd-v2__hint" role="alert">{i18n.dialog.invalidRange}</p>}
+            <div className="pd-drawer" data-open={drawerOpen}>
               <button
                 type="button"
-                className="pd-pill"
-                data-active="true"
-                aria-label={i18n.dialog.pillColor}
+                className="pd-drawer__toggle"
+                onClick={() => setDrawerOpen((v) => !v)}
+                aria-expanded={drawerOpen}
+                aria-controls={drawerId}
               >
-                <span className="pd-pill__dot" style={{ ['--pd-pill-dot' as string]: color }} />
-                <Palette className="pd-pill__icon" size={12} style={{ opacity: 0.55 }} />
+                <ChevronDown className="pd-drawer__chevron" size={14} />
+                <span>{drawerOpen ? i18n.dialog.fewerOptions : i18n.dialog.moreOptions}</span>
               </button>
-            </PopoverTrigger>
-            <PopoverContent className="pd-popover" align="start" sideOffset={6}>
-              <div className="pd-popover__title">{i18n.dialog.pillColor}</div>
-              <div className="pd-color-grid" role="radiogroup" aria-label={i18n.dialog.fieldColor}>
-                {PROJECT_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    role="radio"
-                    aria-checked={color === c}
-                    data-active={color === c}
-                    className="pd-color-swatch"
-                    style={{ background: c }}
-                    onClick={() => setColor(c)}
-                  >
-                    <span className="sr-only">{c}</span>
-                  </button>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
-          </>}
-        </div>
-
-        <div className="pd-drawer" data-open={drawerOpen}>
-          <button
-            type="button"
-            className="pd-drawer__toggle"
-            onClick={() => setDrawerOpen((v) => !v)}
-            aria-expanded={drawerOpen}
-          >
-            <ChevronDown className="pd-drawer__chevron" size={14} />
-            <span>{drawerOpen ? i18n.dialog.fewerOptions : i18n.dialog.moreOptions}</span>
-          </button>
-          <div className="pd-drawer__content">
-            <div className="pd-drawer__inner">
-              <div className="pd-drawer__row">
-                <span className="pd-drawer__label">{i18n.dialog.fieldNextAction}</span>
-                <input
-                  type="text"
-                  className="pd-drawer__input"
-                  value={nextAction}
-                  onChange={(e) => setNextAction(e.target.value)}
-                  placeholder={i18n.dialog.nextActionPlaceholder}
-                  onKeyDown={handleSingleLineEnter}
-                />
-              </div>
-              <div className="pd-drawer__row">
-                <span className="pd-drawer__label">{i18n.dialog.fieldRiskSummary}</span>
-                <textarea
-                  className="pd-drawer__textarea"
-                  value={riskSummary}
-                  onChange={(e) => setRiskSummary(e.target.value)}
-                  placeholder={i18n.dialog.riskPlaceholder}
-                />
+              <div
+                className="pd-drawer__content"
+                id={drawerId}
+                inert={!drawerOpen}
+                onFocus={revealDrawerField}
+                onTransitionEnd={event => {
+                  if (event.target === event.currentTarget && drawerOpen) revealDrawerField()
+                }}
+              >
+                <div className="pd-drawer__inner">
+                  <div className="pd-drawer__row">
+                    <span className="pd-drawer__label">{i18n.dialog.fieldNextAction}</span>
+                    <input
+                      type="text"
+                      className="pd-drawer__input"
+                      aria-label={i18n.dialog.fieldNextAction}
+                      value={nextAction}
+                      onChange={(e) => change({ nextAction: e.target.value })}
+                      placeholder={i18n.dialog.nextActionPlaceholder}
+                      onKeyDown={handleSingleLineEnter}
+                    />
+                  </div>
+                  <div className="pd-drawer__row">
+                    <span className="pd-drawer__label">{i18n.dialog.fieldRiskSummary}</span>
+                    <textarea
+                      className="pd-drawer__textarea"
+                      aria-label={i18n.dialog.fieldRiskSummary}
+                      value={riskSummary}
+                      onChange={(e) => change({ riskSummary: e.target.value })}
+                      placeholder={i18n.dialog.riskPlaceholder}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-
-        <div className="pd-v2__footer">
-          <div className="pd-v2__footer-meta">
-            {isEditMode && savedLabel ? (
-              <span className="pd-save-indicator">{savedLabel}</span>
-            ) : (
-              <span className="pd-v2__footer-hint">
-                <kbd>⌘</kbd><kbd>↵</kbd> {isEditMode ? i18n.dialog.done : i18n.dialog.createProject}
-              </span>
-            )}
+          {saveFailed && <p className="pd-v2__hint pd-v2__failure" role="alert">{i18n.dialog.saveFailed}</p>}
+          <div className="pd-v2__footer">
+            <div className="pd-v2__footer-meta">
+              {isEditMode && savedLabel ? (
+                <span className="pd-save-indicator">{savedLabel}</span>
+              ) : (
+                <span className="pd-v2__footer-hint">
+                  <kbd>⌘</kbd><kbd>↵</kbd> {submitLabel}
+                </span>
+              )}
+            </div>
+            <div className="pd-v2__footer-actions">
+              {isEditMode ? (
+                <>
+                  {(saveFailed || titleError || invalidDates) && (
+                    <Button type="button" variant="outline" disabled={closing} onClick={() => void finish(true)}>
+                      {i18n.dialog.discardDraft}
+                    </Button>
+                  )}
+                  <Button type="button" ref={submitRef} className="project-button project-button--primary" disabled={closing} onClick={() => void finish()}>
+                    {submitLabel}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button type="button" variant="outline" className="project-button project-button--secondary" disabled={closing} onClick={dismiss}>
+                    {i18n.dialog.cancel}
+                  </Button>
+                  <Button
+                    type="button"
+                    ref={submitRef} className="project-button project-button--primary"
+                    disabled={closing}
+                    onClick={() => void finish()}
+                  >
+                    {submitLabel}
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
-          <div className="pd-v2__footer-actions">
-            {isEditMode ? (
-              <Button type="button" className="project-button project-button--primary" onClick={onClose}>
-                {i18n.dialog.done}
-              </Button>
-            ) : (
-              <>
-                <Button type="button" variant="outline" className="project-button project-button--secondary" onClick={onClose}>
-                  {i18n.dialog.cancel}
-                </Button>
-                <Button
-                  type="button"
-                  className="project-button project-button--primary"
-                  onClick={handleCreate}
-                >
-                  {i18n.dialog.createProject}
-                </Button>
-              </>
-            )}
-          </div>
         </div>
-      </div>
-    </Dialog>
+      </DialogContent>
+    </FormDialog>
   )
 }
 

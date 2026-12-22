@@ -25,6 +25,7 @@ import { PersonFormDialog, ProjectFormDialog } from '../components/ProjectDialog
 import PersonProfileDialog from '../components/PersonProfileDialog'
 import ProjectGantt from '../components/ProjectGantt'
 import Avatar from '../../../shared/ui/Avatar'
+import { summarizeProject } from '../domain/projectSummary'
 import { useProjectsI18n } from '../projectsI18n'
 import TaskDrawer from '../../tasks/TaskDrawer'
 import TasksBoard from '../../tasks/TasksBoard'
@@ -120,7 +121,7 @@ const ProjectDetailPage = () => {
   const [notes, setNotes] = useState<Array<{ note: NoteItem }>>([])
   const [loading, setLoading] = useState(true)
 
-  const [projectDialogOpen, setProjectDialogOpen] = useState(false)
+  const [editingProject, setEditingProject] = useState<ProjectItem | null>(null)
   const [personDialogOpen, setPersonDialogOpen] = useState(false)
   const [editingPerson, setEditingPerson] = useState<ProjectPerson | null>(null)
   const [viewingPerson, setViewingPerson] = useState<ProjectPerson | null>(null)
@@ -345,7 +346,7 @@ const ProjectDetailPage = () => {
     navigate(buildNoteRouteWithReturn(noteId, `${location.pathname}${location.search}`))
   }
 
-  if (loading) {
+  if (loading && !editingProject) {
     return (
       <section className="pd-page">
         <div className="pd-loading">
@@ -388,7 +389,7 @@ const ProjectDetailPage = () => {
             <span>{i18n.detail.back}</span>
           </Link>
           <div className="pd-hero__actions">
-            <button type="button" className="pd-icon-btn" title={i18n.detail.editTitle} onClick={() => setProjectDialogOpen(true)}>
+            <button type="button" className="pd-icon-btn" title={i18n.detail.editTitle} onClick={() => setEditingProject(project)}>
               <Pencil size={15} strokeWidth={2} />
               <span>{i18n.detail.edit}</span>
             </button>
@@ -478,7 +479,7 @@ const ProjectDetailPage = () => {
               <button
                 type="button"
                 className="pd-meta-chip pd-meta-chip--btn"
-                onClick={() => setProjectDialogOpen(true)}
+                onClick={() => setEditingProject(project)}
               >
                 <CalendarDays size={12} />
                 {(project.startDate || project.dueDate)
@@ -979,20 +980,14 @@ const ProjectDetailPage = () => {
       </AlertDialog>
 
       <ProjectFormDialog
-        open={projectDialogOpen}
-        project={project}
+        open={Boolean(editingProject)}
+        project={editingProject ?? project}
         people={people}
-        onClose={async () => {
-          setProjectDialogOpen(false)
-          await load()
-        }}
-        onAutoSave={async (payload) => {
-          await projectsRepo.update(project.id, payload)
-        }}
-        onSubmit={async (payload) => {
-          await projectsRepo.update(project.id, payload)
-          setProjectDialogOpen(false)
-          await load()
+        onClose={() => setEditingProject(null)}
+        onAutoSave={async patch => {
+          const updated = await projectsRepo.update(project.id, patch)
+          if (!updated) throw new Error('Project no longer exists')
+          setProject(current => current?.id === updated.id ? summarizeProject(updated, tasks) : current)
         }}
       />
 

@@ -228,6 +228,11 @@ type ProjectsMessages = {
     dueQuickIn30Days: string
     dueCustom: string
     dueClear: string
+    invalidRange: string
+    closeForm: string
+    retrySave: string
+    saveFailed: string
+    discardDraft: string
     titleRequiredHint: string
     savedJustNow: string
     savedAgo: string
@@ -470,6 +475,11 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       dueQuickIn30Days: 'In 30 days',
       dueCustom: 'Pick a date',
       dueClear: 'Clear',
+      invalidRange: 'The due date cannot precede the start date.',
+      closeForm: 'Close',
+      retrySave: 'Retry save',
+      saveFailed: 'Could not save your changes. Try again.',
+      discardDraft: 'Discard unsaved changes',
       titleRequiredHint: 'A title is needed',
       savedJustNow: 'Saved · just now',
       savedAgo: 'Saved · {{n}}s ago',
@@ -710,6 +720,11 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       dueQuickIn30Days: '+30 天',
       dueCustom: '自定义',
       dueClear: '清除',
+      invalidRange: '截止日期不能早于开始日期。',
+      closeForm: '关闭',
+      retrySave: '重新保存',
+      saveFailed: '保存失败，请重试。',
+      discardDraft: '放弃未保存的修改',
       titleRequiredHint: '需要一个标题',
       savedJustNow: '已保存 · 刚刚',
       savedAgo: '已保存 · {{n}} 秒前',
