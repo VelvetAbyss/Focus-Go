@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { DEFAULT_HEADER_SCENE, normalizeHeaderScene, type HeaderScene, type HeaderScenePatch } from './sceneSettings'
 
 export type { HeaderScene } from './sceneSettings'
@@ -45,3 +45,12 @@ export function useSceneReducedMotion() {
   }, [])
   return reduced
 }
+
+const wideQuery = '(min-width: 961px)'
+function subscribeWide(notify: () => void) {
+  const media = window.matchMedia?.(wideQuery)
+  media?.addEventListener('change', notify)
+  return () => media?.removeEventListener('change', notify)
+}
+const isWide = () => window.matchMedia?.(wideQuery)?.matches ?? false
+export const useWideScenery = () => useSyncExternalStore(subscribeWide, isWide, () => false)

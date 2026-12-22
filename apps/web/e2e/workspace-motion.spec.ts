@@ -998,3 +998,33 @@ test('weather switching keeps the forecast anchored during rapid input and reduc
   await nextDay.click()
   await expect(hours).toBeInViewport({ ratio: 0.95 })
 })
+
+test('short dashboard scenery stays clear of long quotes, notes and the toolbar', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1400, height: 600 })
+  await page.addInitScript(() => {
+    const text = 'The train crosses a valley of clouds while the field below changes colour and the afternoon sun disappears behind the mountains.'
+    localStorage.setItem('focusgo.dashboard.quotes', JSON.stringify({
+      library: 'mine',
+      mine: [text, text + ' Today.'].map((line, i) => ({ id: String(i), text: line, author: 'The author of a long journal from the mountains', addedAt: i + 1 })),
+    }))
+  })
+  await page.goto('/')
+  await expect(page.locator('.scenic-view')).toBeVisible()
+  for (const [width, height] of [[1400, 600], [1600, 561], [1440, 900]]) {
+    await page.setViewportSize({ width, height })
+    await page.locator('.dash-hero__quote').hover()
+    await expect.poll(() => page.locator('.dash-header').evaluate(header => {
+      const box = (selector: string) => header.querySelector(selector)!.getBoundingClientRect()
+      const caption = box('.dash-hero__quote-by')
+      const scene = box('.scenic-view')
+      const actions = [...header.querySelectorAll('.dash-hero__quote-next, .dash-scene-picker')]
+      return scene.width > 120 && scene.left >= box('.dash-hero__day').right
+        && scene.right <= box('.dash-notes-anchor').left && caption.bottom <= box('.dash-toolbar').top + 1
+        && actions.length >= 3 && actions.every(button => {
+          const r = button.getBoundingClientRect()
+          return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        })
+    })).toBe(true)
+  }
+})

@@ -1,0 +1,88 @@
+/* Local illustrations sit on the same paper as the masthead. */
+.dash-header--mini .dash-hero.dash-hero--notes {
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) 112px fit-content(29%);
+}
+.dash-header--mini .dash-notes-anchor { grid-column: 3; }
+.dash-header--mini .dash-hero__quote { grid-column: 4; }
+.dash-header--mini .dash-hero__day-notes { max-width: 18em; }
+.dash-header--mini :is(.dash-hero__day, .dash-hero__meta, .dash-hero__quote)::before { content: none; }
+.dashboard--fixed .dash-header--mini :is(.dash-hero__day, .dash-toolbar, .dash-toolbar__actions) { background: transparent; }
+.scenic-view { position: absolute; pointer-events: none; z-index: -1; }
+.scenic-art { position: relative; height: 100%; width: 100%; isolation: isolate; }
+.scenic-stencil { position: absolute; }
+.scenic-sheet, .scenic-landscape, .scenic-glass { position: absolute; inset: 0; }
+.scenic-art .dash-cloudtrain-frame { inset: 0; z-index: 0; }
+.scenic-art :is(.dash-cloudtrain, .dash-springfield)[data-anchor] {
+  inset: 0; width: 100%; height: 100%; transform: none; mask-image: none;
+}
+.scenic-art .dash-cloudtrain__still { inset: 0; width: 100%; height: 100%; max-height: none; transform: none; }
+.scenic-art[data-shape='window'] .scenic-sheet { inset: 5% 1.5%; }
+.scenic-glass { display: grid; grid-template-columns: 18% 59.6% 18%; gap: 2.2%; }
+.scenic-glass i {
+  border-radius: 22.22% / 14.5%;
+  box-shadow: inset 0 2px 5px #382a2042, inset 0 0 0 1px #493d3738,
+    0 0 0 2px var(--paper-desk), 0 0 0 3px color-mix(in srgb,var(--ink-1) 17%,transparent), 0 4px 0 #fff6;
+  background: linear-gradient(118deg, transparent 20%, #fff2 20% 25%, transparent 25% 28%, #fff1 28% 29%, transparent 29%);
+}
+.scenic-glass i:nth-child(2) { border-radius: 6.71% / 14.5%; background: linear-gradient(120deg, #fff2, transparent 35%); }
+.scenic-art[data-shape='stamp'] .scenic-sheet {
+  inset: 5% 18% 5% 2%;
+  transform: rotate(-2.5deg);
+  background: #fffdf3;
+  mask: radial-gradient(circle 2px at top, transparent 88%, black 114%) 0 0 / 9px 100% round no-repeat,
+    radial-gradient(circle 2px at bottom, transparent 88%, black 114%) 0 0 / 9px 100% round no-repeat,
+    radial-gradient(circle 2px at left, transparent 88%, black 114%) 0 0 / 100% 9px no-repeat round,
+    radial-gradient(circle 2px at right, transparent 88%, black 114%) 0 0 / 100% 9px no-repeat round;
+  mask-composite: intersect;
+}
+.scenic-art[data-shape='stamp'] { filter: drop-shadow(0 1px 1px #49321736); }
+.scenic-art[data-shape='stamp'] .scenic-landscape { inset: max(4px, 8%) max(5px, 3.5%); box-shadow: 0 0 0 1px #ab967966; }
+.scenic-postmark {
+  position: absolute; width: 40%; right: 0; bottom: 1%; color: #8c4532;
+  transform: rotate(4deg); opacity: .8;
+}
+html[data-theme='dark'] .scenic-art[data-shape='stamp'] .scenic-sheet { background: #b4a58c; }
+html[data-theme='dark'] .scenic-postmark { color: #eba580; }
+.scenic-birds { position: absolute; inset: 0; height: 100%; width: 100%; color: var(--ink-2); }
+.scenic-art[data-shape='paper'] .scenic-sheet { filter: drop-shadow(0 2px 0 #ffffff80) drop-shadow(0 2px 2px #39281c18); }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .scenic-art[data-playing='true'] .scenic-postmark {
+    animation: scenic-post 420ms cubic-bezier(.2,.8,.3,1) both;
+  }
+}
+@keyframes scenic-post {
+  0%, 20% { opacity: 0; transform: scale(1.18) rotate(10deg); }
+  60% { opacity: .88; transform: scale(.99) rotate(4deg); }
+  100% { opacity: .8; transform: rotate(4deg); }
+}
+.dash-scene-popover .dash-scene-palettes + .dash-scene-popover__label { margin-top: 16px; }
+.dash-scene-framing.dash-scene-framing--mini { margin-top: 6px; }
+.dash-scene-framing.dash-scene-framing--mini button { flex-direction: row; align-items: center; gap: 8px; }
+.dash-header--mini .dash-hero__quote-by,
+.dash-header--mini .dash-hero__quote-text { min-width: 0; max-width: 100%; }
+.dash-header--mini .dash-hero__quote-phrase { max-width: 100%; overflow-wrap: anywhere; }
+.dash-header--mini .dash-hero__quote-next { flex: none; }
+.dash-header--mini .dash-hero__quote-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Keep glints on water and the plane visible at the smaller scale. */
+.scenic-art .dash-springfield[data-palette='night'] > :is(canvas, svg) {
+  filter: brightness(.71) saturate(1.12) hue-rotate(22deg) contrast(1.32);
+}
+
+/* The hanging paper has a tall drag target. Don't let its intrinsic height
+   push the date and quote actions down into the toolbar on short displays. */
+.dashboard--fixed .dash-header--mini .dash-hero--notes { grid-template-rows: minmax(0, 1fr); }
+.dashboard--fixed .dash-header--mini .dash-hero__quote-phrase { display: inline; line-break: strict; }
+.dashboard--fixed .dash-header--mini .dash-hero__quote-text {
+  text-wrap: wrap;
+  font-size: clamp(14px, 1.8dvh, 18px);
+  line-height: 1.38;
+  -webkit-line-clamp: 3;
+}
+@media (min-height: 865px) {
+  .dashboard--fixed .dash-header--mini .dash-hero__quote-text { -webkit-line-clamp: 4; }
+}
+@media (min-height: 561px) and (max-height: 709px) {
+  .dashboard--fixed .dash-header--mini .dash-hero__quote-text { font-size: 14px; line-height: 1.24; }
+  .dashboard--fixed .dash-header--mini .dash-hero__quote { margin-top: 12px; }
+  .dashboard--fixed .dash-header--mini .dash-hero__day { gap: 3px; }
+}

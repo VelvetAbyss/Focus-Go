@@ -19,8 +19,10 @@ import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import DeskProps from './desk/DeskProps'
 import CloudTrain from './header/CloudTrain'
 import SpringField from './header/SpringField'
+import { ScenicView } from './header/ScenicView'
+import { displayFraming } from './header/sceneSettings'
 import HeaderSceneControls from './header/HeaderSceneControls'
-import { useHeaderScene, useSceneReducedMotion } from './header/useHeaderScene'
+import { useHeaderScene, useSceneReducedMotion, useWideScenery } from './header/useHeaderScene'
 import { useThemeMode } from '../../shared/theme/useThemeMode'
 
 export type DashboardPage = 'main' | 'life' | 'news' | 'custom'
@@ -153,7 +155,14 @@ const DashboardHeader = ({
   }
 
   const showLayoutActions = page !== 'news' && page !== 'custom'
-  const panorama = scenery && activeSettings.framing === 'panorama'
+  const wide = useWideScenery()
+  const framing = displayFraming(activeSettings.framing, wide, scene.mode === 'spring')
+  const miniature = scenery && framing !== 'custom' && framing !== 'panorama' ? framing : null
+  const artwork = scene.mode === 'cloudtrain'
+    ? <CloudTrain miniature={!!miniature} panorama={framing === 'panorama'} settings={scene} anchor={scene.sceneAnchor} palette={trainPalette} paused={scene.paused || reducedMotion} />
+    : scene.mode === 'spring'
+      ? <SpringField settings={scene.spring} palette={springPalette} paused={scene.spring.paused || reducedMotion} />
+      : null
 
   const navigation = onSetPage ? (
           <div className="dash-toolbar__views">
@@ -218,10 +227,17 @@ const DashboardHeader = ({
   // its epigraph), then a ruled toolbar to operate: the views as tabs on the
   // left, the layout actions on the right (DESIGN.md › Dashboard header).
   return (
-    <header ref={headerRef} className={`app-shell__header dash-header${scenery ? ' dash-header--scenery' : ''}`} data-header-scene={scene.mode} data-scene-framing={scenery ? activeSettings.framing : undefined} style={scenery ? { minHeight: activeSettings.sceneHeight } : undefined}>
-      {scene.mode === 'cloudtrain' && <CloudTrain panorama={panorama} settings={scene} anchor={scene.sceneAnchor} palette={trainPalette} paused={scene.paused || reducedMotion} />}
-      {scene.mode === 'spring' && <SpringField settings={scene.spring} palette={springPalette} paused={scene.spring.paused || reducedMotion} />}
-      <div className="dash-hero dash-hero--notes" style={scenery && activeSettings.height > 80 ? { minHeight: activeSettings.height } : undefined}>
+    <header
+      ref={headerRef}
+      className={`app-shell__header dash-header${scenery ? ' dash-header--scenery' : ''}${miniature ? ' dash-header--mini' : ''}`}
+      data-header-scene={scene.mode}
+      data-scene-framing={scenery ? framing : undefined}
+      style={scenery && !miniature ? { minHeight: activeSettings.sceneHeight } : undefined}
+    >
+      {miniature
+        ? <ScenicView shape={miniature} day={dayKey} playing={!activeSettings.paused && !reducedMotion && activeSettings.speed > 0}>{artwork}</ScenicView>
+        : artwork}
+      <div className="dash-hero dash-hero--notes" style={scenery && !miniature && activeSettings.height > 80 ? { minHeight: activeSettings.height } : undefined}>
         <div className="dash-hero__day">
           <time className="dash-hero__date" dateTime={dayKey}>
             {zh ? (
@@ -257,7 +273,9 @@ const DashboardHeader = ({
             <blockquote
               key={quote.key}
               className="dash-hero__quote-text"
-              title={quote.original ? `${quote.original.content} — ${quote.original.author}` : undefined}
+              title={quote.original
+                ? [miniature && quote.content, `${quote.original.content} — ${quote.original.author}`].filter(Boolean).join('\n')
+                : quote.content}
             >
               {quotePhrases(`“${quote.content}”`).map((phrase, index) => (
                 <span key={index} className="dash-hero__quote-phrase">{phrase}</span>
@@ -293,7 +311,7 @@ const DashboardHeader = ({
             ) : null}
             <QuoteLibraryPopover state={quoteState} onAdded={showOwnLine} />
             {quote ? (
-              <span key={quote.key} className="dash-hero__quote-author">
+              <span key={quote.key} className="dash-hero__quote-author" title={quote.author}>
                 {zh ? `——${quote.author}` : `— ${quote.author}`}
               </span>
             ) : null}
@@ -306,7 +324,7 @@ const DashboardHeader = ({
 
         <div className="dash-toolbar__actions">
           <span className="dash-toolbar__notes-slot" aria-hidden="true"><PencilLine size={17} /></span>
-          <HeaderSceneControls scene={scene} update={updateScene} reduced={reducedMotion} deskFits={deskFits} />
+          <HeaderSceneControls wide={wide} framing={framing} scene={scene} update={updateScene} reduced={reducedMotion} deskFits={deskFits} />
           {showLayoutActions ? <>
             {layoutEdit ? (
               <button

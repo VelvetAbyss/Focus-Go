@@ -29,6 +29,7 @@ export function createSpringRenderer(canvas: HTMLCanvasElement, initial: SpringR
   const context = canvas.getContext('2d')
   if (!context) { onReady(false); return { update() {}, dispose() {} } }
   const ctx = context
+  const framed = Boolean(canvas.closest?.('.scenic-art'))
   const terrain = terrainCache ??= createTerrain(), rng = random(98)
   const sprites = spriteCache ??= [createCloud(16), createCloud(37), createCloud(88)]
   const clouds = Array.from({length: 11}, (_, i) => ({ x: 140 + rng() * 850, y: i / 11 * WORLD.height, size: .55 + rng() * .5, sprite: i % 3, phase: rng() * TAU }))
@@ -41,7 +42,7 @@ export function createSpringRenderer(canvas: HTMLCanvasElement, initial: SpringR
 
   function draw() {
     if (disposed || !paper || !edge) return
-    const zoom = options.zoom / 100
+    const zoom = options.zoom / 100 * (framed ? 1.14 : 1)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, width, height)
     ctx.fillStyle = '#bad0b5'; ctx.fillRect(0, 0, width, height)
@@ -78,7 +79,9 @@ export function createSpringRenderer(canvas: HTMLCanvasElement, initial: SpringR
     const py = height * .51 + Math.sin(elapsed * .085 + .4) * height * .035
     const bank = Math.cos(elapsed * .13) * .16
     const angle = -Math.PI / 2 + bank * .5
-    const pscale = clamp(height / 170, .45, .95) * zoom
+    const scaleForZoom = clamp(height / 170, .45, .95) * zoom
+    // Leave room for the 68-unit wings and the banking arc, even in a short stamp.
+    const pscale = framed ? Math.min(scaleForZoom, height * .012, width * .004) : scaleForZoom
     if (options.plane) {
       ctx.save(); ctx.translate(px + 18 * pscale, py + (-18) * pscale); ctx.rotate(angle); ctx.scale(pscale, pscale); ctx.filter = 'blur(3px)'; planeShape(ctx, true); ctx.restore()
       ctx.save(); ctx.translate(px, py); ctx.rotate(angle); ctx.scale(pscale, pscale); planeShape(ctx)
@@ -92,7 +95,9 @@ export function createSpringRenderer(canvas: HTMLCanvasElement, initial: SpringR
     ctx.globalAlpha = options.texture / 100 * .8; ctx.drawImage(paper, 0, 0, width, height); ctx.globalAlpha = 1
     const sunlight = ctx.createLinearGradient(0, 0, width, height); sunlight.addColorStop(0, '#fff3ce14'); sunlight.addColorStop(1, '#d3ded700')
     ctx.fillStyle = sunlight; ctx.fillRect(0, 0, width, height)
-    ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(edge, 0, 0, width, height); ctx.globalCompositeOperation = 'source-over'
+    if (!framed) {
+      ctx.globalCompositeOperation = 'destination-out'; ctx.drawImage(edge, 0, 0, width, height); ctx.globalCompositeOperation = 'source-over'
+    }
     frames++
     if (import.meta.env.DEV) { canvas.dataset.frame = String(frames); canvas.dataset.time = elapsed.toFixed(3); canvas.dataset.running = String(running()); canvas.dataset.view = 'header' }
   }

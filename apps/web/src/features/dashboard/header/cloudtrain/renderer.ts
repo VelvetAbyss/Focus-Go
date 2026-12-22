@@ -18,6 +18,7 @@ export function createTrainRenderer(
     preserveDrawingBuffer: false, powerPreference: 'low-power',
   })
   if (!gl) { onReady(false); return { update() {}, dispose() {} } }
+  const framed = Boolean(canvas.closest('.scenic-art'))
   let options = initial
   let program: WebGLProgram | null = null, buffer: WebGLBuffer | null = null
   let textures: WebGLTexture[] = []
@@ -65,6 +66,7 @@ export function createTrainRenderer(
     gl!.uniform1f(uniforms.cloudLevel, options.cloudLevel / 100)
     gl!.uniform1f(uniforms.palette, { sunset: 0, morning: 1, night: 2 }[options.palette])
     gl!.uniform1f(uniforms.viewportHeight, viewportHeight)
+    gl!.uniform1f(uniforms.framed, framed ? 1 : 0)
     gl!.uniform1f(uniforms.compact, window.matchMedia('(max-width: 960px)').matches ? 1 : 0)
     gl!.uniform4fv(uniforms['steamParticles[0]'], steam.data)
     gl!.drawArrays(gl!.TRIANGLES, 0, 6)
@@ -108,7 +110,7 @@ export function createTrainRenderer(
       gl!.bufferData(gl!.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]), gl!.STATIC_DRAW)
       const position = gl!.getAttribLocation(program, 'position')
       gl!.enableVertexAttribArray(position); gl!.vertexAttribPointer(position, 2, gl!.FLOAT, false, 0, 0)
-      uniforms = Object.fromEntries(['resolution','time','travel','billow','detail','palette','viewportHeight','compact','steamAmount','trainScale','railOffset','cloudLevel','noiseMap','bridgeMap','trainMap','steamParticles[0]'].map(name => [name, gl!.getUniformLocation(program!, name)]))
+      uniforms = Object.fromEntries(['resolution','time','travel','billow','detail','palette','viewportHeight','compact','framed','steamAmount','trainScale','railOffset','cloudLevel','noiseMap','bridgeMap','trainMap','steamParticles[0]'].map(name => [name, gl!.getUniformLocation(program!, name)]))
       const noise = new Uint8Array(256 * 256 * 4)
       let seed = 89357
       for (let i = 0; i < noise.length; i += 4) {
