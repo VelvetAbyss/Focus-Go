@@ -264,3 +264,176 @@ describe('symbolic rebuild persistence and sync', () => {
     expect(prepareSymbolicRestore([{ ...row, updatedAt: 1 }], [row], 'guest')).toEqual([])
   })
 })
+
+describe('offline changes when another device resets cloud data', () => {
+  async function editProfile() {
+    auth.owner = 'owner'
+    const first = await saveBirthProfile('owner', birth, null, null)
+    await syncSymbolicNow('owner')
+    return saveBirthProfile('owner', { ...birth, name: 'Offline change' }, first.version, first.id)
+  }
+  const reset = () => { generation = 'new'; revision = 0; remote.clear() }
+  it.each(['local', 'remote'] as const)('keeps a profile and its unsent history together until an explicit %s choice', async choice => {
+    const edited = await editProfile()
+    reset()
+    await syncSymbolicNow('owner')
+    const row = await db.localSymbolic.get(['owner', edited.id!])
+    expect(row).toMatchObject({ dirty: true, revision: 0, conflict: null, payload: edited })
+    expect(row?.pending).toBeUndefined()
+    const later = await saveBirthProfile('owner', { ...birth, name: 'Another edit' }, edited.version, edited.id)
+    await syncSymbolicNow('owner')
+    expect(remote.size).toBe(0)
+    expect((await readSymbolicState('owner')).versions).toHaveLength(2)
+    await resolveSymbolicConflict('owner', edited.id!, choice)
+    await syncSymbolicNow('owner')
+    await syncSymbolicNow('owner')
+    const state = await readSymbolicState('owner')
+    expect(state.profile).toEqual(choice === 'local' ? later : null)
+    expect(state.versions).toHaveLength(choice === 'local' ? 2 : 0)
+    expect(remote.size).toBe(choice === 'local' ? 3 : 0)
+    expect((await db.localSymbolic.toArray()).some(r => r.conflict !== undefined)).toBe(false)
+  })
+  it('keeps an unacknowledged upload and compares against the replacement dataset, even at a lower revision', async () => {
+    const edited = await editProfile()
+    const original = remote.get(edited.id!)!
+    const real = fetchApi.getMockImplementation()!
+    fetchApi.mockImplementation(async (path: string, init: RequestInit) => {
+      if (path.endsWith('/push')) throw new Error('Offline')
+      return real(path, init)
+    })
+    await expect(syncSymbolicNow('owner')).rejects.toThrow('Offline')
+    expect((await db.localSymbolic.get(['owner', edited.id!]))?.pending).toBeDefined()
+    fetchApi.mockImplementation(real)
+    reset()
+    remote.set(edited.id!, { ...original, revision: ++revision, operationId: 'replacement' })
+    await syncSymbolicNow('owner')
+    const row = await db.localSymbolic.get(['owner', edited.id!])
+    expect(row?.payload).toEqual(edited)
+    expect(row?.conflict).toEqual(remote.get(edited.id!))
+    expect(row?.pending).toBeUndefined()
+    expect(remote.size).toBe(1)
+    await saveBirthProfile('owner', { ...birth, name: 'Later' }, edited.version, edited.id)
+    await syncSymbolicNow('owner')
+    expect(remote.size).toBe(1)
+  })
+  it('prevents an earlier push from reinserting records after a reset in a second tab', async () => {
+    const edited = await editProfile()
+    const real = fetchApi.getMockImplementation()!
+    fetchApi.mockImplementation(async (path: string, init: RequestInit) => {
+      const response = await real(path, init)
+      if (path.endsWith('/push')) {
+        const meta = (await db.localSymbolic.get(['owner', 'sync-meta']))!
+        await db.localSymbolic.where('ownerId').equals('owner').delete()
+        await db.localSymbolic.put({ ...meta, payload: { generation: 'new', cursor: 0, timeZone: 'UTC' } })
+      }
+      return response
+    })
+    await expect(syncSymbolicNow('owner')).rejects.toThrow(/generation/)
+    expect(await db.localSymbolic.get(['owner', edited.id!])).toBeUndefined()
+  })
+  it('never uploads or claims a daily selection held for review', async () => {
+    auth.owner = 'owner'
+    await syncSymbolicNow('owner')
+    const session = await startTarotSession('owner', { spread: 'daily', timeZone: 'UTC', reverse: false, question: '', context })
+    await selectTarotCard('owner', session.id, 2)
+    reset()
+    await expect(finishTarotSession('owner', session.id, reports)).rejects.toThrow(/review/)
+    expect(remote.size).toBe(0)
+    expect(fetchApi.mock.calls.some(([path]) => path.endsWith('daily-claim'))).toBe(false)
+    expect((await readSymbolicState('owner')).sessions[0].selected).toEqual([2])
+  })
+  it('does not use cookies alone or sync under the wrong local owner', async () => {
+    auth.owner = 'owner'
+    await saveBirthProfile('owner', birth, null, null)
+    auth.session = ''
+    await syncSymbolicNow('owner')
+    expect(fetchApi).not.toHaveBeenCalled()
+    auth.session = 'renewed'
+    localStorage.setItem('focusgo:local-account-owner', 'someone-else')
+    await expect(syncSymbolicNow('owner')).rejects.toThrow()
+    expect(fetchApi).not.toHaveBeenCalled()
+    localStorage.setItem('focusgo:local-account-owner', 'owner')
+    await syncSymbolicNow('owner')
+    expect(remote.size).toBe(3)
+    expect(fetchApi.mock.calls[0][1].headers.Authorization).toBe('Bearer renewed')
+  })
+  it('refuses to discard a version edited in another tab after the review was opened', async () => {
+    const edited = await editProfile()
+    reset()
+    await syncSymbolicNow('owner')
+    const snapshot = (await db.localSymbolic.toArray()).filter(r => r.conflict === null)
+    await saveBirthProfile('owner', { ...birth, name: 'Recently edited' }, edited.version, edited.id)
+    await expect(resolveSymbolicConflict('owner', edited.id!, 'remote', snapshot)).rejects.toThrow('changed')
+    expect((await readSymbolicState('owner')).profile?.name).toBe('Recently edited')
+  })
+  it('keeps the replacement selection intact when discarding an unrelated profile', async () => {
+    const edited = await editProfile()
+    reset()
+    const settings = { activeProfileId: 'birth:different', timeZone: 'UTC' }
+    remote.set('settings', { id: 'settings', kind: 'settings', payload: settings, revision: ++revision,
+      operationId: 'other-device', updatedAt: Date.now(), deleted: false })
+    await syncSymbolicNow('owner')
+    await saveBirthProfile('owner', { ...birth, name: 'Another edit' }, edited.version, edited.id)
+    await resolveSymbolicConflict('owner', edited.id!, 'remote')
+    await syncSymbolicNow('owner')
+    expect((await db.localSymbolic.get(['owner', 'settings']))?.payload).toEqual(settings)
+    expect(remote.size).toBe(1)
+  })
+  it('does not publish a separate reading while the selection is awaiting review', async () => {
+    auth.owner = 'owner'
+    await syncSymbolicNow('owner')
+    const session = await startTarotSession('owner', { spread: 'three', timeZone: 'UTC', reverse: false, question: '', context })
+    for (const index of [0, 1, 2]) await selectTarotCard('owner', session.id, index)
+    reset()
+    await syncSymbolicNow('owner')
+    await expect(finishTarotSession('owner', session.id, reports)).rejects.toThrow(/review/)
+    await syncSymbolicNow('owner')
+    expect(remote.size).toBe(0)
+  })
+  it('archives a retained offline daily reading without claiming a new daily card', async () => {
+    auth.owner = 'owner'
+    await syncSymbolicNow('owner')
+    localStorage.setItem('focusgo:cloud-sync-enabled', '0')
+    const session = await startTarotSession('owner', { spread: 'daily', timeZone: 'UTC', reverse: false, question: '', context })
+    await selectTarotCard('owner', session.id, 1)
+    const reading = await finishTarotSession('owner', session.id, reports)
+    reset()
+    localStorage.setItem('focusgo:cloud-sync-enabled', '1')
+    await syncSymbolicNow('owner')
+    await resolveSymbolicConflict('owner', reading.id, 'local')
+    await syncSymbolicNow('owner')
+    expect(remote.size).toBe(1)
+    expect([...remote.values()][0].payload).toMatchObject({ archived: true, sourceId: reading.id, cards: reading.cards })
+    expect(fetchApi.mock.calls.some(([path]) => path.endsWith('daily-claim'))).toBe(false)
+  })
+  it('discards a late acknowledgement after a session disappears and returns with the same token', async () => {
+    const edited = await editProfile()
+    handleSymbolicOwnerChange()
+    const real = fetchApi.getMockImplementation()!
+    fetchApi.mockImplementation(async (path: string, init: RequestInit) => {
+      const response = await real(path, init)
+      if (path.endsWith('/push')) {
+        auth.session = ''
+        handleSymbolicOwnerChange()
+        auth.session = 'test'
+        handleSymbolicOwnerChange()
+      }
+      return response
+    })
+    await expect(syncSymbolicNow('owner')).rejects.toThrow('reset')
+    expect((await db.localSymbolic.get(['owner', edited.id!]))?.pending).toBeDefined()
+  })
+  it('accepts an already committed page from a second tab without rolling back the cursor', async () => {
+    auth.owner = 'owner'
+    await syncSymbolicNow('owner')
+    const real = fetchApi.getMockImplementation()!
+    fetchApi.mockImplementation(async (path: string, init: RequestInit) => {
+      const response = await real(path, init)
+      const meta = (await db.localSymbolic.get(['owner', 'sync-meta']))!
+      await db.localSymbolic.put({ ...meta, payload: { generation, cursor: 3, timeZone: 'UTC' } })
+      return response
+    })
+    await syncSymbolicNow('owner')
+    expect((await db.localSymbolic.get(['owner', 'sync-meta']))?.payload).toMatchObject({ cursor: 3 })
+  })
+})

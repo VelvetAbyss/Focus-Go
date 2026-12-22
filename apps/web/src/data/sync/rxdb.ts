@@ -163,14 +163,15 @@ const createConflictHandler = (entityType: SyncEntityType, accepted: AcceptedPus
     }
     if (entityType === 'notes' && typeof (input.newDocumentState as Record<string, unknown>).crdtState === 'string'
       && typeof (input.realMasterState as Record<string, unknown>).crdtState === 'string') {
-      const { mergeNoteCrdt } = await import('./noteCrdt')
-      const merged = mergeNoteCrdt(input.newDocumentState, input.realMasterState)
-      if (merged) {
+      const { mergeNoteCrdtForSync } = await import('./noteCrdt')
+      const result = mergeNoteCrdtForSync(input.newDocumentState, input.realMasterState, input.assumedMasterState)
+      if (result) {
+        const merged = result.document
         const language = generatedTitleLanguage(input.newDocumentState, input.realMasterState, input.assumedMasterState)
         const resolved = language ? {
           ...merged, title: getNoteListText({ title: '', contentMd: merged.contentMd, excerpt: '' }, language).title,
         } : merged
-        if (syncNoteMetadataDiffer(input.newDocumentState, input.realMasterState, !!language)) {
+        if (result.review || syncNoteMetadataDiffer(input.newDocumentState, input.realMasterState, !!language)) {
           await recordSyncConflict(accountId, entityType, input.newDocumentState, input.realMasterState)
         }
         if (await writeDexieEntity(entityType, resolved as SyncDocument, input.newDocumentState)) dispatchSyncDataUpdated(entityType)
