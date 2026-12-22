@@ -205,6 +205,7 @@ const DashboardHeader = ({
               <select
                 className={`dash-toolbar__tab dash-toolbar__select${page === 'custom' ? ' is-active' : ''}`}
                 aria-label={t('dashboard.views.mine')}
+                title={page === 'custom' ? customViews.find(view => view.id === selectedViewId)?.name : t('dashboard.views.mine')}
                 value={page === 'custom' ? selectedViewId : ''}
                 onChange={(event) => onSelectView?.(event.target.value)}
               >

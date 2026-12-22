@@ -1079,3 +1079,79 @@ test('widget confirmation contains keyboard focus and returns it to the edited s
   await tasks.press('Space')
   await expect(tasks).toBeChecked()
 })
+
+test('discarding a custom view draft before creating another view resets the editor', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    localStorage.setItem('focusgo.dashboard.customViews.v1', JSON.stringify([
+      { id: 'existing', name: 'Work', items: [] }, { id: 'next', name: 'Weekend', items: [] },
+    ]))
+  })
+  await page.goto('/?view=existing')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const name = page.getByRole('textbox', { name: 'View name' })
+  const picker = page.getByRole('combobox', { name: 'My views' })
+  await button('Edit view').click()
+  await name.fill('Uncommitted')
+  await picker.selectOption('next')
+  const guard = page.getByRole('dialog', { name: 'Discard unsaved changes?' })
+  await expect(guard).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(guard).toBeHidden()
+  await expect(name).toHaveValue('Uncommitted')
+  await button('New view').click()
+  await button('Discard changes').click()
+  await expect(page.locator('#new-view-name')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#new-view-name')).toBeHidden()
+  await expect(page.locator('.custom-view__heading h2')).toHaveText('Work')
+  await expect(button('New view')).toBeFocused()
+  await button('New view').press('Enter')
+  await page.locator('#new-view-name').fill('Temporary')
+  await button('Create view').click()
+  await expect(picker.locator('option:checked')).toHaveText('Temporary')
+  await expect(page.locator('.custom-view__heading input')).toBeFocused()
+  await button('New view').click()
+  await button('Discard changes').click()
+  await expect(page.locator('#new-view-name')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.adaptive-widget').first()).toBeVisible()
+  await expect(picker.locator('option')).toHaveCount(3)
+  expect(await page.evaluate(() => localStorage.getItem('focusgo.dashboard.customViews.v1'))).not.toContain('Temporary')
+})
+
+test('long custom view names leave room for the toolbar and deletion controls', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.addInitScript(() => localStorage.setItem('focusgo.dashboard.customViews.v1', JSON.stringify([
+    { id: 'long', name: 'W'.repeat(40), items: [] },
+  ])))
+  await page.goto('/?view=long')
+  const actions = page.locator('.custom-view__actions')
+  await actions.getByRole('button', { name: 'Delete view' }).click()
+  await expect(page.locator('.custom-view__confirm')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await expect.poll(() => actions.evaluate(el => new Set(Array.from(el.children, child => child.getBoundingClientRect().top)).size)).toBe(1)
+  for (const [width, height] of [[1280, 720], [1440, 900], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => page.evaluate(() => {
+      const el = (selector: string) => document.querySelector<HTMLElement>(selector)!
+      const picker = el('.dash-toolbar__select')
+      const add = el('.dash-toolbar__add')
+      return picker.offsetWidth <= 200 && add.offsetWidth >= 30 &&
+        ['.custom-view__confirm', '.custom-view', '.focus-shell__route-layer'].every(selector =>
+          el(selector).scrollWidth <= el(selector).clientWidth + 1)
+    }), { message: `long name at ${width} × ${height}` }).toBe(true)
+  }
+  await page.keyboard.press('Escape')
+  await expect(actions.getByRole('button', { name: 'Delete view' })).toBeFocused()
+  await expect(page.locator('.custom-view__confirm')).toBeHidden()
+  const note = page.locator('#fg-notes-paper-stack')
+  await expect.poll(() => note.evaluate(el => {
+    const slot = document.querySelector('.dash-toolbar__notes-slot')!.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return slot.width > 0 && Math.abs(slot.left - r.left) < 2 && Math.abs(slot.top - r.top) < 2
+  })).toBe(true)
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+  await expect(page.locator('.custom-view__heading h2')).toHaveText(/ copy$/)
+})

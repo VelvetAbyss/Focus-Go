@@ -20,6 +20,13 @@ describe('saved custom views', () => {
     expect(viewNameError(' ', [])).toBe('name')
     expect(uniqueViewName('Work', [view])).toBe('Work 2')
   })
+  it('keeps copy labels and counters visible within the name limit', () => {
+    const base = 'a'.repeat(34) + '🌤️Sky'
+    const first = uniqueViewName(base, [], ' copy')
+    expect(first).toBe('a'.repeat(34) + ' copy')
+    expect(uniqueViewName(base, [{ ...view, name: first }], ' copy')).toBe('a'.repeat(33) + ' copy 2')
+    expect(uniqueViewName('春'.repeat(40), [], ' 副本')).toBe('春'.repeat(37) + ' 副本')
+  })
   it('resizes at the current position and only moves widgets in the collision path', () => {
     const items = [
       { key: 'a', x: 0, y: 0, w: 4, h: 3 },
