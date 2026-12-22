@@ -1,6 +1,7 @@
 import CrmTaskLink from '../crm/CrmTaskLink'
 import { playInteractionSound, playTaskStatusSound } from '../../shared/sound/interactionSounds'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, Check, Clock3, ExternalLink, Flag, Link2, LoaderCircle, MoreHorizontal, Pin, Play, Plus, Repeat, RotateCcw, Send, Target, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -36,7 +37,7 @@ import TaskNotesPanel, { type NoteSaveState, type TaskNotesPanelProps } from './
 import TaskProgressCard from './components/TaskProgressCard'
 import TaskProjectAssignCard from './components/TaskProjectAssignCard'
 import { TASK_PRIORITY_CONFIG, TASK_STATUS_CONFIG, describeTaskRecurrence, formatTaskDate, formatTaskDateTime, getTaskTagTone } from './components/taskPresentation'
-import { buildNextOccurrence, recurrenceFromOption, recurrenceOptionValue } from './domain/taskRecurrence'
+import { addDaysToKey, buildNextOccurrence, nextRecurrenceDate, recurrenceFromOption, recurrenceOptionValue } from './domain/taskRecurrence'
 import { safeSourceUrl, sourceLabel, withChase } from './domain/taskFollowUp'
 import { getPlatform } from '../../platform'
 import { workStartMinutes } from './reminderSnooze'
@@ -469,54 +470,54 @@ const TaskDrawerSession = ({
     return () => window.removeEventListener('resize', onResize)
   }, [open])
 
-  const beginWidthResize = useCallback((event: React.PointerEvent, edge: 'left' | 'right') => {
-    if (!open) return
+  const primaryPaneId = useId()
+  const stopResize = useRef<(() => void) | null>(null)
+  useEffect(() => () => stopResize.current?.(), [open])
+
+  const trackResize = (event: React.PointerEvent, cursor: string, move: (event: PointerEvent) => void) => {
+    if (!open || event.button !== 0) return
     event.preventDefault()
+    stopResize.current?.()
+    const { userSelect, cursor: previousCursor } = document.body.style
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = cursor
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    const finish = () => {
+      controller.abort()
+      document.body.style.userSelect = userSelect
+      document.body.style.cursor = previousCursor
+      stopResize.current = null
+    }
+    stopResize.current = finish
+    window.addEventListener('pointermove', (next) => {
+      if (next.pointerId === event.pointerId) move(next)
+    }, options)
+    window.addEventListener('pointerup', finish, options)
+    window.addEventListener('pointercancel', finish, options)
+    window.addEventListener('blur', finish, options)
+  }
+
+  const beginWidthResize = (event: React.PointerEvent, edge: 'left' | 'right') => {
     const startX = event.clientX
     const startWidth = panelRef.current?.getBoundingClientRect().width ?? panelWidth
-    const viewportMax = typeof window === 'undefined' ? TASK_DRAWER_MAX_WIDTH : Math.max(TASK_DRAWER_MIN_WIDTH, window.innerWidth - 48)
+    const viewportMax = Math.max(TASK_DRAWER_MIN_WIDTH, window.innerWidth - 48)
     const maxWidth = Math.min(TASK_DRAWER_MAX_WIDTH, viewportMax)
     const multiplier = edge === 'right' ? 1 : -1
-    const previousUserSelect = document.body.style.userSelect
-    const previousCursor = document.body.style.cursor
-    document.body.style.userSelect = 'none'
-    document.body.style.cursor = 'ew-resize'
-    const onMove = (moveEvent: PointerEvent) => {
+    trackResize(event, 'ew-resize', (moveEvent) => {
       const delta = (moveEvent.clientX - startX) * multiplier
       setPanelWidth(clamp(startWidth + delta, TASK_DRAWER_MIN_WIDTH, maxWidth))
-    }
-    const onUp = () => {
-      document.body.style.userSelect = previousUserSelect
-      document.body.style.cursor = previousCursor
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-  }, [open, panelWidth])
+    })
+  }
 
-  const beginSplitResize = useCallback((event: React.PointerEvent) => {
-    if (!open) return
-    event.preventDefault()
+  const beginSplitResize = (event: React.PointerEvent) => {
     const panelRect = panelRef.current?.getBoundingClientRect()
     if (!panelRect || panelRect.width <= 0) return
-    const previousUserSelect = document.body.style.userSelect
-    const previousCursor = document.body.style.cursor
-    document.body.style.userSelect = 'none'
-    document.body.style.cursor = 'col-resize'
-    const onMove = (moveEvent: PointerEvent) => {
+    trackResize(event, 'col-resize', (moveEvent) => {
       const next = (moveEvent.clientX - panelRect.left) / panelRect.width
       setLeftRatio(clamp(next, TASK_DRAWER_MIN_LEFT_RATIO, TASK_DRAWER_MAX_LEFT_RATIO))
-    }
-    const onUp = () => {
-      document.body.style.userSelect = previousUserSelect
-      document.body.style.cursor = previousCursor
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-  }, [open])
+    })
+  }
 
   const toggleSplitPreset = useCallback(() => {
     setLeftRatio((prev) => {
@@ -525,6 +526,31 @@ const TaskDrawerSession = ({
       return distanceToA <= distanceToB ? TASK_DRAWER_TOGGLE_RATIO_B : TASK_DRAWER_TOGGLE_RATIO_A
     })
   }, [])
+
+  const resizeWithKeyboard = (event: React.KeyboardEvent) => {
+    const step = event.shiftKey ? 0.05 : 0.01
+    switch (event.key) {
+      case 'ArrowLeft':
+        setLeftRatio((prev) => Math.max(TASK_DRAWER_MIN_LEFT_RATIO, prev - step))
+        break
+      case 'ArrowRight':
+        setLeftRatio((prev) => Math.min(TASK_DRAWER_MAX_LEFT_RATIO, prev + step))
+        break
+      case 'Home':
+        setLeftRatio(TASK_DRAWER_MIN_LEFT_RATIO)
+        break
+      case 'End':
+        setLeftRatio(TASK_DRAWER_MAX_LEFT_RATIO)
+        break
+      case 'Enter':
+      case ' ':
+        toggleSplitPreset()
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+  }
 
   const beforeLeave = async () => {
     if (flushNotes.current && !await flushNotes.current()) return false
@@ -628,6 +654,7 @@ const TaskDrawerSession = ({
   const [waitingOnDraft, setWaitingOnDraft] = useState('')
   const [dropReasonDraft, setDropReasonDraft] = useState('')
   const [statusMenuOpen, setStatusMenuOpen] = useState(false)
+  const statusTrigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     setWaitingOnDraft(currentTask?.waitingOn ?? '')
   }, [currentTask?.id, currentTask?.waitingOn])
@@ -680,10 +707,13 @@ const TaskDrawerSession = ({
       commitDirect({ recurrence: undefined })
       return
     }
-    // A series needs a first date; without one it starts today.
-    const anchor = dueDate || toDateKey(new Date())
+    // Keep an explicit date. Otherwise use the first valid day on or after today.
+    const today = toDateKey()
+    const recurrence = recurrenceFromOption(value, dueDate || today)
+    if (!recurrence) return
+    const anchor = dueDate || nextRecurrenceDate(recurrence, today, addDaysToKey(today, -1))
     if (!dueDate) setDueDate(anchor)
-    commitDirect({ dueDate: anchor, recurrence: recurrenceFromOption(value, anchor) })
+    commitDirect({ dueDate: anchor, recurrence })
   }
 
   const handleDueDateChange = (date: string | null | undefined) => {
@@ -877,48 +907,49 @@ const TaskDrawerSession = ({
                     {currentTask.status === 'dropped' ? t('tasks.status.restore') : t('tasks.status.reopen')}
                   </Button>
                 ) : null}
-                <Popover open={statusMenuOpen} onOpenChange={setStatusMenuOpen}>
-                  <PopoverTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label={t('tasks.status.more')} title={t('tasks.status.more')}
+                <DropdownMenu.Root
+                  modal={false}
+                  open={statusMenuOpen}
+                  onOpenChange={(next) => {
+                    if (!next || !isSaving) setStatusMenuOpen(next)
+                  }}
+                >
+                  {/* Keep the focus target mounted and focusable while a status change is saving. */}
+                  <DropdownMenu.Trigger asChild>
+                    <Button ref={statusTrigger} variant="ghost" size="icon" aria-label={t('tasks.status.more')} title={t('tasks.status.more')}
                       className="h-8 w-8 rounded-full text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] hover:text-[color:var(--text-primary)]"
-                      disabled={isSaving}>
+                      aria-disabled={isSaving}>
                       <MoreHorizontal className="h-3.5 w-3.5" />
                     </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-40 p-1.5" align="end">
-                    <div className="space-y-0.5" role="menu" aria-label={t('tasks.status.more')}>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      className="task-status-menu fg-popover"
+                      aria-label={t('tasks.status.more')}
+                      align="end" sideOffset={6} collisionPadding={8} loop
+                      onKeyDownCapture={(event) => {
+                        if (event.key !== 'Tab') return
+                        // Continue in the drawer's tab order from the trigger, outside the portal.
+                        event.stopPropagation()
+                        statusTrigger.current?.focus()
+                        setStatusMenuOpen(false)
+                      }}
+                    >
                       {STATUS_MENU.filter((item) => item.status !== currentTask.status).map((item) => (
-                        <button
-                          key={item.status}
-                          type="button"
-                          role="menuitem"
-                          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs transition hover:bg-accent"
-                          onClick={() => {
-                            setStatusMenuOpen(false)
-                            void handleStatusChange(item.status)
-                          }}
-                        >
+                        <DropdownMenu.Item key={item.status} onSelect={() => void handleStatusChange(item.status)}>
                           <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TASK_STATUS_CONFIG[item.status].dot)} aria-hidden />
                           {t(item.labelKey)}
-                        </button>
+                        </DropdownMenu.Item>
                       ))}
                       {currentTask.recurrence && currentTask.status !== 'done' && currentTask.status !== 'dropped' ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs transition hover:bg-accent"
-                          onClick={() => {
-                            setStatusMenuOpen(false)
-                            void handleSkipOccurrence()
-                          }}
-                        >
+                        <DropdownMenu.Item onSelect={() => void handleSkipOccurrence()}>
                           <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TASK_STATUS_CONFIG.dropped.dot)} aria-hidden />
                           {t('tasks.recurrence.skip')}
-                        </button>
+                        </DropdownMenu.Item>
                       ) : null}
-                    </div>
-                  </PopoverContent>
-                </Popover>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
               </div>
               <Button aria-label={t('tasks.card.delete')} variant="ghost" size="icon"
                 className="h-8 w-8 rounded-full text-[color:var(--text-secondary)] transition-colors hover:bg-tone-urgent-wash hover:text-tone-urgent"
@@ -940,7 +971,7 @@ const TaskDrawerSession = ({
           >
 
             {/* ════ LEFT PANE ════ */}
-            <ScrollArea className="task-detail-pane task-detail-pane--left min-h-0 min-w-0">
+            <ScrollArea id={primaryPaneId} className="task-detail-pane task-detail-pane--left min-h-0 min-w-0">
               <div className="task-detail-column min-w-0 space-y-5 px-6 py-6">
 
                 {/* ── HERO CARD ── */}
@@ -1343,15 +1374,22 @@ const TaskDrawerSession = ({
             </ScrollArea>
 
             {/* ─── DIVIDER ─── */}
-            <button
-              type="button"
+            <div
+              role="separator"
+              tabIndex={0}
               aria-label={t('tasks.drawer.resizeColumns')}
-              className="task-detail-divider group relative h-full cursor-col-resize border-x border-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] bg-[color:var(--bg-muted)] transition-colors hover:bg-[color:var(--surface-hover)]"
+              aria-orientation="vertical"
+              aria-controls={primaryPaneId}
+              aria-valuemin={TASK_DRAWER_MIN_LEFT_RATIO * 100}
+              aria-valuemax={TASK_DRAWER_MAX_LEFT_RATIO * 100}
+              aria-valuenow={Math.round(leftRatio * 100)}
+              className="task-detail-divider h-full cursor-col-resize touch-none"
               onPointerDown={beginSplitResize}
               onDoubleClick={toggleSplitPreset}
+              onKeyDown={resizeWithKeyboard}
             >
-              <span className="absolute left-1/2 top-1/2 h-14 w-[2px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_12%,transparent)] transition-all duration-200 group-hover:h-20 group-hover:bg-[color-mix(in_srgb,var(--text-primary)_28%,transparent)]" />
-            </button>
+              <span aria-hidden>{Math.round(leftRatio * 100)}%</span>
+            </div>
 
             {/* ════ RIGHT PANE ════ */}
             <aside className="task-detail-aside flex min-h-0 min-w-0 flex-col">

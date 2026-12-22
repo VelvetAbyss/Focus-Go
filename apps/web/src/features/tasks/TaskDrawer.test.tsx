@@ -309,7 +309,7 @@ describe('TaskDrawer onboarding mode', () => {
 
     render(<TaskDrawer open task={weekly} onClose={vi.fn()} onUpdated={onUpdated} onDeleted={vi.fn()} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'tasks.status.more' }))
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'tasks.status.more' }), { key: 'Enter' })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'tasks.recurrence.skip' }))
 
     await waitFor(() => expect(updateStatusMock).toHaveBeenCalledWith('weekly-1', 'dropped'))
@@ -327,7 +327,7 @@ describe('TaskDrawer onboarding mode', () => {
 
   it('offers no skip for a one-off task', async () => {
     render(<TaskDrawer open task={createdTask} onClose={vi.fn()} onUpdated={vi.fn()} onDeleted={vi.fn()} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'tasks.status.more' }))
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'tasks.status.more' }), { key: 'Enter' })
     await screen.findAllByRole('menuitem')
     expect(screen.queryByRole('menuitem', { name: 'tasks.recurrence.skip' })).not.toBeInTheDocument()
     await act(async () => {})
