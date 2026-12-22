@@ -6,7 +6,7 @@
 .dash-header--mini .dash-hero__quote { grid-column: 4; }
 .dash-header--mini .dash-hero__day-notes { max-width: 18em; }
 .dash-header--mini :is(.dash-hero__day, .dash-hero__meta, .dash-hero__quote)::before { content: none; }
-.dashboard--fixed .dash-header--mini :is(.dash-hero__day, .dash-toolbar, .dash-toolbar__actions) { background: transparent; }
+.dashboard .dash-header--mini :is(.dash-hero__day, .dash-toolbar, .dash-toolbar__actions) { background: transparent; }
 .scenic-view { position: absolute; pointer-events: none; z-index: -1; }
 .scenic-art { position: relative; height: 100%; width: 100%; isolation: isolate; }
 .scenic-stencil { position: absolute; }

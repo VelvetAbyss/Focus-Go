@@ -56,6 +56,7 @@ const DashboardPage = () => {
   const [page, setPage] = useState<DashboardPageKind>(() => readCustomViews().some(view => view.id === new URLSearchParams(window.location.search).get('view')) ? 'custom' : initialDashboardPage())
   const [newView, setNewView] = useState<CustomView | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
+  const [editorSession, setEditorSession] = useState(0)
   const [createName, setCreateName] = useState('')
   const [createTemplate, setCreateTemplate] = useState('blank')
   const [createError, setCreateError] = useState('')
@@ -70,6 +71,20 @@ const DashboardPage = () => {
   })
   const selectView = (id: string) => switchSafely(() => { setNewView(null); setCustomDirty(false); setSelectedViewId(id); setPage('custom') })
   const storeViews = (next: CustomView[]) => { saveCustomViews(next); setViews(next) }
+  const requestNewView = () => switchSafely(() => {
+    // Discard before opening the form. Cancelling it must not resurrect a discarded draft.
+    if (newView) {
+      setNewView(null)
+      setSelectedViewId('')
+      setPage('main')
+    } else if (customDirty) {
+      setEditorSession(session => session + 1)
+    }
+    setCreateName(uniqueViewName(zh ? '我的视图' : 'My view', views))
+    setCreateTemplate('blank')
+    setCreateError('')
+    setCreateOpen(true)
+  })
   const createView = () => {
     const issue = viewNameError(createName, views)
     if (issue) { setCreateError(zh ? (issue === 'duplicate' ? '已有同名视图，请换个名字。' : '请输入 1–40 个字符。') : (issue === 'duplicate' ? 'This name already exists.' : 'Enter 1–40 characters.')); return }
@@ -370,10 +385,10 @@ const DashboardPage = () => {
           widgetsLocked={!canUse('dashboard.extra-widgets').allowed}
           page={page}
           onSetPage={selectPage}
-          customViews={views}
+          customViews={newView ? [...views, newView] : views}
           selectedViewId={selectedViewId}
           onSelectView={selectView}
-          onCreateView={() => switchSafely(() => { setCreateName(uniqueViewName(zh ? '我的视图' : 'My view', views)); setCreateTemplate('blank'); setCreateError(''); setCreateOpen(true) })}
+          onCreateView={requestNewView}
         />
 
         <HangingNotes />
@@ -382,19 +397,67 @@ const DashboardPage = () => {
         <div aria-live="polite" aria-atomic="true">
         </div>
 
-        {page === 'custom' && selectedView && <Suspense fallback={<DashboardSkeleton columns={columns} rowHeight={60} margin={18} />}><CustomDashboard key={selectedView.id} view={selectedView} views={views} isNew={Boolean(newView)} onDirtyChange={setCustomDirty}
+        {page === 'custom' && selectedView && <Suspense fallback={<DashboardSkeleton columns={columns} rowHeight={60} margin={18} />}><CustomDashboard key={`${selectedView.id}:${editorSession}`} view={selectedView} views={views} isNew={Boolean(newView)} onDirtyChange={setCustomDirty}
           onSave={view => { storeViews(views.some(v => v.id === view.id) ? views.map(v => v.id === view.id ? view : v) : [...views, view]); setNewView(null); setCustomDirty(false) }}
           onCopy={view => { storeViews([...views, view]); setSelectedViewId(view.id) }}
           onDelete={() => { storeViews(views.filter(view => view.id !== selectedView.id)); setSelectedViewId(''); setPage('main'); setCustomDirty(false) }}
           onCancel={() => { setNewView(null); setPage('main'); setCustomDirty(false) }} /></Suspense>}
-        <ViewDialog open={createOpen} onOpenChange={setCreateOpen}><DialogContent><DialogTitle>{zh ? '新建视图' : 'New view'}</DialogTitle><DialogDescription>{zh ? '按自己的节奏组合组件。每个视图拥有独立布局。' : 'Combine widgets your way. Each view has its own layout.'}</DialogDescription>
-          <form className="custom-view__create" onSubmit={event => { event.preventDefault(); createView() }}>
-            <label className="widget-view-field" htmlFor="new-view-name">{zh ? '视图名字' : 'View name'}</label><Input id="new-view-name" autoFocus maxLength={40} value={createName} onChange={event => setCreateName(event.target.value)} />
-            <label className="widget-view-field" htmlFor="view-template">{zh ? '从哪里开始' : 'Start from'}</label><select id="view-template" value={createTemplate} onChange={event => setCreateTemplate(event.target.value)}><option value="blank">{zh ? '空白视图' : 'Blank view'}</option><option value="main">{zh ? '复制当前 Focus 布局' : 'Current Focus layout'}</option><option value="life">Life</option></select>
-            {createError && <p role="alert" className="custom-view__error">{createError}</p>}<div className="widget-view-footer"><small>{zh ? '下一步可添加组件' : 'Add widgets in the next step'}</small><Button type="submit">{zh ? '创建视图' : 'Create view'}</Button></div>
-          </form>
-        </DialogContent></ViewDialog>
-        <ViewDialog open={Boolean(pendingSwitch)} onOpenChange={open => { if (!open) setPendingSwitch(null) }}><DialogContent><DialogTitle>{zh ? '放弃未保存的修改？' : 'Discard unsaved changes?'}</DialogTitle><DialogDescription>{zh ? '保存后的视图会保留。当前修改尚未保存。' : 'Your saved view will be kept. Current edits have not been saved.'}</DialogDescription><Button variant="outline" onClick={() => setPendingSwitch(null)}>{zh ? '继续编辑' : 'Keep editing'}</Button><Button onClick={() => { pendingSwitch?.(); setPendingSwitch(null); setCustomDirty(false) }}>{zh ? '放弃修改' : 'Discard changes'}</Button></DialogContent></ViewDialog>
+        <ViewDialog open={createOpen} onOpenChange={setCreateOpen}>
+          <DialogContent
+            closeLabel={zh ? '关闭' : 'Close'}
+            onCloseAutoFocus={event => {
+              event.preventDefault()
+              const target = newView ? '.custom-view__heading input' : '.dash-toolbar__add'
+              document.querySelector<HTMLElement>(target)?.focus()
+            }}
+          >
+            <DialogTitle className="pr-8">{zh ? '新建视图' : 'New view'}</DialogTitle>
+            <DialogDescription>{zh ? '每个视图都有独立的组件布局。' : 'Each view has its own widget layout.'}</DialogDescription>
+            <form className="custom-view__create" onSubmit={event => { event.preventDefault(); createView() }}>
+              <label className="widget-view-field" htmlFor="new-view-name">{zh ? '视图名字' : 'View name'}</label>
+              <Input id="new-view-name" autoFocus maxLength={40} value={createName}
+                aria-invalid={Boolean(createError)} aria-describedby={createError ? 'view-name-error' : undefined}
+                onChange={event => { setCreateName(event.target.value); setCreateError('') }} />
+              {createError && <p id="view-name-error" role="alert" className="custom-view__error">{createError}</p>}
+              <label className="widget-view-field" htmlFor="view-template">{zh ? '从哪里开始' : 'Start from'}</label>
+              <select id="view-template" value={createTemplate} onChange={event => setCreateTemplate(event.target.value)}>
+                <option value="blank">{zh ? '空白视图' : 'Blank view'}</option>
+                <option value="main">{zh ? '复制当前专注布局' : 'Current Focus layout'}</option>
+                <option value="life">{zh ? '生活' : 'Life'}</option>
+              </select>
+              <div className="widget-view-footer">
+                <small>{zh ? '下一步可添加组件' : 'Add widgets in the next step'}</small>
+                <Button type="submit">{zh ? '创建视图' : 'Create view'}</Button>
+              </div>
+            </form>
+          </DialogContent>
+        </ViewDialog>
+        <ViewDialog open={Boolean(pendingSwitch)} onOpenChange={open => { if (!open) setPendingSwitch(null) }}>
+          <DialogContent
+            className="max-w-md"
+            closeLabel={zh ? '关闭' : 'Close'}
+            onCloseAutoFocus={event => {
+              event.preventDefault()
+              // A fast Escape may already have returned focus from the next dialog.
+              if (createOpen || document.activeElement !== document.body) return
+              const editor = document.querySelector<HTMLInputElement>('.custom-view__heading input')
+              const selected = document.querySelector<HTMLElement>('.dash-toolbar__select.is-active, .dash-toolbar__tab[aria-selected="true"]')
+              const target = editor ?? selected
+              target?.focus()
+            }}
+          >
+            <DialogTitle className="pr-8">{zh ? '放弃未保存的修改？' : 'Discard unsaved changes?'}</DialogTitle>
+            <DialogDescription>
+              {newView
+                ? (zh ? '新视图还未保存，放弃后将无法恢复。' : 'This new view has not been saved. Discarding it will remove the draft.')
+                : (zh ? '放弃后将保留上次保存的视图。' : 'Your view will keep its last saved layout and name.')}
+            </DialogDescription>
+            <DialogFooter className="gap-y-2">
+              <Button onClick={() => setPendingSwitch(null)}>{zh ? '继续编辑' : 'Keep editing'}</Button>
+              <Button variant="outline" onClick={() => { pendingSwitch?.(); setPendingSwitch(null); setCustomDirty(false) }}>{zh ? '放弃修改' : 'Discard changes'}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </ViewDialog>
 
         <Suspense fallback={<DashboardSkeleton columns={columns} rowHeight={60} margin={18} />}>
           {page === 'life' && <LifeDashboard layoutEdit={layoutEdit} widgetsPanelOpen={widgetsPanelOpen} />}

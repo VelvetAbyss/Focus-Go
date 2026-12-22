@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { GridLayout, useContainerWidth } from 'react-grid-layout'
 import { absoluteStrategy } from 'react-grid-layout/core'
-import { Plus, Copy, Pencil, Trash2, ArrowUp, ArrowDown, X } from 'lucide-react'
+import { Plus, Copy, Pencil, Trash2, ArrowUp, ArrowDown, X, PanelsTopLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useI18n } from '../../shared/i18n/useI18n'
@@ -10,6 +10,7 @@ import { reflowDashboardLayout } from './responsiveLayout'
 import { getDashboardCards, getLifeCards } from './registry'
 import { useDashboardGridEdit } from './useDashboardGridEdit'
 import { appendViewWidget, resizeViewWidget, uniqueViewName, viewNameError, type CustomView } from './customViews'
+import { widgetTitle } from './widgetCatalog'
 import './custom-views.css'
 import { useLabs } from '../labs/LabsContext'
 
@@ -42,7 +43,10 @@ type Props = {
   onDirtyChange: (dirty: boolean) => void
 }
 
-const zhTitles: Record<string, string> = { bazi:'八字 · 今日', astrology:'星座 · 今日', tarot:'塔罗 · 每日一张', 'task-progress-summary': '本周成果', tasks: '任务', spend: '支出', weather: '天气', 'widget-todos': '待办列表', world_clock: '世界时钟', stocks: '股票' }
+// Keep names from older versions searchable after adopting the dashboard's labels.
+const previousNames: Record<string, string> = {
+  'task-progress-summary': '本周成果', spend: '支出', stocks: '股票', tarot: '塔罗 · 每日一张',
+}
 
 export default function CustomDashboard({ view, views, isNew, onSave, onDelete, onCopy, onCancel, onDirtyChange }: Props) {
   const { language } = useI18n()
@@ -53,12 +57,27 @@ export default function CustomDashboard({ view, views, isNew, onSave, onDelete, 
   const zh = language === 'zh'
   const text = (cn: string, en: string) => zh ? cn : en
   const cards = useMemo(() => [...getDashboardCards(), ...getLifeCards(lifeT)].filter(card => card.id !== 'translation' || translationInstalled), [lifeT, translationInstalled])
-  const title = (id: string) => (zh && zhTitles[id]) || cards.find(card => card.id === id)?.title || id
+  const title = (id: string) => {
+    const card = cards.find(item => item.id === id)
+    if (!card) return id
+    return zh ? widgetTitle(card, true) : card.title
+  }
   const [draft, setDraft] = useState<CustomView>(() => structuredClone(view))
   const [editing, setEditing] = useState(isNew)
   const [query, setQuery] = useState('')
+  const search = query.trim().toLocaleLowerCase()
+  const matches = cards.filter(card => {
+    if (!available(card)) return false
+    const names = zh ? [title(card.id), card.title, previousNames[card.id]] : [card.title]
+    return names.some(name => name?.toLocaleLowerCase().includes(search))
+  })
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const cancelDelete = () => {
+    setDeleting(false)
+    deleteButton.current?.focus()
+  }
   useEffect(() => { onDirtyChange(editing && (isNew || JSON.stringify(draft) !== JSON.stringify(view))) }, [editing, isNew, draft, view, onDirtyChange])
   useEffect(() => {
     if (!editing || (!isNew && JSON.stringify(draft) === JSON.stringify(view))) return
@@ -76,10 +95,10 @@ export default function CustomDashboard({ view, views, isNew, onSave, onDelete, 
   const save = () => {
     const issue = viewNameError(draft.name, views, draft.id)
     if (issue) { setError(issue === 'duplicate' ? text('已有同名视图，请换个名字。', 'A view with this name already exists.') : text('请输入 1–40 个字符的视图名字。', 'Enter a view name with 1–40 characters.')); return }
-    try { onSave({ ...draft, name: draft.name.trim() }); setEditing(false); setError('') }
+    try { onSave({ ...draft, name: draft.name.trim() }); setEditing(false); setQuery(''); setError('') }
     catch { setError(text('保存失败，请检查浏览器存储空间后重试。', 'Save failed. Check browser storage and try again.')) }
   }
-  const cancel = () => { setDraft(structuredClone(view)); setEditing(false); setError(''); if (isNew) onCancel() }
+  const cancel = () => { setDraft(structuredClone(view)); setEditing(false); setQuery(''); setError(''); if (isNew) onCancel() }
   const toggle = (id: string) => {
     setDraft(prev => {
       if (prev.items.some(item => item.key === id)) return { ...prev, items: prev.items.filter(item => item.key !== id) }
@@ -103,39 +122,55 @@ export default function CustomDashboard({ view, views, isNew, onSave, onDelete, 
   return <section className="custom-view" ref={containerRef} aria-label={text('自定义视图', 'Custom view')}>
     <div className="custom-view__toolbar">
       <div className="custom-view__heading">
-        {editing ? <Input aria-label={text('视图名字', 'View name')} maxLength={40} value={draft.name} onChange={e => setDraft(prev => ({ ...prev, name: e.target.value }))} /> : <h2>{view.name}</h2>}
+        {editing ? <Input autoFocus aria-label={text('视图名字', 'View name')} maxLength={40} value={draft.name} onChange={e => setDraft(prev => ({ ...prev, name: e.target.value }))} /> : <h2>{view.name}</h2>}
         <span>{editing ? text('编辑后保存 · 组件数据与原页面共用', 'Save when ready · Widgets share their original data') : text('已保存在此浏览器', 'Saved in this browser')}</span>
       </div>
       <div className="custom-view__actions">
         {editing ? <><Button variant="outline" onClick={cancel}>{text('取消', 'Cancel')}</Button><Button onClick={save}>{text('保存视图', 'Save view')}</Button></> : <>
           <Button variant="ghost" onClick={() => { setDraft(structuredClone(view)); setEditing(true); setDeleting(false) }}><Pencil size={14} />{text('编辑视图', 'Edit view')}</Button>
-          <Button variant="ghost" onClick={() => { try { onCopy({ ...structuredClone(view), id: crypto.randomUUID(), name: uniqueViewName(text(`${view.name} 副本`, `${view.name} copy`), views) }) } catch { setError(text('复制未保存，请重试。', 'Copy could not be saved. Try again.')) } }}><Copy size={14} />{text('复制', 'Duplicate')}</Button>
-          <Button variant="ghost" aria-label={text('删除视图', 'Delete view')} onClick={() => setDeleting(true)}><Trash2 size={14} /></Button>
+          <Button variant="ghost" onClick={() => { try { onCopy({ ...structuredClone(view), id: crypto.randomUUID(), name: uniqueViewName(view.name, views, zh ? ' 副本' : ' copy') }) } catch { setError(text('复制未保存，请重试。', 'Copy could not be saved. Try again.')) } }}><Copy size={14} />{text('复制', 'Duplicate')}</Button>
+          <Button ref={deleteButton} variant="ghost" aria-expanded={deleting} aria-label={text('删除视图', 'Delete view')} onClick={() => setDeleting(true)}><Trash2 size={14} /></Button>
         </>}
       </div>
     </div>
     {error && <p className="custom-view__error" role="alert">{error}</p>}
-    {deleting && <div className="custom-view__confirm" role="alert">
+    {deleting && <div className="custom-view__confirm" role="alert" onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        cancelDelete()
+      }
+    }}>
       <span>{text(`删除“${view.name}”？组件里的数据会保留。`, `Delete “${view.name}”? Widget data will be kept.`)}</span>
-      <Button variant="outline" onClick={() => setDeleting(false)}>{text('取消', 'Cancel')}</Button>
+      <Button autoFocus variant="outline" onClick={cancelDelete}>{text('取消', 'Cancel')}</Button>
       <Button variant="destructive" onClick={() => { try { onDelete() } catch { setError(text('删除未保存，请重试。', 'Deletion could not be saved. Try again.')) } }}>{text('确认删除', 'Delete view')}</Button>
     </div>}
     {editing && <div className="custom-view__editor">
       <div className="custom-view__catalog">
         <h3>{text('添加组件', 'Add widgets')}</h3>
         <Input type="search" aria-label={text('搜索组件', 'Search widgets')} placeholder={text('搜索组件…', 'Search widgets…')} value={query} onChange={e => setQuery(e.target.value)} />
-        {(['main', 'life'] as const).map(scope => <div key={scope}>
-          <h4>{scope === 'main' ? 'Focus' : 'Life'}</h4>
-          {cards.filter(card => available(card) && card.pageScope === scope && title(card.id).toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(card => {
-            const added = draft.items.some(item => item.key === card.id)
-            return <button type="button" key={card.id} className="custom-view__widget-option" aria-label={text(`${added ? '移除' : '添加'} ${title(card.id)}`, `${added ? 'Remove' : 'Add'} ${title(card.id)}`)} aria-pressed={added} onClick={() => toggle(card.id)}><span>{title(card.id)}</span>{added ? <X size={14} /> : <Plus size={14} />}<span className="sr-only">{added ? text('移除', 'Remove') : text('添加', 'Add')}</span></button>
-          })}
-        </div>)}
-        {!cards.some(card => available(card) && title(card.id).toLocaleLowerCase().includes(query.toLocaleLowerCase())) && <p>{text('没有匹配的组件', 'No matching widgets')}</p>}
+        {(['main', 'life'] as const).map(scope => {
+          const group = matches.filter(card => card.pageScope === scope)
+          if (!group.length) return null
+          return <div key={scope}>
+            <h4>{scope === 'main' ? text('专注', 'Focus') : text('生活', 'Life')}</h4>
+            {group.map(card => {
+              const added = draft.items.some(item => item.key === card.id)
+              return <button type="button" key={card.id} className="custom-view__widget-option" aria-label={text(`${added ? '移除' : '添加'} ${title(card.id)}`, `${added ? 'Remove' : 'Add'} ${title(card.id)}`)} aria-pressed={added} onClick={() => toggle(card.id)}><span>{title(card.id)}</span>{added ? <X size={14} /> : <Plus size={14} />}<span className="sr-only">{added ? text('移除', 'Remove') : text('添加', 'Add')}</span></button>
+            })}
+          </div>
+        })}
+        {matches.length === 0 && <p role="status">{text('没有匹配的组件', 'No matching widgets')}</p>}
       </div>
       <div className="custom-view__arrange">
         <h3>{text('组件布局', 'Widget layout')}</h3>
-        <p>{mobile ? text('使用箭头调整顺序，桌面端可拖动布局。', 'Use arrows to reorder. Drag on desktop for a custom layout.') : text('拖动下方组件调整位置，拖动右下角改变尺寸。', 'Drag widgets below to move them. Drag the corner to resize.')}</p>
+        {ordered.length === 0 ? (
+          <div className="custom-view__layout-hint">
+            <PanelsTopLeft size={32} strokeWidth={1.25} aria-hidden="true" />
+            <span>{text('点击组件旁的加号，在这里调整布局。', 'Select + next to a widget to arrange it here.')}</span>
+          </div>
+        ) : (
+          <p>{mobile ? text('使用箭头调整顺序。', 'Use the arrows to reorder widgets.') : text('拖动下方组件调整位置，拖动右下角改变尺寸。', 'Drag widgets below to move them. Drag the corner to resize.')}</p>
+        )}
         {ordered.map((item, index) => <div className="custom-view__layout-row" key={item.key}>
           <span>{title(item.key)}</span>
           <button type="button" disabled={index === 0} aria-label={text(`上移 ${title(item.key)}`, `Move ${title(item.key)} up`)} onClick={() => reorder(index, -1)}><ArrowUp size={14} /></button>
@@ -155,7 +190,11 @@ export default function CustomDashboard({ view, views, isNew, onSave, onDelete, 
         </div>)}
       </div>
     </div>}
-    {items.length === 0 && <div className="custom-view__empty"><h3>{text('留一页给你自己的节奏', 'A page for your own rhythm')}</h3><p>{text('把任务、天气、书籍或世界时钟放在一起。', 'Bring tasks, weather, books or world clocks together.')}</p>{!editing && <Button variant="outline" onClick={() => setEditing(true)}><Plus size={14} />{text('添加组件', 'Add widgets')}</Button>}</div>}
+    {items.length === 0 && !editing && <div className="custom-view__empty">
+      <h3>{text('留一页给你自己的节奏', 'A page for your own rhythm')}</h3>
+      <p>{text('把任务、天气、书籍或世界时钟放在一起。', 'Bring tasks, weather, books or world clocks together.')}</p>
+      <Button variant="outline" onClick={() => setEditing(true)}><Plus size={14} />{text('添加组件', 'Add widgets')}</Button>
+    </div>}
     {mounted && items.length > 0 && <GridLayout className={`dashboard__grid${editing && !mobile ? ' dashboard__grid--edit-mode' : ''}`} width={Math.max(width, 1)} layout={(mobile ? mobileLayout : items).map(item => ({ i: item.key, x: item.x, y: item.y, w: item.w, h: item.h }))} gridConfig={{ cols: mobile ? 4 : 12, rowHeight: 60, margin: [18, 18], containerPadding: mobile ? [6, 12] : [18, 18] }} dragConfig={{ enabled: false }} resizeConfig={{ enabled: false }} positionStrategy={absoluteStrategy}>
       {items.map(item => <div key={item.key} className={`dashboard__item${editing && !mobile ? ' is-layout-edit' : ''}${grid.activeId === item.key ? ' is-dragging' : ''}`}>
         {cards.find(card => card.id === item.key)?.render() ?? <p>{text('此组件暂不可用，可在编辑中移除。', 'This widget is unavailable. Remove it in the editor.')}</p>}

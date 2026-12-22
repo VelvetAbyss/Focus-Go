@@ -1,9 +1,25 @@
 .custom-view { min-width: 0; }
 .custom-view__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 18px 20px; }
 .custom-view__heading { display: grid; gap: 6px; min-width: 0; }
-.custom-view__heading h2 { overflow-wrap: anywhere; font-family: var(--font-body); font-size: var(--type-section-size); font-weight: 600; line-height: var(--type-ui-leading); letter-spacing: normal; text-transform: none; margin: 0; }
+.custom-view__heading h2 { text-wrap: balance; overflow-wrap: anywhere; font-family: var(--font-body); font-size: var(--type-section-size); font-weight: 600; line-height: var(--type-ui-leading); letter-spacing: normal; text-transform: none; margin: 0; }
 .custom-view__heading > span, .custom-view__arrange > p { font-size: var(--fs-label); color: var(--ink-3); }
-.custom-view__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.custom-view__actions { display: flex; flex-shrink: 0; max-width: 100%; flex-wrap: wrap; gap: 8px; }
+.custom-view__heading:has(input) { width: min(100%, 24rem); }
+.custom-view__actions button { padding-inline: 12px; }
+.custom-view__layout-hint {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 20px;
+  min-height: clamp(130px, 24dvh, 226px);
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--radius-md);
+  color: var(--ink-2);
+  text-align: center;
+  font-size: var(--fs-ui);
+}
+.custom-view__layout-hint svg { color: var(--accent); }
 .custom-view__editor { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 28px; margin: 0 18px 24px; padding: 20px; border: 1px solid var(--rule); border-radius: var(--radius-md); background: var(--paper-raised); }
 .custom-view__editor h3 { margin: 0 0 12px; font-size: var(--fs-section); }
 .custom-view__editor h4 { margin: 16px 0 6px; font-size: var(--fs-label); color: var(--ink-3); }
@@ -21,9 +37,8 @@
 .custom-view__empty p { margin: 12px 0 20px; }
 .custom-view__error { color: var(--tone-urgent); padding: 0 18px; }
 .custom-view__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 18px; margin: 0 18px 20px; border: 1px solid var(--rule); border-radius: var(--radius-sm); }
-.custom-view__confirm > span { flex: 1; }
+.custom-view__confirm > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .custom-view__create { display: grid; gap: 12px; }
-.custom-view-select { max-width: 160px; text-overflow: ellipsis; padding-right: 8px; }
 .dashboard .header-pill { flex-wrap: wrap; max-width: 100%; }
 .dashboard .app-shell__status { min-width: 0; }
 .custom-view button:focus-visible, .custom-view select:focus-visible, .custom-view input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -39,8 +54,8 @@
 }
 .custom-view__layout-row select { width: 78px; flex: 0 0 78px; }
 .custom-view__layout-row input, .custom-view__layout-row button { flex-shrink: 0; }
-.custom-view__catalog { max-height: 420px; overflow-y: auto; padding-right: 8px; }
-.custom-view__arrange { min-width: 0; max-height: 420px; overflow-y: auto; }
+.custom-view__catalog { max-height: clamp(224px, 100dvh - 366px, 420px); overflow-y: auto; padding-right: 8px; }
+.custom-view__arrange { min-width: 0; max-height: clamp(224px, 100dvh - 366px, 420px); overflow-y: auto; }
 @media (min-width: 961px) {
   .dashboard > .app-shell__header > .app-shell__status { width: max-content; max-width: 700px; }
 }
@@ -60,3 +75,15 @@
 .custom-view__layout-row button { min-width: 32px; }
 .custom-view__layout-row input { appearance: textfield; }
 .custom-view__layout-row input::-webkit-inner-spin-button { appearance: none; }
+@media (max-width: 380px) {
+  .custom-view__actions { gap: 4px; }
+  .custom-view__actions button { padding-inline: 6px; gap: 4px; min-width: 36px; min-height: 40px; }
+}
+
+/* Keep the note shortcut clear of the date in the scrolling custom view. */
+@container workspace (max-width: 539px) {
+  .dashboard:not(.dashboard--fixed) .dash-toolbar__notes-slot { display: grid; }
+  .dashboard:not(.dashboard--fixed) .dash-toolbar__actions { align-items: center; }
+  .dashboard:not(.dashboard--fixed) .dash-notes-anchor { display: none; }
+  .dashboard:not(.dashboard--fixed) .dash-hero.dash-hero--notes { grid-template-columns: minmax(0, 1fr); }
+}

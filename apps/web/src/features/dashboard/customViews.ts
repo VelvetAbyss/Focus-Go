@@ -34,11 +34,14 @@ export function viewNameError(name: string, views: CustomView[], id?: string) {
   return null
 }
 
-export function uniqueViewName(base: string, views: CustomView[]) {
-  let name = base.slice(0, 35)
-  let suffix = 2
-  while (viewNameError(name, views)) name = `${base.slice(0, 35)} ${suffix++}`
-  return name
+export function uniqueViewName(base: string, views: CustomView[], label: '' | ' 副本' | ' copy' = '') {
+  for (let index = 1; ; index++) {
+    const suffix = label + (index > 1 ? ` ${index}` : '')
+    // Reserve space for the copy label and avoid splitting a UTF-16 surrogate pair.
+    const stem = base.slice(0, 40 - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+    const name = stem + suffix
+    if (!viewNameError(name, views)) return name
+  }
 }
 
 export function appendViewWidget(items: DashboardLayoutItem[], key: string, w: number, h: number): DashboardLayoutItem[] {
