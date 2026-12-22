@@ -1249,7 +1249,7 @@ test('timeline row actions dismiss, hand back focus and stay inside short window
   await expect(page.locator('.timeline-more:focus, .timeline-burst__toggle:focus')).toHaveCount(1)
 })
 
-test.describe('task scheduling', () => {
+test.describe('task drawer pickers', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 600 })
     await page.clock.setFixedTime(new Date(2026, 11, 22, 10))
@@ -1317,5 +1317,32 @@ test.describe('task scheduling', () => {
     await page.reload()
     await page.locator('.task-card-shell').filter({ hasText: 'Prepare the presentation' }).click()
     await expect(time).toHaveText('23:55')
+  })
+
+  test('long tag lists scroll independently and keep the add field visible', async ({ page }) => {
+    const trigger = page.locator('.task-detail-tags__add')
+    const field = page.getByPlaceholder('Custom tag')
+    const panel = page.getByRole('dialog').filter({ has: field })
+    const longName = 'W'.repeat(60)
+    await trigger.click()
+    for (const tag of [...Array.from({ length: 10 }, (_, i) => 'Schedule ' + i), longName]) {
+      await field.fill(tag)
+      await field.press('Enter')
+    }
+    await expect(panel).toBeInViewport({ ratio: 0.99 })
+    expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    const first = panel.getByRole('button').first()
+    const last = panel.getByRole('button', { name: longName })
+    await last.scrollIntoViewIfNeeded()
+    await expect(last).toBeInViewport({ ratio: 0.99 })
+    await expect(last).toHaveAttribute('aria-pressed', 'true')
+    await last.press('Space')
+    await expect(last).toHaveAttribute('aria-pressed', 'false')
+    await first.scrollIntoViewIfNeeded()
+    await expect(first).toBeInViewport({ ratio: 0.99 })
+    await expect(field).toBeInViewport({ ratio: 0.99 })
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+    await expect(page.locator('.task-detail-tags__values')).not.toContainText(longName)
   })
 })
