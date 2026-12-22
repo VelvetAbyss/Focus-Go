@@ -23,6 +23,51 @@ const onSetPage = vi.fn(), onToggleLayoutEdit = vi.fn()
 const renderHeader = () => render(<ToastContext.Provider value={{ push: vi.fn() }}><DashboardHeader layoutEdit={false} widgetsPanelOpen={false} onToggleLayoutEdit={onToggleLayoutEdit} onToggleWidgetsPanel={vi.fn()} onSetPage={onSetPage} /></ToastContext.Provider>)
 
 describe('dashboard header scene integration', () => {
+  it('frames both landscapes on wide screens and keeps their framing and free placement independent', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('min-width'), addEventListener() {}, removeEventListener() {} }))
+    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({
+      framing: 'panorama', height: 160, sceneHeight: 180, width: 65, sceneX: 12,
+      spring: { framing: 'panorama', zoom: 120, plane: false },
+    }))
+    const first = renderHeader()
+    const header = first.container.querySelector('.dash-header')!
+    expect(header).toHaveAttribute('data-scene-framing', 'window')
+    expect(header.querySelector('.scenic-glass')?.children).toHaveLength(3)
+    expect(header.getAttribute('style')).toBeNull()
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    click('选择顶栏场景')
+    expect(screen.queryByRole('button', { name: /全景铺满/ })).toBeNull()
+    click('纸上风景')
+    expect(header.querySelector('.scenic-birds')).toBeTruthy()
+    click('春日田野')
+    expect(header).toHaveAttribute('data-scene-framing', 'stamp')
+    expect(header.querySelector('.scenic-postmark')).toHaveTextContent(header.querySelector('time')!.dateTime.replaceAll('-', '.'))
+    click('连景车窗')
+    click('云间列车')
+    expect(screen.getByRole('button', { name: '纸上风景' })).toHaveAttribute('aria-pressed', 'true')
+    click('自由摆放')
+    expect(header.querySelector('.scenic-view')).toBeNull()
+    expect(header).toHaveStyle({ minHeight: '180px' })
+    click('今日邮票')
+    expect(readHeaderScene()).toMatchObject({
+      framing: 'stamp', height: 160, sceneHeight: 180, width: 65, sceneX: 12,
+      spring: { framing: 'window', zoom: 120, plane: false },
+    })
+    first.unmount()
+    const second = renderHeader()
+    expect(second.container.querySelector('.dash-header')).toHaveAttribute('data-scene-framing', 'stamp')
+    click('暂停列车动画')
+    expect(second.container.querySelector('.scenic-art')).toHaveAttribute('data-playing', 'false')
+  })
+  it('uses the narrow layout without overwriting desktop framing', () => {
+    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ framing: 'paper', spring: { framing: 'stamp' } }))
+    const { container } = renderHeader()
+    expect(container.querySelector('.dash-header')).toHaveAttribute('data-scene-framing', 'panorama')
+    fireEvent.click(screen.getByRole('button', { name: '暂停列车动画' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择顶栏场景' }))
+    fireEvent.click(screen.getByRole('button', { name: /全景铺满/ }))
+    expect(readHeaderScene()).toMatchObject({ framing: 'paper', spring: { framing: 'stamp' } })
+  })
   it('fills legacy scenes by default and restores saved placement when opting into free placement', () => {
     localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ height: 180, width: 82, sceneHeight: 110, sceneX: 5, spring: { height: 160, width: 65, sceneHeight: 150 } }))
     const first = renderHeader()

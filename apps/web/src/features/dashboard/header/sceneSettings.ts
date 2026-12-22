@@ -1,6 +1,18 @@
 export type TrainPalette = 'sunset' | 'morning' | 'night'
 export type SpringPalette = 'day' | 'dusk' | 'night'
-export type SceneFraming = 'panorama' | 'custom'
+export type Miniature = 'window' | 'stamp' | 'paper'
+export type SceneFraming = 'panorama' | 'custom' | Miniature
+
+function normalizeFraming(value: unknown): SceneFraming {
+  return value === 'custom' || value === 'window' || value === 'stamp' || value === 'paper' ? value : 'panorama'
+}
+
+// 'panorama' is the legacy automatic layout. Preserve precise manual placements.
+export function displayFraming(stored: SceneFraming, wide: boolean, spring: boolean): SceneFraming {
+  if (stored === 'custom') return stored
+  if (!wide) return 'panorama'
+  return stored === 'panorama' ? (spring ? 'stamp' : 'window') : stored
+}
 
 export const TRAIN_DEFAULTS = {
   speed: .65, billow: 65, detail: 75, steam: 100,
@@ -60,7 +72,7 @@ function normalizeSpring(value: unknown): SpringSettings {
     if (typeof number === 'number' && Number.isFinite(number)) spring[key] = Math.min(range.max, Math.max(range.min, number))
   }
   if (saved.palette === 'day' || saved.palette === 'dusk' || saved.palette === 'night') spring.palette = saved.palette
-  spring.framing = saved.framing === 'custom' ? 'custom' : 'panorama'
+  spring.framing = normalizeFraming(saved.framing)
   spring.paused = saved.paused === true
   spring.plane = saved.plane !== false
   spring.sceneAnchor = saved.sceneAnchor === 'top' ? 'top' : 'bottom'
@@ -74,7 +86,7 @@ export function normalizeHeaderScene(value: unknown): HeaderScene {
   scene.mode = saved.mode === 'desk' || saved.mode === 'spring' ? saved.mode : 'cloudtrain'
   scene.spring = normalizeSpring(saved.spring)
   if (saved.palette === 'auto' || saved.palette === 'sunset' || saved.palette === 'morning' || saved.palette === 'night') scene.palette = saved.palette
-  scene.framing = saved.framing === 'custom' ? 'custom' : 'panorama'
+  scene.framing = normalizeFraming(saved.framing)
   scene.paused = saved.paused === true
   scene.sceneAnchor = saved.sceneAnchor === 'top' ? 'top' : 'bottom'
   for (const key of Object.keys(TRAIN_RANGES) as TrainSetting[]) {

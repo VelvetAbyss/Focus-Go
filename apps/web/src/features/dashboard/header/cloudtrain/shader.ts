@@ -8,7 +8,7 @@ export const fragment = `precision highp float;
 varying vec2 uv;
 uniform vec2 resolution;
 uniform float time, travel, billow, detail, palette, viewportHeight;
-uniform float steamAmount, trainScale, railOffset, cloudLevel, compact;
+uniform float steamAmount, trainScale, railOffset, cloudLevel, compact, framed;
 uniform sampler2D noiseMap, bridgeMap, trainMap;
 uniform vec4 steamParticles[${STEAM_COUNT}];
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -73,7 +73,7 @@ void main(){
   // Crop the landscape to the existing masthead. Model scale stays about
   // 140 CSS pixels wide without expanding the original layout.
   float framing=max(.30,viewportHeight/220.);
-  float railScreen=mix(.55,.40,compact)-railOffset;
+  float railScreen=mix(mix(.55,.40,compact),.63,framed)-railOffset;
   vec2 p=vec2((st.x-.5)*aspect*framing,(st.y-railScreen)*framing+.725);
   float skyMix=smoothstep(.0,.86,p.y);
   vec3 skyTop=color(vec3(.48,.60,.82),vec3(.60,.74,.78),vec3(.12,.18,.29));
@@ -102,7 +102,9 @@ void main(){
   // Train follows the camera. The world moves past it.
   float headroom=max(.02,railScreen*framing-.012)*${(TRAIN.width/(TRAIN.rail-TRAIN.chimney[1])).toFixed(6)};
   float trainWidth=min(min(${TRAIN.worldWidth.toFixed(6)}*trainScale,aspect*framing*.90),headroom);
-  float centerX=mix(-.14,aspect*framing*.27,compact);
+  // Keep the entire engine and its carriages in the centre pane.
+  if(framed>.5) trainWidth=min(trainWidth,aspect*framing*.545);
+  float centerX=mix(mix(-.14,aspect*framing*.27,compact),0.,framed);
   float trainLeft=clamp(centerX-trainWidth*.5,-aspect*framing*.475,aspect*framing*.475-trainWidth);
   float modelScale=trainWidth/${TRAIN.width.toFixed(1)};
   float trainY=railY-${TRAIN.rail.toFixed(1)}*modelScale;
