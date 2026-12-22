@@ -1028,3 +1028,54 @@ test('short dashboard scenery stays clear of long quotes, notes and the toolbar'
     })).toBe(true)
   }
 })
+
+test('widget management stays operable below the toolbar when resizing the dashboard', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await expect(page.locator('.adaptive-widget').first()).toBeVisible()
+  const manage = page.getByRole('button', { name: 'Manage widgets visibility' })
+  const panel = page.locator('.dashboard-widgets')
+  await manage.click()
+  for (const [width, height] of [[1280, 720], [390, 844], [812, 375], [1440, 900]]) {
+    await page.setViewportSize({ width, height })
+    await expect(panel).toBeVisible()
+    await expect(manage).toHaveAttribute('aria-expanded', 'true')
+    await expect.poll(() => panel.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const toolbar = document.querySelector('.dash-toolbar')!.getBoundingClientRect()
+      const nav = document.querySelector('.dashboard-bottom-navigation')?.getBoundingClientRect()
+      return rect.top >= toolbar.bottom - 1 && rect.bottom <= (nav?.top ?? innerHeight) + 1
+    }), { message: `panel overlaps dashboard controls at ${width} × ${height}` }).toBe(true)
+    await manage.click({ trial: true })
+  }
+  await manage.click()
+  await expect(panel).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeVisible()
+})
+
+test('widget confirmation contains keyboard focus and returns it to the edited switch', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await expect(page.locator('.adaptive-widget').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Edit layout' }).click()
+  await page.getByRole('button', { name: 'Manage widgets visibility' }).click()
+  const tasks = page.locator('#widget-toggle-tasks')
+  const dialog = page.getByRole('dialog', { name: 'Hide widget' })
+  await tasks.press('Space')
+  await expect(dialog).toHaveAccessibleDescription(/Tasks.*Manage widgets/)
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  for (const key of ['Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab']) {
+    await page.keyboard.press(key)
+    await expect(dialog.locator(':focus')).toHaveCount(1)
+  }
+  await page.keyboard.press('Escape')
+  await expect(tasks).toBeFocused()
+  await expect(tasks).toBeChecked()
+  await tasks.click()
+  await dialog.getByRole('button', { name: 'Hide widget' }).click()
+  await expect(tasks).toBeFocused()
+  await expect(tasks).not.toBeChecked()
+  await tasks.press('Space')
+  await expect(tasks).toBeChecked()
+})

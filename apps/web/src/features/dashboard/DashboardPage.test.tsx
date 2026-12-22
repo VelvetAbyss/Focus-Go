@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 const getMock = vi.fn()
+const locale = vi.hoisted(() => ({ language: 'en' }))
 
 const labs = vi.hoisted(() => ({ ready: true, catalog: [] as { featureKey: string; state: string }[] }))
 vi.mock('../labs/LabsContext', () => ({ useLabs: () => labs }))
 vi.mock('../../shared/i18n/useI18n', () => ({
   useI18n: () => ({
+    language: locale.language,
     t: (key: string) =>
       ({
         'dashboard.page': 'Dashboard',
@@ -38,10 +40,6 @@ vi.mock('../../hooks/use-is-breakpoint', () => ({
   useIsBreakpoint: () => false,
 }))
 
-vi.mock('../../shared/ui/Dialog', () => ({
-  default: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null),
-}))
-
 vi.mock('./hanging-notes/HangingNotes', () => ({ default: () => <div data-testid="hanging-notes" /> }))
 
 vi.mock('./DashboardHeader', () => ({
@@ -61,7 +59,7 @@ vi.mock('./DashboardHeader', () => ({
       <button type="button" aria-pressed={page === 'life'} onClick={() => onSetPage('life')}>Life</button>
       <button type="button" aria-pressed={page === 'news'} onClick={() => onSetPage('news')}>News</button>
       <button type="button" onClick={onToggleLayoutEdit}>Edit layout</button>
-      <button type="button" onClick={onToggleWidgetsPanel}>Manage widgets</button>
+      <button type="button" aria-controls="dashboard-widgets" onClick={onToggleWidgetsPanel}>Manage widgets</button>
     </div>
   ),
 }))
@@ -117,6 +115,7 @@ vi.mock('../premium/PremiumProvider', () => ({
 }))
 
 import DashboardPage from './DashboardPage'
+import { dashboardRepo } from '../../data/repositories/dashboardRepo'
 
 const renderDashboard = (initialEntries = ['/']) =>
   render(
@@ -142,6 +141,7 @@ describe('DashboardPage onboarding', () => {
   })
 
   afterEach(() => {
+    locale.language = 'en'
     cleanup()
   })
 
@@ -191,6 +191,32 @@ describe('DashboardPage onboarding', () => {
     await waitFor(() => expect(screen.queryByLabelText('Manage widgets visibility')).not.toBeInTheDocument())
   })
 
+  it('uses the visible widget name and lets the user retry if hiding it fails', async () => {
+    locale.language = 'zh'
+    labs.catalog = [{ featureKey: 'bazi', state: 'installed' }]
+    getMock.mockResolvedValue({
+      items: [{ key: 'tasks', x: 0, y: 0, w: 4, h: 4 }, { key: 'bazi', x: 4, y: 0, w: 4, h: 4 }],
+      hiddenCardIds: [],
+      layoutVersion: 1,
+    })
+    renderDashboard(['/?widgetsPanel=1'])
+    await screen.findByText('BaZi widget')
+    const toggle = document.getElementById('widget-toggle-bazi')!
+    fireEvent.click(toggle)
+    const dialog = await screen.findByRole('dialog', { name: 'Hide widget' })
+    expect(dialog).toHaveAccessibleDescription(/「八字 · 今日」.*「管理组件」/)
+    const hide = within(dialog).getByRole('button', { name: 'Hide widget' })
+    vi.mocked(dashboardRepo.upsert).mockRejectedValueOnce(new Error('Storage full'))
+    fireEvent.click(hide)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('未能保存布局')
+    expect(toggle).toBeChecked()
+    expect(hide).toBeEnabled()
+    fireEvent.click(hide)
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByText('Tasks card')).toBeInTheDocument()
+  })
+
   it('switches to the News workspace tab', async () => {
     renderDashboard()
 
@@ -225,6 +251,12 @@ it('keeps a removed module visible in the manager so its placeholder can be hidd
   await screen.findByText('BaZi widget')
   fireEvent.click(screen.getByRole('button',{name:'Edit layout'}))
   fireEvent.click(screen.getByRole('button',{name:'Manage widgets'}))
-  expect(within(screen.getByRole('region', { name: 'Manage widgets visibility' })).getByText('BaZi today')).toBeInTheDocument()
+  const panel = screen.getByRole('region', { name: 'Manage widgets visibility' })
+  fireEvent.click(within(panel).getByText('BaZi today'))
+  const dialog = await screen.findByRole('dialog', { name: 'Hide widget' })
+  expect(dialog).toHaveAccessibleDescription(/BaZi today.*Reinstall it in Labs/)
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Hide widget' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Manage widgets' })).toHaveFocus())
+  expect(within(panel).queryByText('BaZi today')).toBeNull()
   cleanup()
 })

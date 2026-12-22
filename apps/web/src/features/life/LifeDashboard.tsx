@@ -149,18 +149,20 @@ const LifeDashboard = ({ layoutEdit, widgetsPanelOpen }: LifeDashboardProps) => 
     <div className="life-dashboard" ref={containerRef}>
       <AuthInteractionGate className="life-dashboard__content">
       {widgetsPanelOpen ? (
-        <section className="dashboard-widgets" aria-label={t('life.dashboard.manageWidgets')}>
-          {cards.map((card) => {
-            const visible = layout.some((item) => item.key === card.id)
-            const switchId = `life-widget-toggle-${card.id}`
-            return (
-              <div key={card.id} className="dashboard-widgets__row">
-                <Label htmlFor={switchId} className="dashboard-widgets__title">{card.title}</Label>
-                <Switch id={switchId} checked={visible} disabled={visible && layout.length <= 1} onCheckedChange={(checked) => handleWidgetToggle(card.id, checked)} />
-              </div>
-            )
-          })}
-        </section>
+        <div className="dashboard-widgets-anchor">
+          <section id="dashboard-widgets" className="dashboard-widgets" aria-label={t('life.dashboard.manageWidgets')}>
+            {cards.map((card) => {
+              const visible = layout.some((item) => item.key === card.id)
+              const switchId = `life-widget-toggle-${card.id}`
+              return (
+                <div key={card.id} className="dashboard-widgets__row">
+                  <Label htmlFor={switchId} className="dashboard-widgets__title">{card.title}</Label>
+                  <Switch id={switchId} checked={visible} disabled={visible && layout.length <= 1} onCheckedChange={(checked) => handleWidgetToggle(card.id, checked)} />
+                </div>
+              )
+            })}
+          </section>
+        </div>
       ) : null}
       <div className="dashboard-view-surface" hidden={layoutEdit && !isMobile}><AdaptiveDashboardGrid layout={layout} cards={cards} columns={24} label={t('life.dashboard.manageWidgets')} /></div>
       {layoutEdit && !isMobile && <div className="dashboard-layout-editor">

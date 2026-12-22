@@ -155,6 +155,9 @@ const DashboardHeader = ({
   }
 
   const showLayoutActions = page !== 'news' && page !== 'custom'
+  // Keep the same button available to close a panel opened in a narrower window.
+  const manageOnly = compactLayout || (widgetsPanelOpen && !layoutEdit)
+  const actionLocked = manageOnly ? widgetsLocked : layoutEditLocked
   const wide = useWideScenery()
   const framing = displayFraming(activeSettings.framing, wide, scene.mode === 'spring')
   const miniature = scenery && framing !== 'custom' && framing !== 'panorama' ? framing : null
@@ -334,6 +337,7 @@ const DashboardHeader = ({
                 data-locked={widgetsLocked ? 'true' : 'false'}
                 aria-label={t('dashboard.manageVisibility')}
                 aria-expanded={widgetsPanelOpen}
+                aria-controls={widgetsPanelOpen ? 'dashboard-widgets' : undefined}
               >
                 <span>{t('dashboard.manageWidgets')}</span>
                 {widgetsLocked ? <PremiumMark /> : null}
@@ -341,15 +345,16 @@ const DashboardHeader = ({
             ) : null}
             <button
               type="button"
-              className={`dash-toolbar__action${layoutEdit ? ' is-primary' : ''}`}
-              onClick={compactLayout ? onToggleWidgetsPanel : onToggleLayoutEdit}
-              data-locked={layoutEditLocked ? 'true' : 'false'}
-              aria-label={compactLayout ? t('dashboard.manageVisibility') : layoutEdit ? t('dashboard.layoutEdit') : t('dashboard.editLayout')}
-              aria-expanded={compactLayout ? widgetsPanelOpen : layoutEdit}
+              className={`dash-toolbar__action${layoutEdit ? ' is-primary' : widgetsPanelOpen ? ' is-active' : ''}`}
+              onClick={manageOnly ? onToggleWidgetsPanel : onToggleLayoutEdit}
+              data-locked={actionLocked ? 'true' : 'false'}
+              aria-label={manageOnly ? t('dashboard.manageVisibility') : layoutEdit ? t('dashboard.layoutEdit') : t('dashboard.editLayout')}
+              aria-expanded={manageOnly ? widgetsPanelOpen : layoutEdit}
+              aria-controls={manageOnly && widgetsPanelOpen ? 'dashboard-widgets' : undefined}
             >
               {layoutEdit ? <Check size={14} aria-hidden="true" /> : <LayoutGrid size={14} aria-hidden="true" />}
-              <span>{compactLayout ? t('dashboard.manageWidgets') : layoutEdit ? t('dashboard.done') : t('dashboard.editLayout')}</span>
-              {!layoutEdit && layoutEditLocked ? <PremiumMark /> : null}
+              <span>{manageOnly ? t('dashboard.manageWidgets') : layoutEdit ? t('dashboard.done') : t('dashboard.editLayout')}</span>
+              {!layoutEdit && actionLocked ? <PremiumMark /> : null}
             </button>
           </> : null}
         </div>
