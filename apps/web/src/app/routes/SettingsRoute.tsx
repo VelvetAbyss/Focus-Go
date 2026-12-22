@@ -93,9 +93,10 @@ import { prepareLocalDataRemoval } from '../../data/sync/safety'
 import { clearLocalUserData, recoverAfterInterruptedReset } from '../../data/sync/repository'
 import { resetRxdbSyncDatabase } from '../../data/sync/rxdb'
 import { wipeServerData } from '../../data/sync/wipeServerData'
-import { listSyncConflicts, markSyncConflictReviewed, restoreNoteConflictAsCopy, type SyncConflictRecord } from '../../data/sync/conflicts'
+import { listSyncConflicts, type SyncConflictRecord } from '../../data/sync/conflicts'
 import { getAuth, useCloudSyncQuota, useIsLoggedIn } from '../../store/auth'
-import { buildNoteDetailRoute, ROUTES } from './routes'
+import SyncConflictCard from './SyncConflictCard'
+import { ROUTES } from './routes'
 import { useDiscoveryReset } from '../../shared/discovery/useDiscoveryHint'
 import { useAuthGate } from '../../features/auth/AuthGateContext'
 import {
@@ -121,20 +122,6 @@ const LoginModal = lazy(() => import('../layout/LoginModal'))
 import { appIntlLocale } from '../../shared/i18n/format'
 import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { DURATION, EASE } from '../../shared/motion/tokens'
-
-const conflictPreview = (document: Record<string, unknown>, entityType: string) => {
-  if (entityType === 'notes') {
-    const title = typeof document.title === 'string' ? document.title : ''
-    const body = typeof document.contentMd === 'string' ? document.contentMd : ''
-    return [title, body].filter(Boolean).join('\n\n') || JSON.stringify(document, null, 2)
-  }
-  if (entityType === 'tasks') {
-    const fields = ['title', 'description', 'status', 'priority', 'dueDate', 'taskNoteContentMd']
-    return fields.filter((field) => document[field] != null && document[field] !== '')
-      .map((field) => `${field}: ${String(document[field])}`).join('\n') || JSON.stringify(document, null, 2)
-  }
-  return JSON.stringify(document, null, 2)
-}
 
 type ThemeSelection = 'system' | 'light' | 'dark'
 type SettingsSection = 'appearance' | 'experience' | 'weather' | 'integrations' | 'data' | 'legal' | 'feedback'
@@ -419,6 +406,7 @@ const FeedbackForm = () => {
 }
 
 type SettingRowProps = {
+  stacked?: boolean
   icon: typeof Brush
   title: string
   description: ReactNode
@@ -558,10 +546,10 @@ const WebPushRow = () => {
   )
 }
 
-const SettingRow = ({ icon: Icon, title, description, children }: SettingRowProps) => (
+const SettingRow = ({ icon: Icon, title, description, children, stacked }: SettingRowProps) => (
   <motion.div
     layout
-    className="settings-field-row grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center"
+    className={`settings-field-row grid gap-4 p-4 ${stacked ? 'grid-cols-1' : 'lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center'}`}
     initial={{ opacity: 0, y: 18, scale: 0.98 }}
     animate={{ opacity: 1, y: 0, scale: 1 }}
     transition={{ duration: DURATION.slow, ease: EASE.emphasized }}
@@ -575,7 +563,7 @@ const SettingRow = ({ icon: Icon, title, description, children }: SettingRowProp
         <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
       </div>
     </div>
-    <div className="w-full lg:w-auto lg:justify-self-end">{children}</div>
+    <div className={stacked ? 'min-w-0' : 'w-full lg:w-auto lg:justify-self-end'}>{children}</div>
   </motion.div>
 )
 
@@ -687,7 +675,6 @@ const SettingsRoute = () => {
   const toast = useToast()
   const syncState = useSyncStatus()
   const [syncConflicts, setSyncConflicts] = useState<SyncConflictRecord[]>([])
-  const [restoringConflictId, setRestoringConflictId] = useState<string | null>(null)
   const { enabled: cloudSyncEnabled, setEnabled: setCloudSyncEnabled, syncNow, retryAt = 0 } = useSyncActions()
   const waitingForSync = cloudSyncEnabled && !syncAuthRequired && retryAt > Date.now()
   const sectionParam = new URLSearchParams(location.search).get('section')
@@ -1066,84 +1053,6 @@ const SettingsRoute = () => {
         ? 'settings.data.export.incomplete' : 'settings.data.export.failed') })
     } finally {
       setIsExporting(false)
-    }
-  }
-
-  const downloadSyncConflict = (item: SyncConflictRecord) => {
-    const file = new Blob([JSON.stringify(item, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(file)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `focusgo-conflict-${item.id}.json`
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
-  }
-
-  const reviewSyncConflict = async (item: SyncConflictRecord) => {
-    if (item.accountId === getAuth()?.user?.id && await markSyncConflictReviewed(item.accountId, item.id)) {
-      setSyncConflicts((items) => items.map((current) => current.id === item.id
-        ? { ...current, resolvedAt: Date.now() }
-        : current))
-      void syncNow()
-    }
-  }
-
-  const deletionLabel = (entityType: string, document: Record<string, unknown>) => {
-    if (document._deleted === true) {
-      return entityType === 'notes' ? t('settings.data.sync.conflicts.permanent') : t('notes.trash.deleted')
-    }
-    return entityType === 'notes' && document.deletedAt ? t('settings.data.sync.conflicts.trashed') : ''
-  }
-
-  const conflictDetails = (document: Record<string, unknown>, peer: Record<string, unknown>) => {
-    const lines: string[] = []
-    if (document.pinned && !peer.pinned) lines.push(t('tasks.drawer.pinned'))
-    if (Array.isArray(document.tags) && document.tags.length && JSON.stringify(document.tags) !== JSON.stringify(peer.tags)) {
-      lines.push(t('modules.note.tagTitle') + ' · ' + document.tags.join(', '))
-    }
-    for (const [field, label] of [
-      ['reminderAt', 'tasks.drawer.reminder'],
-      ['reminderFiredAt', 'settings.data.sync.conflicts.reminded'],
-      ['reminderSnoozedUntil', 'tasks.reminder.snooze'],
-    ] as const) {
-      const value = document[field]
-      if (typeof value === 'number' && value !== peer[field]) lines.push(t(label) + ' · ' + new Date(value).toLocaleString(appIntlLocale()))
-    }
-    return lines.join('\n')
-  }
-
-  const openRecoveredNote = async (item: SyncConflictRecord) => {
-    if (!item.restoredEntityId || item.accountId !== getAuth()?.user?.id) return
-    const note = await db.notes.get(item.restoredEntityId).catch(() => undefined)
-    if (item.accountId !== getAuth()?.user?.id) return
-    if (!note || note.deletedAt) {
-      toast.push({ variant: 'info', message: t('settings.data.sync.conflicts.unavailable') })
-      return
-    }
-    navigate(buildNoteDetailRoute(note.id))
-  }
-
-  const restoreSyncConflict = async (item: SyncConflictRecord) => {
-    const accountId = getAuth()?.user?.id
-    if (typeof accountId !== 'string' || item.accountId !== accountId || restoringConflictId) return
-    setRestoringConflictId(item.id)
-    try {
-      const restoredEntityId = await restoreNoteConflictAsCopy(
-        accountId,
-        item.id,
-        t('notes.trash.untitled'),
-        t('settings.data.sync.conflicts.copySuffix'),
-      )
-      setSyncConflicts((items) => items.map((current) => current.id === item.id
-        ? { ...current, restoredEntityId, resolvedAt: Date.now() }
-        : current))
-      toast.push({ variant: 'success', message: t('settings.data.sync.conflicts.restored') })
-      void syncNow()
-    } catch (error) {
-      console.error('[sync] restore conflict copy failed', error)
-      toast.push({ variant: 'error', message: t('settings.data.sync.conflicts.restoreFailed') })
-    } finally {
-      setRestoringConflictId(null)
     }
   }
 
@@ -1868,71 +1777,16 @@ const SettingsRoute = () => {
                           {isLoggedIn && syncConflicts.some((item) => item.accountId === getAuth()?.user?.id) ? (
                             <SettingRow
                               icon={AlertTriangle}
+                              stacked
                               title={t('settings.data.sync.conflicts.title')}
                               description={t('settings.data.sync.conflicts.description')}
                             >
                               <div className="flex w-full flex-col gap-3">
                                 {syncConflicts.filter((item) => item.accountId === getAuth()?.user?.id).map((item) => (
-                                  <div key={item.id} data-testid={`sync-conflict-${item.id}`} className="min-w-0 rounded-xl border border-border p-3 text-sm">
-                                    <div className="font-medium [overflow-wrap:anywhere]">
-                                      {item.entityType === 'tasks' ? t('nav.tasks') : item.entityType === 'notes' ? t('nav.note') : item.entityType}
-                                      {' · '}{String(item.localDocument.title || item.remoteDocument.title || item.entityId)}
-                                    </div>
-                                    <div className="text-xs text-muted-foreground">
-                                      {new Date(item.createdAt).toLocaleString(appIntlLocale())} · {item.resolvedAt
-                                        ? t('settings.data.sync.conflicts.reviewed')
-                                        : t('settings.data.sync.conflicts.pending')}
-                                    </div>
-                                    {([['local', item.localDocument], ['remote', item.remoteDocument]] as const).map(([side, doc]) => {
-                                      const state = deletionLabel(item.entityType, doc)
-                                      return state && (
-                                        <p key={side} className="mt-1 text-xs font-medium text-tone-urgent">
-                                          {t(side === 'local' ? 'settings.data.sync.conflicts.local' : 'settings.data.sync.conflicts.remote')}
-                                          {' · '}{state}
-                                        </p>
-                                      )
-                                    })}
-                                    <details className="mt-3 border-y border-border/70 py-2">
-                                      <summary className="cursor-pointer rounded-sm py-1 text-sm font-medium">{t('settings.data.sync.conflicts.compare')}</summary>
-                                      <div className="mt-2 grid gap-3 lg:grid-cols-2">
-                                        {([
-                                          ['local', item.localDocument, 'settings.data.sync.conflicts.local'],
-                                          ['remote', item.remoteDocument, 'settings.data.sync.conflicts.remote'],
-                                        ] as const).map(([side, document, titleKey]) => (
-                                          <section key={side} className="min-w-0 border-border/70 last:border-t last:pt-3 lg:last:border-l lg:last:border-t-0 lg:last:pl-3 lg:last:pt-0" aria-label={t(titleKey)}>
-                                            <h4 className="mb-1 text-sm font-semibold">{t(titleKey)}</h4>
-                                            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-sans text-sm leading-relaxed" data-testid={`conflict-${side}-preview`}>
-                                              {[
-                                                conflictDetails(document, side === 'local' ? item.remoteDocument : item.localDocument),
-                                                conflictPreview(document, item.entityType),
-                                              ].filter(Boolean).join('\n').slice(0, 6000)}
-                                            </pre>
-                                          </section>
-                                        ))}
-                                      </div>
-                                      <p className="mt-2 text-xs text-muted-foreground">{t('settings.data.sync.conflicts.previewHint')}</p>
-                                    </details>
-                                    <div className="mt-2 flex flex-wrap gap-2">
-                                      <Button variant="outline" size="sm" onClick={() => downloadSyncConflict(item)}>
-                                        {t('settings.data.sync.conflicts.download')}
-                                      </Button>
-                                      {item.entityType === 'notes' && item.localDocument._deleted !== true && !item.restoredEntityId ? (
-                                        <Button variant="outline" size="sm" disabled={restoringConflictId !== null} onClick={() => { void restoreSyncConflict(item) }}>
-                                          {t('settings.data.sync.conflicts.restoreCopy')}
-                                        </Button>
-                                      ) : null}
-                                      {item.restoredEntityId && item.entityType === 'notes' ? (
-                                        <Button variant="outline" size="sm" onClick={() => void openRecoveredNote(item)}>
-                                          {t('settings.data.sync.conflicts.openCopy')}
-                                        </Button>
-                                      ) : null}
-                                      {!item.resolvedAt ? (
-                                        <Button variant="outline" size="sm" onClick={() => { void reviewSyncConflict(item) }}>
-                                          {t('settings.data.sync.conflicts.review')}
-                                        </Button>
-                                      ) : null}
-                                    </div>
-                                  </div>
+                                  <SyncConflictCard key={item.id} item={item} onChange={(updated) => {
+                                    setSyncConflicts((items) => items.map(current => current.id === updated.id ? updated : current))
+                                    void syncNow()
+                                  }} />
                                 ))}
                               </div>
                             </SettingRow>

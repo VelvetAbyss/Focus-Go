@@ -2,6 +2,9 @@ import type { RefObject } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extension-placeholder'
 import { Selection } from '@tiptap/extensions'
+import { TableKit } from '@tiptap/extension-table'
+import { TextAlign } from '@tiptap/extension-text-align'
+import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { Highlight } from '@tiptap/extension-highlight'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Subscript } from '@tiptap/extension-subscript'
@@ -60,7 +63,7 @@ const uploadImageAsDataUrl = async (file: File): Promise<string> => {
 }
 
 const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocusKey = null }: DiaryEditorProps) => {
-  const initialDoc = useMemo(() => ensureRichDoc(value.contentJson, value.contentMd), [value.contentJson, value.contentMd])
+  const initialDoc = useMemo(() => ensureRichDoc(value.contentJson, value.contentMd, { allowInlineImages: true }), [value.contentJson, value.contentMd])
   const pendingDocRef = useRef<JSONContent | null | undefined>(undefined)
   const emitTimerRef = useRef<number | null>(null)
   const changeMetaRef = useRef({ onChange })
@@ -129,6 +132,12 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocu
       TaskList,
       TaskItem.configure({ nested: true }),
       Highlight.configure({ multicolor: true }),
+      // The shared Markdown decoder can emit these nodes and marks. An
+      // unknown table node makes Tiptap reject the whole recovered entry.
+      TableKit,
+      TextAlign.configure({ types: ['heading', 'paragraph'] }),
+      TextStyle,
+      Color,
       ResizableImage,
       Typography,
       Superscript,
@@ -166,7 +175,7 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocu
       return
     }
     flushEmit()
-    const nextDoc = ensureRichDoc(value.contentJson, value.contentMd)
+    const nextDoc = ensureRichDoc(value.contentJson, value.contentMd, { allowInlineImages: true })
     editor.commands.setContent(nextDoc, { emitUpdate: false })
   }, [editor, flushEmit, value.contentJson, value.contentMd])
 

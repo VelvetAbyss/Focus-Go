@@ -191,6 +191,16 @@ describe('DiaryPage', () => {
     expect(screen.getByText('Today')).toBeInTheDocument()
   })
 
+  it('shows table contents and image captions without counting markup or image bytes', async () => {
+    const contentMd = '今天\n\n<table style="min-width: 50px;"><tbody><tr><td><p>湖</p></td></tr></tbody></table>\n\n'
+      + '![](data:image/png;base64,' + 'A'.repeat(9000) + ')\n\n_蓝天_'
+    await diaryRepoMock.add({ contentMd, tags: [], dateKey: todayKey, entryAt: now })
+    renderPage()
+    await waitFor(() => expect(document.querySelector('.diary-page__timeline-preview')).toHaveTextContent('今天 湖 蓝天'))
+    expect(document.querySelector('.diary-page__timeline-preview')).not.toHaveTextContent(/base64|table|_蓝天_/)
+    expect(document.querySelector('.diary-page__timeline-node + *')).toHaveTextContent('5 w')
+  })
+
   it('shows entries in timeline after loading', async () => {
     diaryRepoMock.listByRange.mockResolvedValueOnce([
       {
