@@ -142,9 +142,6 @@ html .focus-shell[data-layout='drawer'] .focus-sidebar .focus-sidebar__nav--syst
   .focus-shell .focus-zip-app__panel { height: auto; }
   .focus-shell .focus-zip-app__column--center .focus-zip-app__panel { min-height: 560px; }
   .focus-shell .focus-zip-timer__actions { flex-wrap: wrap; justify-content: center; max-width: 100%; }
-  .focus-shell .pj-row { grid-template-columns: 14px minmax(120px, 2fr) repeat(3, minmax(0, 1fr)); }
-  .focus-shell .pj-row > * { min-width: 0; }
-  .focus-shell .pj-row__pri, .focus-shell .pj-row__owner, .focus-shell .pj-row__status { display: block; }
 }
 @container workspace (max-width: 1000px) {
   .focus-shell .note-page:not([data-fullscreen='true']) { grid-template-columns: minmax(0, 1fr); }
@@ -182,11 +179,6 @@ html .focus-shell[data-layout='drawer'] .focus-sidebar .focus-sidebar__nav--syst
   .focus-shell .timeline-page__toolbar :is(select, button) { min-width: 0; min-height: 40px; padding-inline: 6px; }
   .focus-shell .timeline-page__toolbar > :first-child { grid-column: 1 / -1; padding-right: 44px; }
   .focus-shell .timeline-page__toolbar .timeline-page__repair { position: absolute; top: 10px; right: 12px; margin: 0; }
-  .focus-shell .pj-row { position: relative; grid-template-columns: 14px minmax(0, 1fr); gap: 6px 10px; padding: 14px; }
-  .focus-shell .pj-row > :not(.pj-row__health-dot):not(.pj-row__arrow) { grid-column: 2; }
-  .focus-shell .pj-row__title { white-space: normal; padding-right: 18px; }
-  .focus-shell .pj-row__arrow { position: absolute; right: 14px; top: 18px; }
-  .focus-shell .pj-row__progress { display: flex; }
   .focus-shell .translation-page__workspace { padding: 14px; }
   .focus-shell .flow-today-main, .focus-shell .flow-planning-shelf { padding: 14px; }
   .focus-shell .calendar-month-grid { min-height: 450px; }

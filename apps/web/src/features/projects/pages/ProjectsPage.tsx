@@ -1,12 +1,13 @@
-import { type CSSProperties, useEffect, useMemo, useState } from 'react'
-import { motion, AnimatePresence } from 'motion/react'
-import { ArrowRight, LayoutGrid, Plus, Rows3, Search, StretchHorizontal } from 'lucide-react'
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { ArrowRight, LayoutGrid, Plus, Rows3, RotateCcw, Search, StretchHorizontal, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { db } from '../../../data/db'
 import { projectsRepo } from '../../../data/repositories/projectsRepo'
 import type { ProjectHealth, ProjectItem, ProjectPerson } from '../../../data/models/types'
 import { resolveProjectColor } from '../../../shared/design/tokens'
-import { DURATION, EASE_OUT, STAGGER_SLOW } from '../../../shared/motion/tokens'
+import { useMotionPreference } from '../../../shared/prefs/useMotionPreference'
+import { DURATION, EASE_OUT } from '../../../shared/motion/tokens'
 import { ProjectFormDialog } from '../components/ProjectDialogs'
 import ProjectCardHero from '../components/ProjectCardHero'
 import { useProjectsI18n } from '../projectsI18n'
@@ -14,16 +15,6 @@ import ActiveIndicator from '../../../shared/motion/ActiveIndicator'
 import { PRESSED_BUTTON } from '../../../shared/motion/indicatorSelectors'
 import '../projects.css'
 import Doodle from '../../../shared/ui/Doodle'
-
-const listStagger = {
-  hidden: {},
-  show: { transition: { staggerChildren: STAGGER_SLOW, delayChildren: 0.08 } },
-}
-
-const cardVariant = {
-  hidden: { opacity: 0, y: 14 },
-  show: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE_OUT } },
-}
 
 const heroVariant = {
   hidden: { opacity: 0, y: -10 },
@@ -46,6 +37,8 @@ const readStoredView = (): ViewMode => {
 const ProjectsPage = () => {
   const navigate = useNavigate()
   const i18n = useProjectsI18n()
+  const { reduceMotion } = useMotionPreference()
+  const searchRef = useRef<HTMLInputElement>(null)
   const [showFilters, setShowFilters] = useState(false)
   const [projects, setProjects] = useState<ProjectItem[]>(() => projectsListCache?.projects ?? [])
   const [people, setPeople] = useState<ProjectPerson[]>(() => projectsListCache?.people ?? [])
@@ -76,22 +69,36 @@ const ProjectsPage = () => {
 
   const ownerMap = useMemo(() => new Map(people.map((p) => [p.id, p.name] as const)), [people])
 
-  const filtered = useMemo(() => projects.filter((p) => {
+  const clearSearch = () => {
+    setSearch('')
+    searchRef.current?.focus()
+  }
+  const resetFilters = () => {
+    setStatusFilter('all')
+    setPriorityFilter('all')
+    setHealthFilter('all')
+    clearSearch()
+  }
+
+  // Count each status within the current search, priority and health selection.
+  const query = search.trim().toLowerCase()
+  const matching = useMemo(() => projects.filter((p) => {
     const haystack = `${p.title} ${p.goal} ${p.description} ${p.nextAction ?? ''} ${p.riskSummary ?? ''}`.toLowerCase()
-    if (search && !haystack.includes(search.toLowerCase())) return false
-    if (statusFilter !== 'all' && p.status !== statusFilter) return false
+    if (query && !haystack.includes(query)) return false
     if (priorityFilter !== 'all' && p.priority !== priorityFilter) return false
     if (healthFilter !== 'all' && p.health !== healthFilter) return false
     return true
-  }), [healthFilter, priorityFilter, projects, search, statusFilter])
+  }), [healthFilter, priorityFilter, projects, query])
+  const filtered = statusFilter === 'all' ? matching : matching.filter(p => p.status === statusFilter)
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: projects.length }
-    for (const p of projects) c[p.status] = (c[p.status] ?? 0) + 1
+    const c: Record<string, number> = { all: matching.length }
+    for (const p of matching) c[p.status] = (c[p.status] ?? 0) + 1
     return c
-  }, [projects])
+  }, [matching])
+  const statuses = useMemo(() => new Set(projects.map(p => p.status)), [projects])
 
-  const shouldAnimateIn = !hasAnimatedProjectsList
+  const shouldAnimateIn = !reduceMotion && !hasAnimatedProjectsList
 
   useEffect(() => { hasAnimatedProjectsList = true }, [])
 
@@ -112,7 +119,7 @@ const ProjectsPage = () => {
   ]
 
   return (
-    <section className="pj-page">
+    <section className="pj-page" data-reduce-motion={reduceMotion}>
       {/* ── Header ─────────────────────────────────────────────── */}
       <motion.div
         className="pj-header"
@@ -148,11 +155,23 @@ const ProjectsPage = () => {
           <div className="pj-search-wrap">
             <Search size={15} strokeWidth={2} />
             <input
+              ref={searchRef}
               className="pj-search-input"
+              aria-label={i18n.page.searchPlaceholder}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape' || !search || e.nativeEvent.isComposing || e.keyCode === 229) return
+                e.stopPropagation()
+                clearSearch()
+              }}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={i18n.page.searchPlaceholder}
             />
+            {search && (
+              <button type="button" className="pj-search-clear" aria-label={i18n.page.clearSearch} onClick={clearSearch}>
+                <X size={15} />
+              </button>
+            )}
           </div>
           <div className="pj-secondary-filters" data-open={showFilters}>
             <button className="pj-filter-toggle" type="button" aria-expanded={showFilters} onClick={() => setShowFilters(v => !v)}>
@@ -180,13 +199,14 @@ const ProjectsPage = () => {
               <option value="at-risk">{i18n.filter.atRisk}</option>
               <option value="blocked">{i18n.filter.blocked}</option>
             </select>
-            <div className="pj-view-toggle" role="group" aria-label="View mode">
+            <div className="pj-view-toggle" role="group" aria-label={i18n.page.viewMode}>
               <ActiveIndicator selector={PRESSED_BUTTON} />
               <button
                 type="button"
                 className={`pj-view-toggle__btn${viewMode === 'detail' ? ' is-active' : ''}`}
                 onClick={() => setViewMode('detail')}
-                aria-label="Detail view"
+                aria-label={i18n.page.detailView}
+                title={i18n.page.detailView}
                 aria-pressed={viewMode === 'detail'}
               >
                 <StretchHorizontal size={14} strokeWidth={2} />
@@ -195,7 +215,8 @@ const ProjectsPage = () => {
                 type="button"
                 className={`pj-view-toggle__btn${viewMode === 'grid' ? ' is-active' : ''}`}
                 onClick={() => setViewMode('grid')}
-                aria-label="Grid view"
+                aria-label={i18n.page.gridView}
+                title={i18n.page.gridView}
                 aria-pressed={viewMode === 'grid'}
               >
                 <LayoutGrid size={14} strokeWidth={2} />
@@ -204,7 +225,8 @@ const ProjectsPage = () => {
                 type="button"
                 className={`pj-view-toggle__btn${viewMode === 'list' ? ' is-active' : ''}`}
                 onClick={() => setViewMode('list')}
-                aria-label="List view"
+                aria-label={i18n.page.listView}
+                title={i18n.page.listView}
                 aria-pressed={viewMode === 'list'}
               >
                 <Rows3 size={14} strokeWidth={2} />
@@ -214,15 +236,16 @@ const ProjectsPage = () => {
         </div>
 
         {/* Status filter chips */}
-        <div className="pj-chips">
+        <div className="pj-chips" role="group" aria-label={i18n.filter.statusLabel}>
           {STATUS_CHIPS.map((chip) => {
-            const n = counts[chip.key as string] ?? 0
-            if (chip.key !== 'all' && n === 0) return null
+            const n = counts[chip.key] ?? 0
+            if (chip.key !== 'all' && !statuses.has(chip.key)) return null
             return (
               <button
                 key={chip.key}
                 type="button"
                 className={`pj-chip ${chip.cls}${statusFilter === chip.key ? ' pj-chip--active' : ''}`}
+                aria-pressed={statusFilter === chip.key}
                 onClick={() => setStatusFilter(chip.key)}
               >
                 {chip.label}
@@ -241,38 +264,37 @@ const ProjectsPage = () => {
       ) : null}
 
       {/* ── Empty state ─────────────────────────────────────────── */}
-      {!loading && filtered.length === 0 ? (
-        <AnimatePresence>
-          <motion.div
-            className="pj-empty"
-            initial={{ opacity: 0, scale: 0.97 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: DURATION.medium, ease: EASE_OUT }}
+      {!loading && projects.length === 0 ? (
+        <motion.div
+          className="pj-empty"
+          initial={reduceMotion ? false : { opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: DURATION.medium, ease: EASE_OUT }}
+        >
+          <Doodle name="laying" className="pj-empty__art" />
+          <h2>{i18n.page.emptyTitle}</h2>
+          <p>{i18n.page.emptyDesc}</p>
+          <button
+            type="button"
+            className="pj-new-btn pj-new-btn--secondary"
+            onClick={() => { setEditingProject(null); setDialogOpen(true) }}
           >
-            <Doodle name="laying" className="pj-empty__art" />
-            <h2>{i18n.page.emptyTitle}</h2>
-            <p>{i18n.page.emptyDesc}</p>
-            <button
-              type="button"
-              // The header already has the primary "New project"; the repeat is secondary.
-              className="pj-new-btn pj-new-btn--secondary"
-              style={{ marginTop: 4 }}
-              onClick={() => { setEditingProject(null); setDialogOpen(true) }}
-            >
-              <Plus size={15} />
-              {i18n.page.createFirst}
-            </button>
-          </motion.div>
-        </AnimatePresence>
+            <Plus size={15} />
+            {i18n.page.createFirst}
+          </button>
+        </motion.div>
+      ) : !loading && filtered.length === 0 ? (
+        <div className="pj-empty pj-empty--filtered">
+          <h2 aria-live="polite">{i18n.page.noResults}</h2>
+          <button type="button" className="pj-new-btn pj-new-btn--secondary" onClick={resetFilters}>
+            <RotateCcw size={15} />
+            {i18n.page.resetFilters}
+          </button>
+        </div>
       ) : null}
 
       {/* ── Card list ───────────────────────────────────────────── */}
-      <motion.div
-        className={`pj-card-list pj-card-list--${viewMode}`}
-        variants={listStagger}
-        initial={shouldAnimateIn ? 'hidden' : false}
-        animate="show"
-      >
+      <div className={`pj-card-list pj-card-list--${viewMode}`}>
         {viewMode === 'list' && filtered.length > 0 && <div className="pj-row pj-row--legend" aria-hidden>
           <span /><span>{i18n.page.title}</span><span>{i18n.dialog.pillPriority}</span><span>{i18n.dialog.pillStatus}</span>
           <span>{i18n.dialog.pillOwner}</span><span>{i18n.page.cardTimeline}</span><span>{i18n.page.progressCaption}</span><span />
@@ -289,24 +311,23 @@ const ProjectsPage = () => {
 
           if (viewMode === 'list') {
             return (
-              <motion.div
+              <div
                 key={project.id}
                 className={`pj-row pj-row--${healthSlug}`}
-                style={{ '--pj-i': index } as CSSProperties}
-                variants={cardVariant}
+                style={{ '--pj-i': Math.min(index, 6) } as CSSProperties}
                 onClick={goNav}
                 role="button"
                 tabIndex={0}
                 onKeyDown={onKey}
               >
                 <span className={`pj-row__health-dot pj-row__health-dot--${healthSlug}`} aria-label={labelHealth(project.health)} />
-                <h3 className="pj-row__title">{project.title}</h3>
-                {project.priority ? (
-                  <span className={`pj-row__pri pj-row__pri--${project.priority}`}>{i18n.filter[project.priority]}</span>
-                ) : <span />}
+                <h3 className="pj-row__title" title={project.title}>{project.title}</h3>
+                <span className={project.priority ? `pj-row__pri pj-row__pri--${project.priority}` : 'pj-row__pri'}>
+                  {project.priority ? i18n.filter[project.priority] : '—'}
+                </span>
                 <span className={`pj-row__status pj-row__status--${project.status}`}>{labelStatus(project.status)}</span>
-                <span className="pj-row__owner">{ownerName}</span>
-                <span className="pj-row__timeline">{timeline}</span>
+                <span className="pj-row__owner" title={ownerName}>{ownerName}</span>
+                <span className="pj-row__timeline" title={timeline}>{timeline}</span>
                 <div className="pj-row__progress">
                   <div className="pj-progress pj-progress--thin">
                     <span className="pj-progress__fill" style={{ width: `${project.progress}%` }} />
@@ -314,23 +335,22 @@ const ProjectsPage = () => {
                   <span className="pj-row__pct">{project.progress}%</span>
                 </div>
                 <ArrowRight size={13} className="pj-row__arrow" />
-              </motion.div>
+              </div>
             )
           }
 
           if (viewMode === 'grid') {
             return (
-              <motion.div
+              <div
                 key={project.id}
                 className="pj-tile"
-                style={{ '--pj-i': index } as CSSProperties}
-                variants={cardVariant}
+                style={{ '--pj-i': Math.min(index, 6) } as CSSProperties}
                 onClick={goNav}
                 role="button"
                 tabIndex={0}
                 onKeyDown={onKey}
               >
-                <h3 className="pj-tile__title">{project.title}</h3>
+                <h3 className="pj-tile__title" title={project.title}>{project.title}</h3>
                 <div className="pj-tile__topbar">
                   <span className="pj-project-dot" style={{ background: projectColor }} aria-hidden />
                   <span className={`pj-badge pj-badge--${healthSlug}`}>{labelHealth(project.health)}</span>
@@ -346,7 +366,7 @@ const ProjectsPage = () => {
                   <span className={`pj-badge-status pj-badge-status--${project.status}`}>{labelStatus(project.status)}</span>
                   <span className="pj-tile__owner">{ownerName}</span>
                 </div>
-              </motion.div>
+              </div>
             )
           }
 
@@ -366,12 +386,12 @@ const ProjectsPage = () => {
               openLabel={i18n.page.cardOpenWorkspace}
               overdueLabel={i18n.page.cardOverdue ?? ''}
               onOpen={goNav}
-              index={index}
+              reduceMotion={reduceMotion}
               shouldAnimateIn={shouldAnimateIn}
             />
           )
         })}
-      </motion.div>
+      </div>
 
       {/* ── Dialogs ─────────────────────────────────────────────── */}
       <ProjectFormDialog

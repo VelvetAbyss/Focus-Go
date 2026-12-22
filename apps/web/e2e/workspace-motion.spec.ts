@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/*', route => {
@@ -1460,4 +1460,109 @@ test('task inspector keeps project search on screen and resets it after dismissa
   await page.getByRole('button', { name: 'Remove project' }).press('Enter')
   await expect(project).toBeFocused()
   await expect(project).toHaveText('Unassigned')
+})
+
+const openProjectList = async (page: Page, names: string[]) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/projects')
+  await expect(page.getByRole('button', { name: 'Create First Project' })).toBeVisible()
+  const field = page.locator('.pd-v2__title-input')
+  for (const name of names) {
+    await page.locator('.pj-header .pj-new-btn').click()
+    await field.fill(name)
+    await field.press('Control+Enter')
+    await expect(field).toHaveCount(0)
+  }
+  await expect(page.locator('.pj-card-hero')).toHaveCount(names.length)
+}
+
+test('project views keep the timeline and progress under their own headings', async ({ page }) => {
+  await openProjectList(page, ['North'])
+  await page.getByRole('button', { name: 'List view' }).click()
+  const row = page.locator('.pj-row[role=button]')
+  for (const width of [1280, 1400, 1440, 1920, 1120]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect.poll(() => page.locator('.pj-row').evaluateAll(rows => rows.map(el =>
+      getComputedStyle(el).gridTemplateRows.split(' ').length)), { message: 'column alignment at ' + width }).toEqual([1, 1])
+    await expect(row.locator('.pj-row__timeline')).toHaveText('Unscheduled')
+    expect(await row.locator('.pj-row__timeline').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.pj-row--legend')).toBeHidden()
+  await expect(row.locator('.pj-row__progress')).toBeVisible()
+  await row.press('Enter')
+  await expect(page.locator('.pd-hero__title')).toHaveText('North')
+})
+
+test('project views contain long names and keep progress readable', async ({ page }) => {
+  const name = 'W'.repeat(87) + ' Alpha'
+  await openProjectList(page, [name])
+  const hero = page.locator('.pj-card-hero')
+  await expect.poll(() => hero.locator('h2').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await expect.poll(() => hero.locator('.pd-ring').evaluate(el => el.getBoundingClientRect().width)).toBe(56)
+  await hero.hover()
+  await expect(hero).toHaveCSS('transform', 'none')
+  await page.getByRole('button', { name: 'Grid view' }).click()
+  await expect(page.locator('.pj-tile__title')).toHaveAttribute('title', name)
+  await page.locator('.pj-tile').press('Enter')
+  await expect(page.locator('.pd-hero__title')).toHaveText(name)
+  await expect.poll(() => page.locator('.pd-hero__title').evaluate(el =>
+    el.getBoundingClientRect().right <= el.parentElement!.getBoundingClientRect().right + 1)).toBe(true)
+  await page.locator('.pd-back').click()
+  await expect(page.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('project views distinguish empty results and reset every filter without losing the view', async ({ page }) => {
+  await openProjectList(page, ['North', 'South'])
+  const active = page.locator('.pj-chip--active')
+  const selectedColor = await active.evaluate(el => getComputedStyle(el).color)
+  await active.hover()
+  await expect(active).toHaveCSS('color', selectedColor)
+  const input = page.locator('.pj-search-input')
+  await page.getByRole('button', { name: 'List view' }).click()
+  await page.locator('.pj-chip').filter({ hasText: 'Planning' }).click()
+  await input.fill('missing')
+  await expect(page.getByRole('heading', { name: 'No matching projects' })).toBeVisible()
+  await expect(page.getByText('Create First Project')).toHaveCount(0)
+  await input.press('Escape')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('')
+  await input.fill('  nORTh  ')
+  const rows = page.locator('.pj-row[role=button]')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('North')
+  await expect(page.locator('.pj-chip--active .pj-chip__count')).toHaveText('1')
+  await page.locator('.pj-select').first().selectOption('high')
+  await page.locator('.pj-select').last().selectOption('blocked')
+  await page.getByRole('button', { name: 'Clear search and filters' }).press('Enter')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('')
+  await expect(rows).toHaveCount(2)
+  await expect(page.locator('.pj-chip').first()).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.pj-select').first()).toHaveValue('all')
+  await expect(page.locator('.pj-select').last()).toHaveValue('all')
+  await input.fill('South')
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click()
+  await expect(input).toBeFocused()
+  await expect(rows).toHaveCount(2)
+})
+
+test('project views clear a note search without leaving the selected tab or creating another note', async ({ page }) => {
+  await openProjectList(page, ['North'])
+  await page.locator('.pj-card-hero').click()
+  const notes = page.getByRole('tab', { name: 'Notes' })
+  await notes.click()
+  await page.locator('.pd-notes-empty button').click()
+  await page.getByRole('button', { name: 'Back to project' }).click()
+  await expect(page.locator('.pd-note-card')).toHaveCount(1)
+  const query = page.locator('.pd-search__input')
+  await query.fill('missing')
+  await expect(page.getByRole('heading', { name: 'No matching notes' })).toBeVisible()
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click()
+  await expect(query).toBeFocused()
+  await expect(query).toHaveValue('')
+  await expect(notes).toHaveAttribute('aria-selected', 'true')
+  expect(new URL(page.url()).searchParams.has('q')).toBe(false)
+  await expect(page.locator('.pd-note-card')).toHaveCount(1)
 })

@@ -15,6 +15,13 @@ type ProjectsMessages = {
     subtitle: string
     newProject: string
     searchPlaceholder: string
+    clearSearch: string
+    noResults: string
+    resetFilters: string
+    viewMode: string
+    detailView: string
+    gridView: string
+    listView: string
     filter: string
     loading: string
     emptyTitle: string
@@ -101,6 +108,7 @@ type ProjectsMessages = {
     createNote: string
     createFirstNote: string
     notesEmptyTitle: string
+    noMatchingNotes: string
     notesEmptyHint: string
     untitledNote: string
     update: string
@@ -249,6 +257,13 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       subtitle: 'Dedicated workspace for complex projects with clear goals and timelines',
       newProject: 'New Project',
       searchPlaceholder: 'Search projects...',
+      clearSearch: 'Clear search',
+      noResults: 'No matching projects',
+      resetFilters: 'Clear search and filters',
+      viewMode: 'View mode',
+      detailView: 'Detail view',
+      gridView: 'Grid view',
+      listView: 'List view',
       filter: 'Filter',
       loading: 'Loading projects…',
       emptyTitle: 'No projects yet',
@@ -266,7 +281,7 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       cardProgress: 'Progress',
       cardNextAction: 'Next Action',
       cardNextActionDefault: 'Review current plan',
-      cardOpenWorkspace: 'Open project workspace',
+      cardOpenWorkspace: 'Open workspace',
       cardOverdue: 'overdue',
       cardPriority: '{p} priority',
     },
@@ -335,6 +350,7 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       createNote: 'New note',
       createFirstNote: 'Create your first note',
       notesEmptyTitle: 'No project notes yet',
+      noMatchingNotes: 'No matching notes',
       notesEmptyHint: 'Capture meeting notes, decisions, or specs — they\'ll auto-link to this project.',
       untitledNote: 'Untitled',
       update: 'Update →',
@@ -481,6 +497,13 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       subtitle: '专为复杂项目打造的专属工作区，目标清晰，时间线明确',
       newProject: '新建项目',
       searchPlaceholder: '搜索项目...',
+      clearSearch: '清除搜索',
+      noResults: '没有匹配的项目',
+      resetFilters: '清除搜索和筛选',
+      viewMode: '视图模式',
+      detailView: '详情视图',
+      gridView: '网格视图',
+      listView: '列表视图',
       filter: '筛选',
       loading: '加载项目中…',
       emptyTitle: '还没有项目',
@@ -498,7 +521,7 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       cardProgress: '进度',
       cardNextAction: '下一步',
       cardNextActionDefault: '回顾当前计划',
-      cardOpenWorkspace: '打开项目工作区',
+      cardOpenWorkspace: '打开工作区',
       cardOverdue: '逾期',
       cardPriority: '{p}优先级',
     },
@@ -567,6 +590,7 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       createNote: '新建笔记',
       createFirstNote: '创建第一条笔记',
       notesEmptyTitle: '还没有项目笔记',
+      noMatchingNotes: '没有匹配的笔记',
       notesEmptyHint: '记录会议、决策、规格等——它们会自动关联到这个项目。',
       untitledNote: '未命名笔记',
       update: '更新 →',
