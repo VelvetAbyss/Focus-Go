@@ -59,9 +59,12 @@
 .day-note-peek {
   position: fixed;
   z-index: 60;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
   width: max-content;
   min-width: 140px;
-  max-width: 260px;
+  max-width: min(300px, 100vw - 16px);
   padding: 8px 12px 10px;
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
@@ -71,7 +74,12 @@
   animation: day-note-peek-in var(--motion-duration-fast) var(--ease-standard);
 }
 
+.day-note-peek[data-scrollable] {
+  pointer-events: auto;
+}
+
 .day-note-peek__head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -81,13 +89,26 @@
   color: var(--ink-3);
 }
 
+.day-note-peek__count {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--paper-sunken);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
 .day-note-peek__head .day-note-fold {
   --day-note-fold-size: 9px;
 }
 
 .day-note-peek__list {
   display: grid;
-  gap: 2px;
+  max-height: min(320px, 48vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -101,11 +122,20 @@
   overflow-wrap: anywhere;
 }
 
+.day-note-peek__item + .day-note-peek__item {
+  border-top: 1px solid var(--rule);
+  padding-top: 6px;
+}
+
 @keyframes day-note-peek-in {
   from {
     opacity: 0;
     transform: translate3d(0, -2px, 0);
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day-note-peek { animation: none; }
 }
 
 html[data-motion='reduce'] .day-note-peek {

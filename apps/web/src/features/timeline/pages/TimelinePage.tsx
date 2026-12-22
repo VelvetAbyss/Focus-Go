@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Link } from 'react-router-dom'
 import Doodle from '../../../shared/ui/Doodle'
 import {
@@ -17,7 +18,9 @@ import {
   RotateCcw,
   Search,
   Timer,
-  Trash2,
+  Ellipsis,
+  EyeOff,
+  ArrowUpRight,
   type LucideIcon,
 } from 'lucide-react'
 import type { EntityRefDomain, ProjectItem, TimelineItem, TimelineKind } from '../../../data/models/types'
@@ -159,6 +162,9 @@ const CONTENT_FIRST_KINDS = new Set<TimelineKind>(['task', 'note', 'project', 'p
 
 const RECAP_OPEN_KEY = 'focusgo.timeline.recapOpen'
 
+const rowButtons = (page: HTMLElement) =>
+  Array.from(page.querySelectorAll<HTMLButtonElement>('.timeline-more, .timeline-burst__toggle'))
+
 const TimelinePage = () => {
   const { t } = useI18n()
   const [items, setItems] = useState<TimelineItem[]>([])
@@ -252,17 +258,53 @@ const TimelinePage = () => {
     setRepairing(false)
   }
 
-  const togglePin = async (item: TimelineItem) => {
-    await timelineRepo.pin(item.id, !item.pinned)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const pendingFocus = useRef<{ id: string; index: number } | null>(null)
+  const [menuId, setMenuId] = useState<string | null>(null)
+
+  // Do not reopen a stale menu or scroll back to its row when the user scrolls away.
+  const detachedMenu = useRef<string | null>(null)
+  useEffect(() => {
+    if (!menuId) return
+    const trigger = pageRef.current?.querySelector('.timeline-more[aria-expanded=true]')
+    if (!trigger) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) {
+        detachedMenu.current = menuId
+        setMenuId(current => current === menuId ? null : current)
+      }
+    })
+    observer.observe(trigger)
+    return () => observer.disconnect()
+  }, [menuId])
+
+  // Pinning can split an expanded group and hiding removes the trigger entirely.
+  useLayoutEffect(() => {
+    const target = pendingFocus.current
+    const page = pageRef.current
+    if (!target || !page) return
+    pendingFocus.current = null
+    if (document.activeElement !== document.body && !document.activeElement?.closest('.timeline-more__menu')) return
+    const buttons = rowButtons(page)
+    const next = buttons.find(button => button.dataset.itemId === target.id)
+      ?? buttons[Math.min(target.index, buttons.length - 1)]
+      ?? page.querySelector<HTMLInputElement>('.timeline-page__search input')
+    next?.focus()
+  }, [items])
+
+  const changeItem = async (item: TimelineItem, action: 'pin' | 'hide', nextInGroup?: string) => {
+    if (!pageRef.current) return
+    const buttons = rowButtons(pageRef.current)
+    const index = buttons.findIndex(button => button.dataset.itemId === item.id)
+    // A burst takes its key from the first row, which may be about to move.
+    if (nextInGroup) setExpandedBursts(prev => new Set(prev).add(nextInGroup))
+    pendingFocus.current = { id: item.id, index }
+    if (action === 'pin') await timelineRepo.pin(item.id, !item.pinned)
+    else await timelineRepo.hide(item.id)
     await load()
   }
 
-  const hide = async (item: TimelineItem) => {
-    await timelineRepo.hide(item.id)
-    await load()
-  }
-
-  const renderItem = (item: TimelineItem) => {
+  const renderItem = (item: TimelineItem, nextInGroup?: string) => {
     const Icon = ICONS[item.kind]
     const eventLabel = itemTitle(item, t)
     const summary = itemSummary(item, t)
@@ -283,21 +325,55 @@ const TimelinePage = () => {
           </div>
           {meta ? <p className="timeline-item__meta">{meta}</p> : null}
         </div>
-        <details className="timeline-more"><summary aria-label={t('tasks.status.more')}>•••</summary><div className="timeline-item__actions">
-          <button type="button" onClick={() => void togglePin(item)} aria-label={item.pinned ? t('timeline.item.unpin') : t('timeline.item.pin')}>
-            {item.pinned ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
-          </button>
-          <button type="button" onClick={() => void hide(item)} aria-label={t('timeline.item.hide')}>
-            <Trash2 size={15} aria-hidden="true" />
-          </button>
-          {item.route ? <Link to={item.route}>{t('timeline.item.open')}</Link> : null}
-        </div></details>
+        <DropdownMenu.Root modal={false} open={menuId === item.id}
+          onOpenChange={open => {
+            if (open) {
+              pendingFocus.current = null
+              detachedMenu.current = null
+            }
+            setMenuId(current => open ? item.id : current === item.id ? null : current)
+          }}>
+          <DropdownMenu.Trigger className="timeline-more" data-item-id={item.id} aria-label={`${t('tasks.notes.menu')} · ${heading}`}>
+            <Ellipsis size={18} aria-hidden="true" />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="timeline-more__menu" aria-label={t('tasks.notes.menu')}
+              side="left" align="start" sideOffset={6} collisionPadding={10} hideWhenDetached loop
+              onCloseAutoFocus={event => {
+                // A different row can open before the old portal finishes closing.
+                if (detachedMenu.current === item.id || pageRef.current?.querySelector('.timeline-more[aria-expanded=true]')) {
+                  event.preventDefault()
+                }
+              }}
+              onKeyDownCapture={event => {
+                if (event.key !== 'Tab') return
+                // Continue the page's native tab order from the row, outside the portal.
+                event.stopPropagation()
+                pageRef.current?.querySelector<HTMLButtonElement>('.timeline-more[aria-expanded=true]')?.focus()
+                setMenuId(null)
+              }}>
+              <DropdownMenu.Item onSelect={() => void changeItem(item, 'pin', nextInGroup)}>
+                {item.pinned ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
+                {item.pinned ? t('timeline.item.unpin') : t('timeline.item.pin')}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => void changeItem(item, 'hide', nextInGroup)}>
+                <EyeOff size={15} aria-hidden="true" />
+                {t('timeline.item.hide')}
+              </DropdownMenu.Item>
+              {item.route ? (
+                <DropdownMenu.Item asChild>
+                  <Link to={item.route}><ArrowUpRight size={15} aria-hidden="true" />{t('timeline.item.open')}</Link>
+                </DropdownMenu.Item>
+              ) : null}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       </article>
     )
   }
 
   return (
-    <div className="timeline-page" data-testid="timeline-page">
+    <div ref={pageRef} className="timeline-page" data-testid="timeline-page">
       <header className="timeline-page__header">
         <div className="type-heading-stack">
           <p className="timeline-page__eyebrow">{t('timeline.eyebrow')}</p>
@@ -395,12 +471,16 @@ const TimelinePage = () => {
                         ) : null}
                       </div>
                       <div className="timeline-item__actions timeline-item__actions--always">
-                        <button type="button" onClick={() => toggleBurst(entry.key)} aria-expanded={open}>
+                        <button type="button" className="timeline-burst__toggle" onClick={() => toggleBurst(entry.key)} aria-expanded={open}>
                           {open ? t('timeline.burst.collapse') : t('timeline.burst.expand')}
                         </button>
                       </div>
                     </article>
-                    {open ? <div className="timeline-burst__items">{entry.items.map(renderItem)}</div> : null}
+                    {open ? (
+                      <div className="timeline-burst__items">
+                        {entry.items.map((row, index) => renderItem(row, entry.items[index + 1]?.id))}
+                      </div>
+                    ) : null}
                   </div>
                 )
               })}

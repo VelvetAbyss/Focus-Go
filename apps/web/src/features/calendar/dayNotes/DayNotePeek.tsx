@@ -1,12 +1,12 @@
+import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import type { CSSProperties } from 'react'
+import { autoUpdate, flip, hide, offset, shift, size, useFloating } from '@floating-ui/react'
 import type { DayNote, DayNoteTone } from './dayNotesStorage'
 import './dayNotes.css'
 
 export type DayNotePeekAnchor = {
   dateKey: string
-  /** The cell's box when the peek opened (viewport coordinates). */
-  rect: { top: number; right: number; bottom: number }
+  cell: HTMLButtonElement
 }
 
 type DayNotePeekProps = {
@@ -14,31 +14,83 @@ type DayNotePeekProps = {
   heading: string
   notes: DayNote[]
   tone: DayNoteTone
+  onDismiss: () => void
 }
 
-// Room the peek needs under its day's date line before it opens upward instead.
-const ROOM_BELOW = 180
+// The grid clips its children. Keep the paper touching the cell so the pointer
+// can move straight onto a long list without crossing another date.
+const DayNotePeek = ({ anchor, heading, notes, tone, onDismiss }: DayNotePeekProps) => {
+  const list = useRef<HTMLUListElement>(null)
+  const { refs, floatingStyles, middlewareData } = useFloating({
+    elements: { reference: anchor.cell },
+    strategy: 'fixed',
+    placement: 'bottom-end',
+    transform: false,
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      // A short slip can sit just under the printed date. A scrolling stack
+      // stays outside the button so the day remains clickable.
+      offset(({ rects, placement }) => placement.startsWith('bottom') && notes.length === 1 && rects.floating.height < 150
+        ? Math.min(0, 34 - rects.reference.height) : 0),
+      flip({ padding: 8 }),
+      shift({ padding: 8 }),
+      size({ padding: 8, apply({ elements, availableHeight }) {
+        elements.floating.style.maxHeight = Math.max(0, availableHeight) + 'px'
+        const node = list.current
+        // Short previews must not intercept clicks on nearby dates.
+        elements.floating.toggleAttribute('data-scrollable', !!node && node.scrollHeight > node.clientHeight)
+      } }),
+      hide(),
+    ],
+  })
 
-/**
- * A day's notes on paper, under the folded corner of its month cell. It lives
- * on <body> because the month grid clips what overflows its cells.
- */
-const DayNotePeek = ({ anchor, heading, notes, tone }: DayNotePeekProps) => {
-  if (typeof document === 'undefined' || notes.length === 0) return null
-  const { rect } = anchor
-  const right = Math.max(8, window.innerWidth - rect.right + 4)
-  const style: CSSProperties =
-    window.innerHeight - rect.top < ROOM_BELOW
-      ? { right, bottom: window.innerHeight - rect.top + 4 }
-      : { right, top: rect.top + 34 }
+  const hidden = middlewareData.hide?.referenceHidden
+  useEffect(() => {
+    if (hidden) {
+      onDismiss()
+      return
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return
+      if (event.key === 'Escape') {
+        onDismiss()
+        return
+      }
+      const node = list.current
+      if (event.target !== anchor.cell || !node || node.scrollHeight <= node.clientHeight) return
+      const step = Math.max(1, node.clientHeight - 24)
+      switch (event.key) {
+        case 'PageDown': node.scrollTop += step; break
+        case 'PageUp': node.scrollTop -= step; break
+        case 'Home': node.scrollTop = 0; break
+        case 'End': node.scrollTop = node.scrollHeight; break
+        default: return
+      }
+      event.preventDefault()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [anchor.cell, hidden, onDismiss])
 
+  if (typeof document === 'undefined' || !notes.length) return null
   return createPortal(
-    <div className="day-note-peek" role="tooltip" style={style} data-note-tone={tone}>
+    <div
+      ref={refs.setFloating}
+      className="day-note-peek"
+      role="tooltip"
+      style={floatingStyles}
+      onMouseDown={event => event.preventDefault()}
+      data-note-tone={tone}
+      onMouseLeave={event => {
+        if (!(event.relatedTarget instanceof Node && anchor.cell.contains(event.relatedTarget))) onDismiss()
+      }}
+    >
       <p className="day-note-peek__head">
         <span className="day-note-fold" aria-hidden="true" />
         {heading}
+        {notes.length > 1 ? <span className="day-note-peek__count">{notes.length}</span> : null}
       </p>
-      <ul className="day-note-peek__list">
+      <ul className="day-note-peek__list" ref={list} tabIndex={-1}>
         {notes.map((note) => (
           <li key={note.id} className="day-note-peek__item">
             {note.text}
