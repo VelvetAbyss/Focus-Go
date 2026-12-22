@@ -129,7 +129,16 @@ const ProjectDetailPage = () => {
   const lastLinkedTaskIdRef = useRef<string | null>(null)
   const [allProjects, setAllProjects] = useState<ProjectItem[]>([])
   const [timelineMode, setTimelineMode] = useState<TimelineMode>('month')
+  const notesSearchRef = useRef<HTMLInputElement>(null)
   const notesQuery = params.get('q') ?? ''
+  const setNotesQuery = (value: string) => {
+    setParams(current => {
+      const next = new URLSearchParams(current)
+      if (value) next.set('q', value)
+      else next.delete('q')
+      return next
+    }, { replace: true })
+  }
   const [showFocusCardPulse, setShowFocusCardPulse] = useState(false)
 
   // First-visit affordance: pulse the "next step" card for 2s so users discover
@@ -324,7 +333,7 @@ const ProjectDetailPage = () => {
   }, [notes, people, tasks, i18n])
 
   const visibleNotes = useMemo(
-    () => notes.filter(({ note }) => note.title.toLowerCase().includes(notesQuery.toLowerCase())),
+    () => notes.filter(({ note }) => note.title.toLowerCase().includes(notesQuery.trim().toLowerCase())),
     [notes, notesQuery],
   )
 
@@ -808,13 +817,14 @@ const ProjectDetailPage = () => {
                   <div className="pd-search">
                     <Search size={14} strokeWidth={2} />
                     <Input
+                      ref={notesSearchRef}
                       value={notesQuery}
-                      onChange={(e) => setParams((current) => {
-                        const next = new URLSearchParams(current)
-                        if (e.target.value) next.set('q', e.target.value)
-                        else next.delete('q')
-                        return next
-                      }, { replace: true })}
+                      onChange={(e) => setNotesQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Escape' || !notesQuery || e.nativeEvent.isComposing || e.keyCode === 229) return
+                        e.stopPropagation()
+                        setNotesQuery('')
+                      }}
                       className="pd-search__input"
                       aria-label={i18n.detail.searchNotes}
                       placeholder={i18n.detail.searchNotes}
@@ -840,7 +850,21 @@ const ProjectDetailPage = () => {
                 </div>
               </div>
 
-              {visibleNotes.length === 0 ? (
+              {visibleNotes.length === 0 && notes.length > 0 ? (
+                <div className="pd-notes-empty">
+                  <h3 className="pd-notes-empty__title" aria-live="polite">{i18n.detail.noMatchingNotes}</h3>
+                  <button
+                    type="button"
+                    className="pd-btn pd-btn--ghost"
+                    onClick={() => {
+                      setNotesQuery('')
+                      notesSearchRef.current?.focus()
+                    }}
+                  >
+                    {i18n.page.clearSearch}
+                  </button>
+                </div>
+              ) : visibleNotes.length === 0 ? (
                 <div className="pd-notes-empty">
                   <h3 className="pd-notes-empty__title">{i18n.detail.notesEmptyTitle}</h3>
                   <p className="pd-notes-empty__hint">{i18n.detail.notesEmptyHint}</p>

@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -23,7 +22,7 @@ type ProjectCardHeroProps = {
   openLabel: string
   overdueLabel: string
   onOpen: () => void
-  index: number
+  reduceMotion: boolean
   shouldAnimateIn: boolean
 }
 
@@ -45,7 +44,7 @@ const ProjectCardHero = ({
   openLabel,
   overdueLabel,
   onOpen,
-  index,
+  reduceMotion,
   shouldAnimateIn,
 }: ProjectCardHeroProps) => {
   const i18n = useProjectsI18n()
@@ -65,7 +64,7 @@ const ProjectCardHero = ({
       <span className={`pj-card-hero__health pj-card-hero__health--${HEALTH_SLUG[project.health]}`} aria-hidden />
       {i18n.status[project.status]}
     </span>,
-    project.health !== 'on-track' ? (
+    project.health !== 'on-track' && healthLabel !== i18n.status[project.status] ? (
       <span key="health" className={`pj-card-hero__meta-item pj-card-hero__meta-item--${HEALTH_SLUG[project.health]}`}>
         {healthLabel}
       </span>
@@ -86,11 +85,10 @@ const ProjectCardHero = ({
     <motion.div
       key={project.id}
       className="pj-card-hero"
-      style={{ '--pj-i': index } as CSSProperties}
       variants={cardVariant}
       initial={shouldAnimateIn ? 'hidden' : false}
       animate="show"
-      whileHover={{ y: -2 }}
+      whileHover={reduceMotion ? undefined : { y: -2 }}
       onClick={onOpen}
       role="button"
       tabIndex={0}
@@ -115,13 +113,13 @@ const ProjectCardHero = ({
             </p>
             <h2 className="pj-card-hero__title">
               <span className="pj-project-dot" style={{ background: resolveProjectColor(project) }} aria-hidden />
-              {project.title}
+              <span className="pj-card-hero__name" title={project.title}>{project.title}</span>
             </h2>
             {(project.goal || project.description) ? (
               <p className="pj-card-hero__goal">{project.goal || project.description}</p>
             ) : null}
           </div>
-          <ProgressRing progress={project.progress} size={56} strokeWidth={4} label={`${project.progress}%`} />
+          <ProgressRing animate={!reduceMotion} progress={project.progress} size={56} strokeWidth={4} label={`${project.progress}%`} />
         </div>
 
         {/* What's next — the card's one accent mark */}
@@ -154,12 +152,12 @@ const ProjectCardHero = ({
             ) : (
               <span className="pj-card-hero__owner-only">
                 <span className="pj-meta-label">{ownerLabel}</span>
-                <span className="pj-meta-val">{ownerName ?? '—'}</span>
+                <span className="pj-meta-val" title={ownerName}>{ownerName ?? '—'}</span>
               </span>
             )}
             <span className="pj-card-hero__timeline">
               <span className="pj-meta-label">{timelineLabel}</span>
-              <span className="pj-meta-val">{timelineValue}</span>
+              <span className="pj-meta-val" title={timelineValue}>{timelineValue}</span>
             </span>
           </div>
           <div className="pj-card-hero__cta">
