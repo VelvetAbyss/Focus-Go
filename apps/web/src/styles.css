@@ -11882,10 +11882,13 @@ textarea:focus-visible,
   text-decoration-color: var(--ink-2);
 }
 
-.calendar-chip--more {
-  color: var(--text-secondary);
-  background: transparent;
-  padding-left: 0;
+.calendar-month-grid__more {
+  grid-area: 1 / 2;
+  place-self: end end;
+  padding-bottom: 2px;
+  color: var(--ink-3);
+  font: 500 var(--fs-meta)/1 var(--font-body);
+  font-variant-numeric: tabular-nums;
 }
 
 .calendar-side-panel {
@@ -17928,8 +17931,18 @@ html .dashboard-widget-card--tasks .tasks-fg__status-group[data-active-indicator
 .calendar-day-count > span { width: 6px; height: 6px; border-radius: 50%; }
 @media (min-width: 761px) {
   .focus-shell .calendar-month-grid { grid-template-rows: 32px; grid-auto-rows: minmax(96px, 1fr); }
-  .calendar-v2 .calendar-month-grid__cell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 24px minmax(0, 1fr); gap: 4px; }
-  .calendar-v2 .calendar-month-grid__events { min-height: 0; align-content: start; overflow: hidden; }
+  .calendar-v2 .calendar-month-grid__cell {
+    grid-template-columns: minmax(24px, 1fr) auto;
+    grid-template-rows: 24px minmax(0, 1fr);
+    gap: 4px 3px;
+  }
+  .calendar-v2 .calendar-month-grid__date { grid-area: 1 / 1; }
+  .calendar-v2 .calendar-month-grid__events {
+    grid-column: 1 / -1;
+    min-height: 0; align-content: start; overflow: hidden;
+    grid-auto-rows: 20px; gap: 2px;
+  }
+  .calendar-v2 .calendar-month-grid__events .calendar-chip { line-height: 16px; padding-block: 2px; }
 }
 @media (max-width: 760px) {
   .calendar-v2 .calendar-toolbar { justify-content: flex-start; gap: 8px 6px; }
@@ -17954,9 +17967,6 @@ html .dashboard-widget-card--tasks .tasks-fg__status-group[data-active-indicator
 .timeline-page .timeline-page__stats > div { display:flex; justify-content:flex-start; align-items:baseline; gap:10px; }
 .timeline-page .timeline-group { display:block; }
 .timeline-group .timeline-group__label { margin:0 0 12px; position:static; }
-.timeline-more { position:relative; }
-.timeline-more summary { cursor:pointer; list-style:none; min-width:36px; text-align:center; min-height:32px; padding-top:4px; }
-.timeline-more[open] .timeline-item__actions { display:flex; position:absolute; top:28px; right:0; padding:6px; gap:8px; z-index:5; opacity:1; pointer-events:auto; background:var(--paper-raised); border:1px solid var(--rule); border-radius:10px; box-shadow:var(--elev-2); }
 .timeline-item__title-row h2 a { display:block; text-decoration:none; color:inherit; }
 .timeline-item__title-row h2 a:hover { text-decoration:underline; }
 .recap-card .recap-card__scroll--grid { justify-content:flex-start; gap:8px; }

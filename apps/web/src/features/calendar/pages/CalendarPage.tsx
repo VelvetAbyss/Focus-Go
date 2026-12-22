@@ -682,6 +682,20 @@ const CalendarPage = () => {
   )
 
   const monthGridDateKeys = useMemo(() => getMonthGridDateKeys(anchorDate), [anchorDate])
+  // All month rows have the same height. Measure one slot, reserving the
+  // same 20px line and 2px gap as a trip ribbon, instead of squeezing text.
+  const [dayCapacity, setDayCapacity] = useState(4)
+  useLayoutEffect(() => {
+    const slot = calendarRef.current?.querySelector<HTMLElement>('.calendar-month-grid__events')
+    if (narrow || !slot) return
+    const measure = () => {
+      if (slot.clientHeight) setDayCapacity(Math.min(4, Math.floor((slot.clientHeight + 2) / 22)))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(slot, { box: 'border-box' })
+    return () => observer.disconnect()
+  }, [monthGridDateKeys, narrow])
   const todayDateKey = toDateKey(new Date())
   const visibleSubscriptionIds = useMemo(
     () => new Set(subscriptions.filter((sub) => sub.enabled).map((sub) => sub.id)),
@@ -1375,7 +1389,7 @@ const CalendarPage = () => {
             ]
             const ribbonIds = tripRibbons.byDate.get(dateKey)
             const daily = ribbonIds ? dayItems.filter((item) => item.type !== 'event' || !ribbonIds.has(tripIdByEventId.get(item.id) ?? '')) : dayItems
-            const visible = daily.slice(0, 4 - (ribbonIds?.size ?? 0))
+            const visible = daily.slice(0, Math.max(0, dayCapacity - (ribbonIds?.size ?? 0)))
             const overflow = daily.length - visible.length
             const isCurrentMonth = isDateInMonth(dateKey, anchorDate)
             const isSelected = selectedDateKey === dateKey
@@ -1388,12 +1402,14 @@ const CalendarPage = () => {
               ? {
                   'data-note-tone': dayNoteTone(dateKey, todayDateKey),
                   onMouseEnter: (event: React.MouseEvent<HTMLButtonElement>) =>
-                    setNotePeek({ dateKey, rect: event.currentTarget.getBoundingClientRect() }),
-                  onMouseLeave: () => setNotePeek(null),
+                    setNotePeek({ dateKey, cell: event.currentTarget }),
+                  onMouseLeave: (event: React.MouseEvent<HTMLButtonElement>) => {
+                    if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.day-note-peek'))) setNotePeek(null)
+                  },
                   // Keyboard focus only: a click selects the day, and the panel lists its notes.
                   onFocus: (event: React.FocusEvent<HTMLButtonElement>) => {
                     if (event.currentTarget.matches(':focus-visible'))
-                      setNotePeek({ dateKey, rect: event.currentTarget.getBoundingClientRect() })
+                      setNotePeek({ dateKey, cell: event.currentTarget })
                   },
                   onBlur: () => setNotePeek(null),
                 }
@@ -1467,8 +1483,12 @@ const CalendarPage = () => {
                       </Badge>
                     )
                   )}
-                  {overflow > 0 ? <span className="calendar-chip calendar-chip--more">+{overflow}</span> : null}
                 </div>
+                {!narrow && overflow > 0 ? (
+                  <span className="calendar-month-grid__more" title={`+${overflow}`}>
+                    {overflow > 99 ? '99+' : `+${overflow}`}
+                  </span>
+                ) : null}
               </button>
             )
           })}
@@ -1481,7 +1501,9 @@ const CalendarPage = () => {
         </div>
         {notePeek ? (
           <DayNotePeek
+            key={notePeek.dateKey}
             anchor={notePeek}
+            onDismiss={() => setNotePeek(null)}
             heading={`${formatPanelDateKey(notePeek.dateKey)} · ${t('calendar.notes.title')}`}
             notes={dayNotes.byDate.get(notePeek.dateKey) ?? []}
             tone={dayNoteTone(notePeek.dateKey, todayDateKey)}

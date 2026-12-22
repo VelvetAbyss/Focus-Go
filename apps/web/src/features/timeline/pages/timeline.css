@@ -261,7 +261,7 @@
 }
 
 /* One dense row per event (DESIGN.md › Metadata): ink icon, title, one meta line,
-   actions on hover. Activity kinds are categories, so they stay ink, not color. */
+   a menu for each row. Activity kinds are categories, so they stay ink, not color. */
 .timeline-item {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr) auto;
@@ -347,6 +347,63 @@
 .timeline-item:focus-within .timeline-item__actions,
 .timeline-item__actions--always {
   opacity: 1;
+}
+
+.timeline-more {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.timeline-more:is(:hover, [aria-expanded='true']),
+.timeline-more__menu [data-highlighted] {
+  background: color-mix(in srgb, var(--ink-1) 8%, var(--paper-raised));
+  color: var(--ink-1);
+}
+
+.timeline-more__menu {
+  z-index: var(--z-popover);
+  min-width: 148px;
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  background: var(--paper-raised);
+  color: var(--ink-1);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: var(--elev-2);
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+}
+
+.timeline-more__menu [role='menuitem'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  min-height: 36px;
+  border-radius: 8px;
+  font-size: var(--fs-ui);
+  white-space: nowrap;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.timeline-more__menu [role='menuitem']:focus-visible { outline-offset: -2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .timeline-more__menu {
+    animation: timeline-menu-in 120ms var(--ease-standard);
+  }
+}
+
+@keyframes timeline-menu-in {
+  from { opacity: 0; transform: scale(.98); }
 }
 
 /* A folded run of the same event; its items indent under it when shown. */
@@ -446,8 +503,7 @@
   }
 
   .timeline-page__toolbar,
-  .timeline-page__stats,
-  .timeline-item {
+  .timeline-page__stats {
     grid-template-columns: 1fr;
   }
 
@@ -485,10 +541,14 @@
 }
 @media (hover: none), (pointer: coarse) {
   .timeline-item__actions { opacity: 1; }
+  .timeline-more, .timeline-more__menu [role='menuitem'],
   .timeline-item__actions :is(button, a) { min-height: 44px; min-width: 44px; }
 }
 @container workspace (max-width: 620px) {
-  .timeline-item { grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+  .timeline-item { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; }
+  .timeline-item--burst { grid-template-columns: 28px minmax(0, 1fr); }
+  .timeline-burst__items { padding-left: 12px; }
+  .timeline-item__title-row { flex-wrap: wrap; gap: 2px 8px; }
   .timeline-item__actions { grid-column: 2; opacity: 1; flex-wrap: wrap; }
   .timeline-item .timeline-item__meta { white-space: normal; overflow-wrap: anywhere; }
   .timeline-page__stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
