@@ -41,7 +41,6 @@ export function DateRangePicker({
 }: DateRangePickerProps) {
   const { t, language } = useI18n()
   const [open, setOpen] = React.useState(false)
-  void placeholder
   void allowOpenEnd
 
   const committedSelection = React.useMemo<DateRange | undefined>(() => {
@@ -52,50 +51,34 @@ export function DateRangePicker({
     return to < from ? { from: to, to: from } : { from, to }
   }, [value?.endDate, value?.startDate])
 
-  const [draftSelection, setDraftSelection] = React.useState<DateRange | undefined>(committedSelection)
-
-  React.useEffect(() => {
-    if (open) {
-      setDraftSelection(committedSelection)
-    }
-  }, [open, committedSelection])
-
-  const selected = open ? draftSelection : committedSelection
+  const [firstDay, setFirstDay] = React.useState<Date>()
+  React.useEffect(() => setFirstDay(undefined), [committedSelection])
+  const selected = firstDay ? { from: firstDay, to: undefined } : committedSelection
 
   const triggerText =
-    committedSelection?.from && committedSelection.to
+    committedSelection?.from && committedSelection.to && value?.startDate !== value?.endDate
       ? `${formatRangeEnd(committedSelection.from, language)} – ${formatRangeEnd(committedSelection.to, language)}`
       : committedSelection?.from
         ? formatRangeEnd(committedSelection.from, language)
-        : t('tasks.drawer.selectRange')
+        : placeholder ?? t('tasks.drawer.selectRange')
 
-  const handleSelect = React.useCallback(
-    (next: DateRange | undefined) => {
-      if (!next?.from) {
-        setDraftSelection(undefined)
-        return
-      }
-      const normalized = next.to && next.to < next.from ? { from: next.to, to: next.from } : next
-      setDraftSelection(normalized)
-      if (!normalized.from || !normalized.to) {
-        return
-      }
-      const startDate = toDateKey(normalized.from)
-      const endDate = toDateKey(normalized.to)
-      onChange(normalizeDateRangeKeys(startDate, endDate))
-      setOpen(false)
-    },
-    [onChange],
-  )
+  // DayPicker also returns a complete one-day range on the first click.
+  // Count explicit picks so a replacement never inherits an old endpoint.
+  const handleSelect = (_range: DateRange | undefined, day: Date) => {
+    if (!firstDay) {
+      setFirstDay(day)
+      return
+    }
+    onChange(normalizeDateRangeKeys(toDateKey(firstDay), toDateKey(day)))
+    setOpen(false)
+  }
 
   return (
     <Popover
       open={open}
       onOpenChange={(nextOpen) => {
+        setFirstDay(undefined)
         setOpen(nextOpen)
-        if (!nextOpen) {
-          setDraftSelection(committedSelection)
-        }
       }}
     >
       <PopoverTrigger asChild>
@@ -115,21 +98,32 @@ export function DateRangePicker({
       </PopoverTrigger>
       <PopoverContent
         className={cn(
-          'overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-muted)] p-4',
-          'data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:zoom-in-90 data-[state=closed]:zoom-out-90 data-[side=bottom]:slide-in-from-top-3 data-[side=top]:slide-in-from-bottom-3',
+          'max-h-[calc(var(--radix-popover-content-available-height)/var(--overlay-scale,1))] w-auto overflow-y-auto overscroll-contain p-3 data-[state=closed]:!animate-none motion-reduce:!animate-none',
           popoverClassName,
         )}
         align="start"
+        collisionPadding={8}
+        aria-label={t('tasks.drawer.dateRange')}
       >
         <Calendar
           mode="range"
-          defaultMonth={selected?.from ?? committedSelection?.from}
+          defaultMonth={committedSelection?.from}
           selected={selected}
           onSelect={handleSelect}
           showOutsideDays={false}
-          className="p-0"
+          className="w-[260px] p-0"
+          classNames={{
+            weekdays: 'grid grid-cols-7 [&>th]:w-full',
+            week: 'grid grid-cols-7 [&>td]:w-full',
+            selected: firstDay ? 'day-selected' : 'bg-paper-sunken first:rounded-l-md last:rounded-r-md',
+          }}
           numberOfMonths={1}
         />
+        <p role="status" className="mt-2 border-t border-[var(--border)] pt-2 text-center text-meta text-muted-foreground">
+          {firstDay
+            ? t('tasks.drawer.pickRangeEnd', { date: formatRangeEnd(firstDay, language) })
+            : t('tasks.drawer.pickRangeStart')}
+        </p>
       </PopoverContent>
     </Popover>
   )

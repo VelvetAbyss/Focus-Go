@@ -2,7 +2,6 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DateTimePicker } from './DateTimePicker'
 
@@ -17,14 +16,6 @@ vi.mock('@/components/ui/calendar', () => ({
       <button type="button" onClick={() => onSelect?.(new Date(2026, 0, 20, 12, 0, 0, 0))}>
         Choose date
       </button>
-    </div>
-  ),
-}))
-
-vi.mock('@/components/ui/scroll-area', () => ({
-  ScrollArea: ({ children, className }: { children: ReactNode; className?: string }) => (
-    <div data-testid="scroll-area" className={className}>
-      {children}
     </div>
   ),
 }))
@@ -81,10 +72,71 @@ describe('DateTimePicker', () => {
 
     await user.click(screen.getByRole('button', { name: /^time$/i }))
 
-    // The picker now shows a small grid of curated presets instead of an
-    // exhaustive 5-minute list.
     expect(screen.getByRole('button', { name: '09:00' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '12:00' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '00:05' })).not.toBeInTheDocument()
+  })
+
+  it('does not submit a draft or clear the reminder while moving to a preset', async () => {
+    const user = userEvent.setup()
+    const onTimeChange = vi.fn()
+    render(<DateTimePicker timeValue="10:30" onDateChange={vi.fn()} onTimeChange={onTimeChange} />)
+    await user.click(screen.getByRole('button', { name: 'Time' }))
+    const input = screen.getByPlaceholderText('HH:MM')
+    await user.clear(input)
+    await user.tab()
+    expect(screen.getByRole('button', { name: '09:00' })).toHaveFocus()
+    expect(onTimeChange).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+    expect(onTimeChange).toHaveBeenCalledTimes(1)
+    expect(onTimeChange).toHaveBeenCalledWith('09:00')
+  })
+
+  it('keeps the input draft while expanding and collapsing, and cancels on Escape', async () => {
+    const user = userEvent.setup()
+    const onTimeChange = vi.fn()
+    render(<DateTimePicker onDateChange={vi.fn()} onTimeChange={onTimeChange} />)
+    await user.click(screen.getByRole('button', { name: 'Time' }))
+    const input = screen.getByPlaceholderText('HH:MM')
+    await user.type(input, '945')
+    const toggle = screen.getByRole('button', { name: 'Show all times' })
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('00:05')).toBeInTheDocument()
+    await user.click(toggle)
+    expect(input).toHaveValue('945')
+    await user.keyboard('{Escape}')
+    expect(input).not.toBeInTheDocument()
+    expect(onTimeChange).not.toHaveBeenCalled()
+  })
+
+  it('commits valid shorthand once on outside click and rejects malformed input', async () => {
+    const user = userEvent.setup()
+    const onTimeChange = vi.fn()
+    render(<><DateTimePicker onDateChange={vi.fn()} onTimeChange={onTimeChange} /><button>Outside</button></>)
+    await user.click(screen.getByRole('button', { name: 'Time' }))
+    const input = screen.getByPlaceholderText('HH:MM')
+    for (const text of ['25:90', '12:345', '1:2', '9am']) {
+      await user.clear(input)
+      await user.type(input, text + '{Enter}')
+      expect(input).toHaveAttribute('aria-invalid', 'true')
+      expect(onTimeChange).not.toHaveBeenCalled()
+    }
+    await user.clear(input)
+    await user.type(input, '930')
+    await user.click(screen.getByText('Outside'))
+    expect(onTimeChange).toHaveBeenCalledTimes(1)
+    expect(onTimeChange).toHaveBeenCalledWith('09:30')
+  })
+
+  it('clears an existing reminder time on explicit empty submission', async () => {
+    const user = userEvent.setup()
+    const onTimeChange = vi.fn()
+    render(<DateTimePicker timeValue="10:30" onDateChange={vi.fn()} onTimeChange={onTimeChange} />)
+    await user.click(screen.getByRole('button', { name: 'Time' }))
+    await user.clear(screen.getByPlaceholderText('HH:MM'))
+    await user.keyboard('{Enter}')
+    expect(onTimeChange).toHaveBeenCalledTimes(1)
+    expect(onTimeChange).toHaveBeenCalledWith(null)
   })
 })
