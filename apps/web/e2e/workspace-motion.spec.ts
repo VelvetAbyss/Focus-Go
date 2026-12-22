@@ -1160,7 +1160,7 @@ test('calendar note previews stay on screen and let readers reach the last note'
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.clock.setFixedTime(new Date(2026, 11, 22, 11))
   await page.addInitScript(() => localStorage.setItem('focusgo.calendar.dayNotes.v1', JSON.stringify({
-    notes: Array.from({ length: 7 }, (_, i) => ({
+    notes: Array.from({ length: 16 }, (_, i) => ({
       id: String(i), date: '2026-12-22', text: i + ' · ' + 'Reminder for the day. '.repeat(5), createdAt: i + 1,
     })),
   })))
@@ -1169,14 +1169,17 @@ test('calendar note previews stay on screen and let readers reach the last note'
   const peek = page.locator('.day-note-peek')
   const checkLines = async () => {
     const lines = day.locator('.calendar-chip--note')
-    await expect(day.locator('.calendar-month-grid__more')).toHaveText('+' + (7 - await lines.count()))
+    const more = day.locator('.calendar-month-grid__more')
+    await expect(more).toHaveText('+' + (16 - await lines.count()))
+    const date = await day.locator('.calendar-month-grid__date').boundingBox()
+    expect((await more.boundingBox())!.x).toBeGreaterThan(date!.x + date!.width)
     expect(await lines.evaluateAll(nodes => nodes.every(node => node.clientHeight >= node.scrollHeight))).toBe(true)
   }
   await day.hover()
   await checkLines()
   await expect(peek).toBeInViewport({ ratio: 0.99 })
   await peek.locator('ul').hover()
-  await page.mouse.wheel(0, 1250)
+  await page.mouse.wheel(0, 3000)
   await expect(peek.locator('li').last()).toBeInViewport({ ratio: 0.98 })
   await page.keyboard.press('Escape')
   await expect(peek).toHaveCount(0)
@@ -1185,7 +1188,7 @@ test('calendar note previews stay on screen and let readers reach the last note'
   await page.keyboard.press('Tab')
   await expect(day).toBeFocused()
   await expect(peek).toBeInViewport({ ratio: 0.99 })
-  await page.setViewportSize({ width: 1400, height: 600 })
+  await page.setViewportSize({ width: 1321, height: 600 })
   await expect(peek).toBeInViewport({ ratio: 0.99 })
   await checkLines()
   await day.press('End')

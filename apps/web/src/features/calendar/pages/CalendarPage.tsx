@@ -1484,7 +1484,11 @@ const CalendarPage = () => {
                     )
                   )}
                 </div>
-                {!narrow && overflow > 0 ? <span className="calendar-month-grid__more">+{overflow}</span> : null}
+                {!narrow && overflow > 0 ? (
+                  <span className="calendar-month-grid__more" title={`+${overflow}`}>
+                    {overflow > 99 ? '99+' : `+${overflow}`}
+                  </span>
+                ) : null}
               </button>
             )
           })}

@@ -11883,11 +11883,11 @@ textarea:focus-visible,
 }
 
 .calendar-month-grid__more {
-  grid-area: 1 / 1;
-  place-self: center end;
-  padding-right: 8px;
+  grid-area: 1 / 2;
+  place-self: end end;
+  padding-bottom: 2px;
   color: var(--ink-3);
-  font: 500 var(--fs-label)/1 var(--font-body);
+  font: 500 var(--fs-meta)/1 var(--font-body);
   font-variant-numeric: tabular-nums;
 }
 
@@ -17931,9 +17931,14 @@ html .dashboard-widget-card--tasks .tasks-fg__status-group[data-active-indicator
 .calendar-day-count > span { width: 6px; height: 6px; border-radius: 50%; }
 @media (min-width: 761px) {
   .focus-shell .calendar-month-grid { grid-template-rows: 32px; grid-auto-rows: minmax(96px, 1fr); }
-  .calendar-v2 .calendar-month-grid__cell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 24px minmax(0, 1fr); gap: 4px; }
+  .calendar-v2 .calendar-month-grid__cell {
+    grid-template-columns: minmax(24px, 1fr) auto;
+    grid-template-rows: 24px minmax(0, 1fr);
+    gap: 4px 3px;
+  }
   .calendar-v2 .calendar-month-grid__date { grid-area: 1 / 1; }
   .calendar-v2 .calendar-month-grid__events {
+    grid-column: 1 / -1;
     min-height: 0; align-content: start; overflow: hidden;
     grid-auto-rows: 20px; gap: 2px;
   }
