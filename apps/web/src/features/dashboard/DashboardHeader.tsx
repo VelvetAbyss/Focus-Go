@@ -273,7 +273,9 @@ const DashboardHeader = ({
             <blockquote
               key={quote.key}
               className="dash-hero__quote-text"
-              title={quote.original ? `${quote.original.content} — ${quote.original.author}` : quote.content}
+              title={quote.original
+                ? [miniature && quote.content, `${quote.original.content} — ${quote.original.author}`].filter(Boolean).join('\n')
+                : quote.content}
             >
               {quotePhrases(`“${quote.content}”`).map((phrase, index) => (
                 <span key={index} className="dash-hero__quote-phrase">{phrase}</span>

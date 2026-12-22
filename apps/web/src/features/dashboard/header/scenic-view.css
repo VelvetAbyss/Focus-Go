@@ -1,6 +1,6 @@
 /* Local illustrations sit on the same paper as the masthead. */
 .dash-header--mini .dash-hero.dash-hero--notes {
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) 112px fit-content(26%);
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) 112px fit-content(29%);
 }
 .dash-header--mini .dash-notes-anchor { grid-column: 3; }
 .dash-header--mini .dash-hero__quote { grid-column: 4; }
@@ -66,4 +66,23 @@ html[data-theme='dark'] .scenic-postmark { color: #eba580; }
 /* Keep glints on water and the plane visible at the smaller scale. */
 .scenic-art .dash-springfield[data-palette='night'] > :is(canvas, svg) {
   filter: brightness(.71) saturate(1.12) hue-rotate(22deg) contrast(1.32);
+}
+
+/* The hanging paper has a tall drag target. Don't let its intrinsic height
+   push the date and quote actions down into the toolbar on short displays. */
+.dashboard--fixed .dash-header--mini .dash-hero--notes { grid-template-rows: minmax(0, 1fr); }
+.dashboard--fixed .dash-header--mini .dash-hero__quote-phrase { display: inline; line-break: strict; }
+.dashboard--fixed .dash-header--mini .dash-hero__quote-text {
+  text-wrap: wrap;
+  font-size: clamp(14px, 1.8dvh, 18px);
+  line-height: 1.38;
+  -webkit-line-clamp: 3;
+}
+@media (min-height: 865px) {
+  .dashboard--fixed .dash-header--mini .dash-hero__quote-text { -webkit-line-clamp: 4; }
+}
+@media (min-height: 561px) and (max-height: 709px) {
+  .dashboard--fixed .dash-header--mini .dash-hero__quote-text { font-size: 14px; line-height: 1.24; }
+  .dashboard--fixed .dash-header--mini .dash-hero__quote { margin-top: 12px; }
+  .dashboard--fixed .dash-header--mini .dash-hero__day { gap: 3px; }
 }
