@@ -9,6 +9,7 @@ html .dashboard.dashboard--fixed { position: relative; display: flex; flex-direc
 .dashboard--fixed .dash-toolbar { flex: none; min-height: 44px; padding: 0; }
 .dashboard--fixed .dashboard-notes { z-index: 2; }
 .dashboard--fixed .life-dashboard, .dashboard--fixed .life-dashboard__content { display: flex; flex-direction: column; flex: 1 1 0; height: 0; min-height: 0; }
+.dashboard-widgets-anchor { display: contents; }
 .dashboard--fixed .dashboard-widgets { flex: none; max-height: 30%; overflow: auto; margin: 8px 12px; }
 .dashboard-layout-editor { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .dashboard-overview { flex: 1 1 0; min-height: 0; padding: 12px 16px 16px; }
@@ -201,7 +202,9 @@ html .dashboard.dashboard--fixed { position: relative; display: flex; flex-direc
 .dashboard-bottom-navigation .dash-toolbar__tab { display: inline-flex; }
 .dashboard--fixed .dashboard-widgets { background: var(--paper-sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 12px; }
 @container workspace (max-width: 1119px) {
-  .dashboard--fixed .dashboard-widgets { position: absolute; z-index: 7; top: 100px; right: 12px; left: 12px; max-height: calc(100% - 180px); box-shadow: var(--elev-3); }
+  /* Anchor below the actual toolbar, including when a note makes the header taller. */
+  .dashboard-widgets-anchor { display: block; flex: none; position: relative; z-index: 7; height: 0; }
+  .dashboard--fixed .dashboard-widgets { position: absolute; top: 0; right: 0; left: 0; box-shadow: var(--elev-3); overscroll-behavior: contain; }
   .dashboard--fixed .dashboard-widgets__row { min-height: 44px; }
 }
 

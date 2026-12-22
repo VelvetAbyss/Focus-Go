@@ -8,9 +8,8 @@ import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { GridLayout, useContainerWidth } from 'react-grid-layout'
 import { absoluteStrategy } from 'react-grid-layout/core'
-import Dialog from '../../shared/ui/Dialog'
 import { dashboardRepo } from '../../data/repositories/dashboardRepo'
-import { getDashboardCards } from './registry'
+import { getDashboardCards, type DashboardCard } from './registry'
 import { useDashboardGridEdit } from './useDashboardGridEdit'
 import type { DashboardLayoutItem } from '../../data/models/types'
 import { useSearchParams } from 'react-router-dom'
@@ -18,7 +17,7 @@ import DashboardHeader, { type DashboardPage as DashboardPageKind } from './Dash
 import HangingNotes from './hanging-notes/HangingNotes'
 import { appendViewWidget, readCustomViews, saveCustomViews, uniqueViewName, viewNameError, type CustomView } from './customViews'
 import { Input } from '@/components/ui/input'
-import { Dialog as ViewDialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { Dialog as ViewDialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { getLifeCards } from './registry'
 import { useLifeI18n } from '../life/lifeI18n'
 import DashboardSkeleton from './DashboardSkeleton'
@@ -98,7 +97,8 @@ const DashboardPage = () => {
     }, { replace: true })
   }, [page, selectedViewId, newView, setSearchParams])
   const widgetsPanelOpen = searchParams.get('widgetsPanel') === '1'
-  const [confirmHideCardId, setConfirmHideCardId] = useState<string | null>(null)
+  const [hideTarget, setHideTarget] = useState<{ id: string; open: boolean } | null>(null)
+  const [hideError, setHideError] = useState(false)
   const [hideSubmitting, setHideSubmitting] = useState(false)
   const [layoutLoaded, setLayoutLoaded] = useState(false)
   const layoutSnapshotRef = useRef<{ layout: DashboardLayoutItem[]; hiddenCardIds: string[] }>({
@@ -122,7 +122,7 @@ const DashboardPage = () => {
   }, [canUse, isMobile, openUpgradeModal, requestedLayoutEdit, setSearchParams])
 
   const toggleWidgetsPanel = useCallback(() => {
-    if (!canUse('dashboard.extra-widgets').allowed) {
+    if (!widgetsPanelOpen && !canUse('dashboard.extra-widgets').allowed) {
       openUpgradeModal('button', 'dashboard.extra-widgets')
       return
     }
@@ -305,26 +305,31 @@ const DashboardPage = () => {
     }).catch(() => { setSymbolicError(zh ? '组件布局未能保存，请刷新后重试。' : 'Widget layout could not be saved. Refresh and retry.') })
   }, [searchParams, layoutLoaded, labsReady, labsCatalog, layout, hiddenCardIds, appendCardToEnd, persistLayout, setSearchParams, zh])
 
-  const requestHideCard = useCallback(
-    (cardId: string) => {
-      if (layout.length <= 1) return
-      setConfirmHideCardId(cardId)
-    },
-    [layout.length]
-  )
+  // Keep the name and the originating switch through the dialog's exit animation.
+  const canShowWidget = (card: DashboardCard) =>
+    !card.featureKey || labsCatalog.some(item => item.featureKey === card.featureKey && item.state === 'installed')
+  const hideCardInfo = hideTarget && cardsById.get(hideTarget.id)
+  const hideName = hideCardInfo ? widgetTitle(hideCardInfo, zh) : ''
+  const requiresInstall = hideCardInfo && !canShowWidget(hideCardInfo)
+  const closeHideDialog = () => setHideTarget(target => target && { ...target, open: false })
 
-  const hideCard = useCallback(async () => {
-    if (!confirmHideCardId) return
-    const nextLayout = layout.filter((item) => item.key !== confirmHideCardId)
-    const nextHidden = hiddenCardIds.includes(confirmHideCardId)
-      ? hiddenCardIds
-      : [...hiddenCardIds, confirmHideCardId]
-
+  const hideCard = async () => {
+    if (!hideTarget?.open || hideSubmitting || layout.length <= 1) return
+    const nextLayout = layout.filter(item => item.key !== hideTarget.id)
+    const nextHidden = hiddenCardIds.includes(hideTarget.id) ? hiddenCardIds : [...hiddenCardIds, hideTarget.id]
     setHideSubmitting(true)
-    await persistLayout(nextLayout, nextHidden)
-    setHideSubmitting(false)
-    setConfirmHideCardId(null)
-  }, [confirmHideCardId, hiddenCardIds, layout, persistLayout])
+    setHideError(false)
+    try {
+      await persistLayout(nextLayout, nextHidden)
+      closeHideDialog()
+    } catch {
+      setLayout(layout)
+      setHiddenCardIds(hiddenCardIds)
+      setHideError(true)
+    } finally {
+      setHideSubmitting(false)
+    }
+  }
 
   const showCard = useCallback(
     async (cardId: string) => {
@@ -345,9 +350,11 @@ const DashboardPage = () => {
         void showCard(cardId)
         return
       }
-      requestHideCard(cardId)
+      if (layout.length <= 1) return
+      setHideError(false)
+      setHideTarget({ id: cardId, open: true })
     },
-    [canUse, openUpgradeModal, requestHideCard, showCard]
+    [canUse, layout.length, openUpgradeModal, showCard]
   )
 
   return (
@@ -397,27 +404,29 @@ const DashboardPage = () => {
         {symbolicError && <p role="alert">{symbolicError}</p>}
         {/* Main dashboard */}
         {page === 'main' && widgetsPanelOpen && (
-          <section className="dashboard-widgets" aria-label={t('dashboard.manageVisibility')}>
-            {cards.filter(card => !card.featureKey || layout.some(item => item.key === card.id) || labsCatalog.some(item => item.featureKey === card.featureKey && item.state === 'installed')).map((card) => {
-              const visible = layout.some((item) => item.key === card.id)
-              const disableHide = visible && layout.length <= 1
-              const switchId = `widget-toggle-${card.id}`
-              return (
-                <div key={card.id} className="dashboard-widgets__row">
-                  <Label htmlFor={switchId} className="dashboard-widgets__title">
-                    {widgetTitle(card, zh)}
-                  </Label>
-                  <Switch
-                    id={switchId}
-                    checked={visible}
-                    disabled={disableHide}
-                    onCheckedChange={(checked) => handleWidgetToggle(card.id, checked)}
-                    aria-label={t('dashboard.toggleVisibility', { name: widgetTitle(card, zh) })}
-                  />
-                </div>
-              )
-            })}
-          </section>
+          <div className="dashboard-widgets-anchor">
+            <section id="dashboard-widgets" className="dashboard-widgets" aria-label={t('dashboard.manageVisibility')}>
+              {cards.filter(card => canShowWidget(card) || layout.some(item => item.key === card.id)).map((card) => {
+                const visible = layout.some((item) => item.key === card.id)
+                const disableHide = visible && layout.length <= 1
+                const switchId = `widget-toggle-${card.id}`
+                return (
+                  <div key={card.id} className="dashboard-widgets__row">
+                    <Label htmlFor={switchId} className="dashboard-widgets__title">
+                      {widgetTitle(card, zh)}
+                    </Label>
+                    <Switch
+                      id={switchId}
+                      checked={visible}
+                      disabled={disableHide}
+                      onCheckedChange={(checked) => handleWidgetToggle(card.id, checked)}
+                      aria-label={t('dashboard.toggleVisibility', { name: widgetTitle(card, zh) })}
+                    />
+                  </div>
+                )
+              })}
+            </section>
+          </div>
         )}
 
         {page === 'main' && mounted && !layoutLoaded && (
@@ -483,29 +492,38 @@ const DashboardPage = () => {
           </div>
         )}
 
-        <Dialog
-          open={Boolean(confirmHideCardId)}
-          title={t('dashboard.hideWidget')}
-          onClose={() => {
-            if (hideSubmitting) return
-            setConfirmHideCardId(null)
-          }}
-        >
-          <div className="dialog__body">
-            <p>
-              Hide "{confirmHideCardId ? cardsById.get(confirmHideCardId)?.title ?? 'Widget' : 'Widget'}" from your
-              dashboard? You can restore it in Manage widgets.
-            </p>
-          </div>
-          <div className="dialog__actions">
-            <Button variant="outline" onClick={() => setConfirmHideCardId(null)} disabled={hideSubmitting}>
-              {t('tasks.cancel')}
-            </Button>
-            <Button onClick={() => void hideCard()} disabled={hideSubmitting}>
-              {t('dashboard.hideWidget')}
-            </Button>
-          </div>
-        </Dialog>
+        <ViewDialog open={Boolean(hideTarget?.open)} onOpenChange={open => {
+          if (!open && !hideSubmitting) closeHideDialog()
+        }}>
+          <DialogContent
+            className="max-w-md"
+            closeLabel={zh ? '关闭' : 'Close'}
+            onCloseAutoFocus={event => {
+              event.preventDefault()
+              const toggle = document.getElementById(`widget-toggle-${hideTarget?.id}`)
+              const manage = document.querySelector<HTMLButtonElement>('button[aria-controls="dashboard-widgets"]')
+              const target = toggle ?? manage
+              target?.focus({ preventScroll: true })
+            }}
+          >
+            <DialogTitle className="pr-8">{t('dashboard.hideWidget')}</DialogTitle>
+            <DialogDescription>
+              {zh ? `从仪表盘隐藏「${hideName}」？` : `Hide “${hideName}” from your dashboard? `}
+              {requiresInstall
+                ? (zh ? '如需恢复，请先在实验室重新安装。' : 'Reinstall it in Labs before restoring it.')
+                : (zh ? '可随时在「管理组件」中恢复。' : 'You can restore it in Manage widgets.')}
+            </DialogDescription>
+            {hideError && <p role="alert">{zh ? '未能保存布局，请重试。' : 'Could not save the layout. Please try again.'}</p>}
+            <DialogFooter className="gap-y-2">
+              <Button variant="outline" onClick={closeHideDialog} disabled={hideSubmitting}>
+                {t('tasks.cancel')}
+              </Button>
+              <Button onClick={() => void hideCard()} disabled={hideSubmitting}>
+                {t('dashboard.hideWidget')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </ViewDialog>
     </main>
   )
 }
