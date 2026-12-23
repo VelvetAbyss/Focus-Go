@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Calendar, Check, ChevronDown, Flag, ImagePlus, Palette, RefreshCcw, Search, Tag, Trash2, User } from 'lucide-react'
+import { useIsLoggedIn } from '../../../store/auth'
+import { Calendar, Check, ChevronDown, Cloud, Flag, ImagePlus, Palette, RefreshCcw, Search, Tag, Trash2, User } from 'lucide-react'
 import Avatar from '../../../shared/ui/Avatar'
 import { nextAvatarSeed } from '../../../shared/avatars/dicebearAvatar'
 import { uploadAvatar } from '../../../shared/avatars/avatarStorage'
@@ -46,6 +47,7 @@ type PersonFormProps = {
     email?: string
     note?: string
     avatarBlobHash?: string
+    avatarSyncHash?: string
     avatarSeed?: string
   }) => Promise<void> | void
 }
@@ -790,7 +792,13 @@ export const PersonForm = ({ saving, person, onClose, onSubmit }: PersonFormProp
   const [phone, setPhone] = useState(person?.phone ?? '')
   const [email, setEmail] = useState(person?.email ?? '')
   const [note, setNote] = useState(person?.note ?? '')
+  const signedIn = useIsLoggedIn()
   const [avatarBlobHash, setAvatarBlobHash] = useState(person?.avatarBlobHash)
+  const [readyHash, setReadyHash] = useState<string | null>()
+  const [shareHash, setShareHash] = useState<string>()
+  const shared = Boolean(avatarBlobHash && person?.avatarSyncHash === avatarBlobHash && person.avatarBlobHash === avatarBlobHash)
+  const canShare = signedIn && avatarBlobHash && readyHash === avatarBlobHash && !shared
+  const avatarSyncHash = shared || (canShare && shareHash === avatarBlobHash) ? avatarBlobHash : undefined
   const [avatarSeed, setAvatarSeed] = useState(person?.avatarSeed ?? person?.id ?? '')
   const [avatarUploading, setAvatarUploading] = useState(false)
   const [avatarError, setAvatarError] = useState(false)
@@ -814,7 +822,13 @@ export const PersonForm = ({ saving, person, onClose, onSubmit }: PersonFormProp
     submitting.current = true
     setSaveError(false)
     try {
-      await onSubmit({ name: name.trim(), roleType, phone, email, note, avatarBlobHash, avatarSeed: avatarSeed || undefined })
+      // Leave a remote picture change alone when editing only contact details.
+      const photoChanged = !person || avatarBlobHash !== person.avatarBlobHash
+        || avatarSeed !== (person.avatarSeed ?? person.id) || avatarSyncHash !== person.avatarSyncHash
+      await onSubmit({
+        name: name.trim(), roleType, phone, email, note,
+        ...(photoChanged ? { avatarBlobHash, avatarSyncHash, avatarSeed: avatarSeed || undefined } : {}),
+      })
     } catch {
       submitting.current = false
       setSaveError(true)
@@ -831,8 +845,11 @@ export const PersonForm = ({ saving, person, onClose, onSubmit }: PersonFormProp
     setAvatarUploading(true)
     try {
       const result = await uploadAvatar(file)
-      if (result.ok) setAvatarBlobHash(result.hash)
-      else setAvatarError(true)
+      if (result.ok) {
+        if (result.hash !== avatarBlobHash) setReadyHash(undefined)
+        setShareHash(undefined)
+        setAvatarBlobHash(result.hash)
+      } else setAvatarError(true)
     } finally {
       setAvatarUploading(false)
     }
@@ -964,6 +981,7 @@ export const PersonForm = ({ saving, person, onClose, onSubmit }: PersonFormProp
             alt=""
             name={name || person?.name || '?'}
             blobHash={avatarBlobHash}
+            onPhotoReady={setReadyHash}
             seed={avatarSeed || person?.id || name}
             size={72}
           />
@@ -998,7 +1016,18 @@ export const PersonForm = ({ saving, person, onClose, onSubmit }: PersonFormProp
                 {i18n.dialog.avatarRemove}
               </button>
             ) : null}
-            <span id={photoHintId} className="pd-avatar-uploader__hint">{i18n.dialog.avatarLocal}</span>
+            {canShare ? (
+              <label className="pd-avatar-uploader__hint pd-avatar-uploader__choice">
+                <input type="checkbox" checked={shareHash === avatarBlobHash} disabled={avatarUploading}
+                  onChange={event => setShareHash(event.target.checked ? avatarBlobHash : undefined)} />
+                <span id={photoHintId}>{i18n.dialog.sharePhoto}</span>
+              </label>
+            ) : (
+              <span id={photoHintId} className="pd-avatar-uploader__hint">
+                {shared && <Cloud size={14} aria-hidden />}
+                {shared ? i18n.dialog.sharedPhoto : signedIn && avatarBlobHash && readyHash === null ? i18n.dialog.photoMissing : i18n.dialog.avatarLocal}
+              </span>
+            )}
           </div>
           <input
             ref={avatarInputRef}

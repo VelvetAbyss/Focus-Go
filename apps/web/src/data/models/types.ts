@@ -707,6 +707,7 @@ export type ProjectPerson = BaseEntity & {
   email?: string
   note?: string
   avatarBlobHash?: string
+  avatarSyncHash?: string
   avatarSeed?: string
 }
 

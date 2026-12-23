@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { acquireAvatarUrl, releaseAvatarUrl } from '../avatars/avatarStorage'
+import { watchAvatarUrl } from '../avatars/avatarStorage'
 import { generateDicebearAvatar, initialsFromName } from '../avatars/dicebearAvatar'
 
 type AvatarProps = {
@@ -8,6 +8,7 @@ type AvatarProps = {
   name?: string
   /** Optional uploaded image hash (in syncBlobCache). Takes precedence over DiceBear. */
   blobHash?: string | null
+  onPhotoReady?: (hash: string | null) => void
   /** Optional override seed for DiceBear (defaults to entity name). */
   seed?: string
   /** Pixel size of the avatar. */
@@ -22,13 +23,14 @@ type AvatarProps = {
 const Avatar = ({
   name,
   blobHash,
+  onPhotoReady,
   seed,
   size = 40,
   shape = 'circle',
   className,
   alt,
 }: AvatarProps) => {
-  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null)
+  const [photo, setPhoto] = useState<{ hash: string; url: string } | null>(null)
   const initialsText = useMemo(() => initialsFromName(name), [name])
   const fallbackSrc = useMemo(
     () => generateDicebearAvatar({ seed: seed || name || '?', initialsText }),
@@ -36,30 +38,21 @@ const Avatar = ({
   )
 
   useEffect(() => {
-    let cancelled = false
-    if (!blobHash) {
-      setResolvedUrl(null)
-      return
-    }
-    void acquireAvatarUrl(blobHash).then((url) => {
-      if (cancelled) {
-        if (url) releaseAvatarUrl(blobHash)
-      } else {
-        setResolvedUrl(url)
-      }
+    setPhoto(null)
+    if (!blobHash) return
+    return watchAvatarUrl(blobHash, url => {
+      setPhoto(url ? { hash: blobHash, url } : null)
+      if (!url) onPhotoReady?.(null)
     })
-    return () => {
-      cancelled = true
-      if (blobHash) releaseAvatarUrl(blobHash)
-    }
-  }, [blobHash])
+  }, [blobHash, onPhotoReady])
 
-  const src = resolvedUrl ?? fallbackSrc
+  const src = photo && photo.hash === blobHash ? photo.url : fallbackSrc
   const radiusClass = shape === 'circle' ? 'rounded-full' : 'rounded-[var(--radius-sm)]'
 
   return (
     <img
       src={src}
+      onLoad={onPhotoReady && blobHash && src !== fallbackSrc ? () => onPhotoReady(blobHash) : undefined}
       alt={alt ?? name ?? 'Avatar'}
       width={size}
       height={size}

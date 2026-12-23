@@ -407,7 +407,10 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
     }
     // A fallback seed without a photo replaces the uploaded picture. Older
     // snapshots without avatar fields should leave local pictures untouched.
-    if (entityType === 'projectPeople' && payload.avatarSeed && !payload.avatarBlobHash) delete merged.avatarBlobHash
+    if (entityType === 'projectPeople') {
+      if (payload.avatarSeed && !payload.avatarBlobHash) delete merged.avatarBlobHash
+      if (!payload.avatarSyncHash || payload.avatarSyncHash !== merged.avatarBlobHash) delete merged.avatarSyncHash
+    }
     // A task pull is a complete snapshot. JSON omits cleared optional dates.
     // Keeping a previous local value would re-arm the timer on the next edit.
     if (entityType === 'tasks') {
@@ -601,7 +604,11 @@ const pushHandler = async (entityType: SyncEntityType, rows: Array<RxdbPushRow>,
       }
 
       const nextState = await encodeState(row.newDocumentState)
-      const assumedState = await encodeState(row.assumedMasterState)
+      // The prior member document is only a comparison value. Replacing or
+      // removing an image should neither require nor resend the old photo.
+      const assumedState = entityType === 'projectPeople' && row.assumedMasterState
+        ? { payload: row.assumedMasterState }
+        : await encodeState(row.assumedMasterState)
       return {
         newDocumentState: {
           ...(nextState?.payload ?? row.newDocumentState),

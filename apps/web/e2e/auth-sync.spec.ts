@@ -1603,3 +1603,70 @@ test('data safety: account actions wait for a live sync without queuing a sign-o
     expect(await page.evaluate(() => Boolean(localStorage.getItem('focusgo:local-account-owner')))).toBe(true)
   } finally { await context.close() }
 })
+
+test('data safety: only a selected member photo reaches an open profile on a second device', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const credentials = { email: `photo-${crypto.randomUUID()}@example.test`, password: crypto.randomUUID() + 'Az1!' }
+  const first = await browser.newContext({ serviceWorkers: 'block' })
+  const second = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
+  try {
+    await first.addCookies([await authRequest('sign-up/email', { ...credentials, name: 'Photo test' })])
+    await second.addCookies([await authRequest('sign-in/email', credentials)])
+    const [a, b] = await Promise.all([first.newPage(), second.newPage()])
+    const sync = async (page: typeof a) => {
+      await page.evaluate(async () => (await import('/src/data/sync/rxdb.ts')).runRxdbSyncCycle(['projects', 'projectPeople', 'lifePeople']))
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45_000 })
+    }
+    for (const page of [a, b]) {
+      await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+      await page.goto('/projects')
+      await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45_000 })
+    }
+    const { projectId, hash } = await a.evaluate(async () => {
+      const { projectsRepo } = await import('/src/data/repositories/projectsRepo.ts')
+      const { projectPeopleRepo } = await import('/src/data/repositories/projectPeopleRepo.ts')
+      const { uploadAvatar } = await import('/src/shared/avatars/avatarStorage.ts')
+      const project = await projectsRepo.create({ title: 'Book fair' })
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 64
+      canvas.getContext('2d')!.fillRect(0, 0, 64, 64)
+      const image = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)))
+      const result = await uploadAvatar(new File([image], 'photo.png', { type: 'image/png' }))
+      if (!result.ok) throw new Error('Missing fixture image')
+      await projectPeopleRepo.create({ projectId: project.id, name: 'Maple', roleType: 'reviewer', avatarBlobHash: result.hash })
+      return { projectId: project.id, hash: result.hash }
+    })
+    await sync(a)
+    await sync(b)
+    for (const page of [a, b]) {
+      await page.goto(`/projects/${projectId}?tab=people`)
+      await page.locator('.pd-person-card').filter({ hasText: 'Maple' }).click()
+      await expect(page.locator('.pd-person-profile__edit')).toBeFocused()
+    }
+    const remote = b.locator('.pd-person-profile img')
+    await expect(remote).toHaveAttribute('src', /^data:/)
+    expect(await b.evaluate(async key => !!await (await import('/src/data/db/index.ts')).db.syncBlobCache.get(key), hash)).toBe(false)
+    await a.locator('.pd-person-profile__edit').click()
+    const choice = a.getByRole('checkbox', { name: 'Sync this photo across my devices' })
+    await expect(choice).not.toBeChecked()
+    await choice.check()
+    await a.getByRole('button', { name: 'Save Person' }).click()
+    await expect(a.locator('.pd-person-profile__edit')).toBeFocused()
+    await sync(a)
+    await sync(b)
+    await expect(remote).toHaveAttribute('src', /^blob:/)
+    await b.reload()
+    await expect(b.locator('.pd-person-card img')).toHaveAttribute('src', /^blob:/)
+    await b.locator('.pd-person-card').click()
+    await b.locator('.pd-person-profile__edit').click()
+    await b.getByRole('button', { name: 'Remove', exact: true }).click()
+    await b.getByRole('button', { name: 'Save Person' }).click()
+    await expect(b.locator('.pd-person-profile__edit')).toBeFocused()
+    await sync(b)
+    await sync(a)
+    await expect(a.locator('.pd-person-profile img')).toHaveAttribute('src', /^data:/)
+  } finally {
+    await first.close()
+    await second.close()
+  }
+})

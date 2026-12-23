@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { motion } from 'motion/react'
 import { ArrowRight, LayoutGrid, Plus, Rows3, RotateCcw, Search, StretchHorizontal, X } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useSyncDataRefresh } from '../../../data/sync/service'
 import { db } from '../../../data/db'
 import { projectsRepo } from '../../../data/repositories/projectsRepo'
 import type { ProjectHealth, ProjectItem, ProjectPerson } from '../../../data/models/types'
@@ -80,6 +81,7 @@ const ProjectList = () => {
   }
 
   useEffect(() => { void load() }, [])
+  useSyncDataRefresh(() => { void load() }, ['projectPeople'])
 
   const ownerMap = useMemo(() => new Map(people.map((p) => [p.id, p.name] as const)), [people])
 

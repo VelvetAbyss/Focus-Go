@@ -137,6 +137,33 @@ describe('localBackup', () => {
     }
   })
 
+  it('keeps legacy avatar references importable and requires the photo selected for sync', async () => {
+    const { db: local } = await import('../../data/db')
+    const member = { id: 'member', avatarBlobHash: 'old-local-photo' }
+    const db = createDbAdapter({ project_people: [member] })
+    const options = { db, storage: createStorageAdapter(), tableNames: ['project_people'], dbName: 'test', dbVersion: 49 }
+    const legacy = await exportLocalBackup(options)
+    expect(legacy.blobs).toEqual({})
+    await importLocalBackup(legacy, options)
+    expect(db.tables.project_people).toEqual([member])
+    const hash = 'shared-photo'
+    db.tables.project_people = [{ ...member, avatarBlobHash: hash, avatarSyncHash: hash }]
+    await local.syncBlobCache.put({
+      hash, contentType: 'image/webp', compression: 'none', dataBase64: 'AQID', byteLength: 3,
+      rawByteLength: 3, createdAt: 1, updatedAt: 1,
+    })
+    try {
+      const backup = await exportLocalBackup(options)
+      expect(backup.blobs[hash]).toMatchObject({ hash, dataBase64: 'AQID' })
+      expect(backup.blobs[hash]).not.toHaveProperty('createdAt')
+      await importLocalBackup(backup, options)
+      expect(db.tables.project_people[0]).toMatchObject({ avatarSyncHash: hash })
+      await expect(importLocalBackup({ ...backup, blobs: {} }, options)).rejects.toThrow('Missing backup content')
+    } finally {
+      await local.syncBlobCache.delete(hash)
+    }
+  })
+
   it('will not offer an incomplete safety copy when a task attachment is unavailable', async () => {
     const db = createDbAdapter({ tasks: [{ id: 'task', attachments: [{ hash: 'absent' }] }] })
     await expect(exportLocalBackup({
