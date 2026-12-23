@@ -125,6 +125,45 @@ describe('LabsPage', () => {
     expect(screen.getByRole('link', { name: 'Open Translate' })).toHaveAttribute('href', '/translation')
   })
 
+  it('keeps the trigger focused and ignores repeated activation while installation is pending', async () => {
+    let finish!: () => void
+    mockInstall.mockImplementationOnce(() => new Promise<undefined>(resolve => { finish = () => resolve(undefined) }))
+    mockUseLabs.mockReturnValue({ ready: true, catalog: [makeFeature('available')], install: mockInstall })
+    renderPage()
+    const trigger = screen.getByRole('button', { name: 'Install' })
+    await userEvent.click(trigger)
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-busy', 'true')
+    await userEvent.keyboard('{Enter}')
+    expect(mockInstall).toHaveBeenCalledTimes(1)
+    finish()
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-busy', 'false'))
+  })
+
+  it('does not move focus back when the user goes elsewhere during installation', async () => {
+    let finish!: () => void
+    mockInstall.mockImplementationOnce(() => new Promise<undefined>(resolve => { finish = () => resolve(undefined) }))
+    const state = { ready: true, catalog: [makeFeature('available')], install: mockInstall }
+    mockUseLabs.mockReturnValue(state)
+    const { rerender } = renderPage()
+    const trigger = screen.getByRole('button', { name: 'Install' })
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    const elsewhere = document.createElement('button')
+    document.body.append(elsewhere)
+    try {
+      elsewhere.focus()
+      mockUseLabs.mockReturnValue({ ...state, catalog: [makeFeature('installed')] })
+      rerender(<MemoryRouter><LabsPage /></MemoryRouter>)
+      finish()
+      await waitFor(() => expect(mockPushToast).toHaveBeenCalled())
+      await new Promise(requestAnimationFrame)
+      expect(elsewhere).toHaveFocus()
+    } finally {
+      elsewhere.remove()
+    }
+  })
+
   it('installs Habit Tracker', async () => {
     mockUseLabs.mockReturnValue({
       ready: true,

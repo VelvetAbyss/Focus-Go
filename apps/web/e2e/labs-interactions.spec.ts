@@ -8,7 +8,9 @@ test.beforeEach(async ({ page }) => {
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: null })
     return ['localhost', '127.0.0.1'].includes(url.hostname) ? route.continue() : route.abort()
   })
-  await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'zh'))
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('workbench.ui.language')) localStorage.setItem('workbench.ui.language', 'zh')
+  })
 })
 
 async function install(page: Page, title: string) {
@@ -90,4 +92,77 @@ test('travel tabs use one tab stop and activate on navigation keys', async ({ pa
   }
   await page.keyboard.press('Tab')
   await expect(page.locator('.trips-journal__new')).toBeFocused()
+})
+
+test('tool index and write retries stay usable by keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 })
+  await page.goto('/labs')
+  const index = page.locator('.labs-page__stats')
+  const installed = index.getByRole('button', { name: /已安装/ })
+  const removed = index.getByRole('button', { name: /已移除/ })
+  const first = page.locator('.labs-card button').first()
+  const row = page.locator('#labs-actions-crm')
+  const open = row.locator('a')
+  await expect(installed).toBeDisabled()
+  await index.getByRole('button', { name: /即将支持/ }).press('Enter')
+  await expect(page.locator('.labs-previews summary')).toBeFocused()
+  await expect(page.locator('.labs-previews')).toHaveAttribute('open', '')
+  await index.getByRole('button', { name: /可添加/ }).press('Enter')
+  await expect(first).toBeFocused()
+  await expect(first).toBeInViewport({ ratio: 1 })
+
+  const failNextWrite = () => page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'feature_installations') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Simulated write failure', 'QuotaExceededError')
+      }
+      return put.apply(this, args)
+    }
+  })
+  await failNextWrite()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.labs-card [role=alert]')).toContainText('重试')
+  await expect(first).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(open).toBeFocused()
+  await expect(installed).toBeEnabled()
+  await expect(page.locator('.labs-error')).toHaveCount(0)
+
+  await row.locator('summary').press('Enter')
+  await row.getByRole('button', { name: '移除' }).press('Enter')
+  const dialog = page.getByRole('alertdialog')
+  const confirm = dialog.getByRole('button', { name: '移除' })
+  await failNextWrite()
+  await confirm.press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('重试')
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await expect(confirm).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await removed.press('Enter')
+  const restore = row.getByRole('button', { name: '恢复' })
+  await expect(restore).toBeFocused()
+  await failNextWrite()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.labs-row--removed [role=alert]')).toContainText('重试')
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await expect(restore).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(open).toBeFocused()
+  await expect(removed).toBeDisabled()
+  await expect(page.locator('.labs-error')).toHaveCount(0)
+})
+
+test('an English short screen keeps the indexed action in view', async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 320 })
+  await page.goto('/labs')
+  await page.evaluate(() => localStorage.setItem('workbench.ui.language', 'en'))
+  await page.reload()
+  const jump = page.getByRole('button', { name: /Available/ })
+  await jump.press('Enter')
+  const first = page.locator('.labs-card button').first()
+  await expect(first).toBeFocused()
+  await expect(first).toBeInViewport({ ratio: 1 })
 })

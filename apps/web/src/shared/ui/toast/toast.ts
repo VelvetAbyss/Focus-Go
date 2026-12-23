@@ -14,6 +14,7 @@ export type ToastPushArgs = {
 
 export type ToastContextValue = {
   push: (args: ToastPushArgs) => void
+  dismissByKey?: (replaceKey: string) => void
 }
 
 export const ToastContext = createContext<ToastContextValue | null>(null)

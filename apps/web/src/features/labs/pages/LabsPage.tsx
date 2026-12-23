@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { Users, ArrowLeftRight, Languages, Columns3, Orbit, Layers, Archive, LayoutGrid, Sparkles, Brain, Zap, Target, RotateCcw, PanelsTopLeft } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { ROUTES } from '../../../app/routes/routes'
@@ -11,6 +10,7 @@ import type { FeatureCatalogItem } from '../labsApi'
 import { useToast } from '../../../shared/ui/toast/toast'
 import '../labs.css'
 
+const CHANGE_NOTICE = 'labs-change'
 const SYMBOLIC_ROUTES: Record<string, string> = { bazi: ROUTES.BAZI, astrology: ROUTES.ASTROLOGY, tarot: ROUTES.TAROT }
 const FEATURE_ICONS: Record<string, React.ElementType> = {
   crm: Users,
@@ -23,6 +23,15 @@ const FEATURE_ICONS: Record<string, React.ElementType> = {
   'project-workspace': PanelsTopLeft,
 }
 
+function showTools(id: string) {
+  const group = document.getElementById(id)
+  if (group instanceof HTMLDetailsElement) group.open = true
+  const target = group?.querySelector<HTMLElement>('summary, a, button:not(:disabled)')
+  target?.focus({ preventScroll: true })
+  group?.scrollIntoView({ block: 'start' })
+  target?.scrollIntoView({ block: 'nearest' })
+}
+
 const LabsPage = () => {
   const i18n = useLabsI18n()
   const toast = useToast()
@@ -31,19 +40,38 @@ const LabsPage = () => {
 
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const error = <p className="labs-error" role="alert">{i18n.toast.failed}</p>
 
   const updateFeature = async (feature: FeatureCatalogItem, operation: 'install' | 'remove' | 'restore', keyboard = false) => {
     if (pending) return
     const key = feature.featureKey
+    const trigger = document.activeElement
+    if (operation !== 'remove') toast.dismissByKey?.(CHANGE_NOTICE)
     setPending(key)
+    setFailed(null)
     try {
       await { install, remove, restore }[operation](key)
       const message = { install: i18n.toast.installed, remove: i18n.toast.removed, restore: i18n.toast.restored }[operation]
-      toast.push({ variant: operation === 'remove' ? 'info' : 'success', message, replaceKey: 'labs-change' })
+      toast.push({ variant: operation === 'remove' ? 'info' : 'success', message, replaceKey: CHANGE_NOTICE })
       if (operation === 'remove') setConfirmOpen(false)
-      else if (keyboard) requestAnimationFrame(() => document.getElementById(`labs-actions-${key}`)?.querySelector('a')?.focus())
+      else if (keyboard) {
+        requestAnimationFrame(() => {
+          // The source button unmounts when its tool changes sections.
+          if (document.activeElement === trigger || document.activeElement === document.body) {
+            document.getElementById(`labs-actions-${key}`)?.querySelector('a')?.focus()
+          }
+        })
+      }
     } catch {
-      toast.push({ variant: 'error', message: i18n.toast.failed })
+      setFailed(key)
+      if (operation !== 'remove') {
+        requestAnimationFrame(() => {
+          if (trigger instanceof HTMLButtonElement && document.activeElement === trigger) {
+            trigger.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+          }
+        })
+      }
     } finally {
       setPending(null)
     }
@@ -58,46 +86,36 @@ const LabsPage = () => {
   const installed = catalog.filter((item) => item.state === 'installed')
   const removed = catalog.filter((item) => item.state === 'removed')
 
+  const groups = [
+    { id: 'labs-installed', label: i18n.labs.installed, count: installed.length },
+    { id: 'labs-available', label: i18n.labs.available, count: available.length },
+    { id: 'labs-removed', label: i18n.labs.removed, count: removed.length },
+    { id: 'labs-previews', label: i18n.labs.comingSoon, count: previews.length },
+  ]
+
   return (
     <div className="labs-page">
       <header className="labs-page__header">
-        <div className="labs-page__header-inner">
-          <div className="labs-page__intro type-heading-stack">
-            <div className="labs-page__eyebrow-row">
-              <span className="labs-page__eyebrow">{i18n.labs.eyebrow}</span>
-              <Badge variant="secondary" className="labs-page__tier-badge">
-                {i18n.labs.tierFree}
-              </Badge>
-            </div>
-            <h1 className="labs-page__title">{i18n.labs.title}</h1>
-            <p className="labs-page__subtitle">{i18n.labs.subtitle}</p>
-          </div>
-          <div className="labs-page__stats" aria-label="Labs summary">
-            <div className="labs-page__stat">
-              <Sparkles size={14} strokeWidth={1.8} />
-              <span className="labs-page__stat-value">{available.length}</span>
-              <span className="labs-page__stat-label">{i18n.labs.available}</span>
-            </div>
-            <div className="labs-page__stat">
-              <LayoutGrid size={14} strokeWidth={1.8} />
-              <span className="labs-page__stat-value">{installed.length}</span>
-              <span className="labs-page__stat-label">{i18n.labs.installed}</span>
-            </div>
-            <div className="labs-page__stat">
-              <Archive size={14} strokeWidth={1.8} />
-              <span className="labs-page__stat-value">{removed.length}</span>
-              <span className="labs-page__stat-label">{i18n.labs.removed}</span>
-            </div>
-            {previews.length > 0 && <div className="labs-page__stat">
-              <span className="labs-page__stat-value">{previews.length}</span>
-              <span className="labs-page__stat-label">{i18n.labs.comingSoon}</span>
-            </div>}
-          </div>
-        </div>
+        <h1 className="labs-page__title">{i18n.labs.title}</h1>
+        <nav className="labs-page__stats" aria-label={i18n.labs.title}>
+          {groups.map(({ id, label, count }) => (
+            <button
+              type="button"
+              key={id}
+              className="labs-page__stat"
+              disabled={!count}
+              aria-controls={count ? id : undefined}
+              onClick={() => showTools(id)}
+            >
+              {label}
+              <span key={count} className="labs-page__stat-value">{count}</span>
+            </button>
+          ))}
+        </nav>
       </header>
 
       {installed.length > 0 && (
-        <section className="labs-page__section" aria-label={i18n.labs.installed}>
+        <section id="labs-installed" className="labs-page__section" aria-label={i18n.labs.installed}>
           <div className="labs-page__section-label">
             <span>{i18n.labs.installed}</span>
             <span className="labs-page__section-count">{installed.length}</span>
@@ -142,6 +160,8 @@ const LabsPage = () => {
                     )}
                     <details className="labs-row-menu"><summary aria-label={i18n.labs.remove}>•••</summary>
                     <Button size="sm" variant="outline" disabled={!!pending} onClick={() => {
+                      toast.dismissByKey?.(CHANGE_NOTICE)
+                      setFailed(null)
                       setRemovingFeature(feature)
                       setConfirmOpen(true)
                     }}>
@@ -156,7 +176,7 @@ const LabsPage = () => {
       )}
 
       {available.length > 0 && (
-        <section className="labs-page__section" aria-label={i18n.labs.available}>
+        <section id="labs-available" className="labs-page__section" aria-label={i18n.labs.available}>
           <div className="labs-page__section-label">
             <span>{i18n.labs.available}</span>
             <span className="labs-page__section-count">{available.length}</span>
@@ -180,9 +200,11 @@ const LabsPage = () => {
                     <p className="labs-card__desc">{i18n.featureDescriptions[feature.featureKey] ?? feature.description}</p>
                   </div>
                   <div className="labs-card__foot">
+                    {failed === feature.featureKey && error}
                     <Button
                       size="sm"
-                      disabled={!!pending}
+                      aria-disabled={!!pending}
+                      aria-busy={pending === feature.featureKey}
                       onClick={event => void updateFeature(feature, 'install', event.detail === 0)}
                     >
                       {i18n.labs.install}
@@ -195,13 +217,13 @@ const LabsPage = () => {
         </section>
       )}
 
-      {previews.length > 0 && <details className="labs-previews">
+      {previews.length > 0 && <details id="labs-previews" className="labs-previews">
         <summary>{i18n.labs.comingSoon} · {previews.length}</summary>
         {previews.map(item => <p key={item.featureKey}><strong>{i18n.featureTitles[item.featureKey] ?? item.title}</strong> · {i18n.featureDescriptions[item.featureKey] ?? item.description}</p>)}
       </details>}
 
       {removed.length > 0 && (
-        <section className="labs-page__section" aria-label={i18n.labs.removed}>
+        <section id="labs-removed" className="labs-page__section" aria-label={i18n.labs.removed}>
           <div className="labs-page__section-label">
             <span>{i18n.labs.removed}</span>
             <span className="labs-page__section-count">{removed.length}</span>
@@ -223,13 +245,15 @@ const LabsPage = () => {
                     <span className="labs-row__desc">{i18n.featureDescriptions[feature.featureKey] ?? feature.description}</span>
                   </div>
                   <div className="labs-row__actions" id={`labs-actions-${feature.featureKey}`}>
+                    {failed === feature.featureKey && error}
                     {feature.comingSoon ? (
                       <Button size="sm" variant="secondary" disabled>{i18n.labs.comingSoon}</Button>
                     ) : (
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={!!pending}
+                        aria-disabled={!!pending}
+                        aria-busy={pending === feature.featureKey}
                         onClick={event => void updateFeature(feature, 'restore', event.detail === 0)}
                       >
                         <RotateCcw size={13} strokeWidth={2} />
@@ -244,7 +268,12 @@ const LabsPage = () => {
         </section>
       )}
 
-      <AlertDialog open={confirmOpen} onOpenChange={open => { if (!open && !pending) setConfirmOpen(false) }}>
+      <AlertDialog open={confirmOpen} onOpenChange={open => {
+        if (!open && !pending) {
+          setConfirmOpen(false)
+          setFailed(null)
+        }
+      }}>
         <AlertDialogContent onCloseAutoFocus={event => {
           event.preventDefault()
           const target = document.getElementById(`labs-actions-${removingFeature?.featureKey}`)?.querySelector('button')
@@ -255,10 +284,12 @@ const LabsPage = () => {
             <AlertDialogTitle>{i18n.labs.removeTitle.replace('{name}', removingFeature ? i18n.featureTitles[removingFeature.featureKey] ?? removingFeature.title : '')}</AlertDialogTitle>
             <AlertDialogDescription>{i18n.labs.removeDesc}</AlertDialogDescription>
           </AlertDialogHeader>
+          {failed === removingFeature?.featureKey && error}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={!!pending}>{i18n.labs.cancel}</AlertDialogCancel>
             <AlertDialogAction
-              disabled={!!pending}
+              aria-disabled={!!pending}
+              aria-busy={!!pending}
               onClick={event => {
                 event.preventDefault()
                 if (removingFeature) void updateFeature(removingFeature, 'remove')
