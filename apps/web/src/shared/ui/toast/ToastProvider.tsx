@@ -22,6 +22,8 @@ const VARIANT_ICON = {
   error: AlertCircle,
 } satisfies Record<ToastVariant, typeof Info>
 
+const noticeId = (key: string) => `notice:${key}`
+
 type Timer = { handle: number; remaining: number; startedAt: number }
 
 export const ToastProvider = ({ children }: { children: ReactNode }) => {
@@ -50,7 +52,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
 
   const push = useCallback(
     ({ replaceKey, title, message, variant = 'info', durationMs = 3200, actionLabel, onAction }: ToastPushArgs) => {
-      const id = replaceKey ? `notice:${replaceKey}` : createId()
+      const id = replaceKey ? noticeId(replaceKey) : createId()
       setToasts((prev) => [...prev.filter(item => item.id !== id), { id, title, message, variant, actionLabel, onAction }])
       schedule(id, durationMs)
     },
@@ -79,7 +81,10 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [])
 
-  const value = useMemo(() => ({ push }), [push])
+  const value = useMemo(() => ({
+    push,
+    dismissByKey: (key: string) => dismiss(noticeId(key)),
+  }), [push, dismiss])
 
   return (
     <ToastContext.Provider value={value}>
