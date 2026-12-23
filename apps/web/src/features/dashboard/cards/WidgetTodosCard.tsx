@@ -818,7 +818,6 @@ const WidgetTodosCard = () => {
     >
       <div className="widget-todos-card">
         <div className="widget-todos__tabs tab-motion-group" role="tablist" aria-label={t('todo.scope')} style={tabMotionStyle}>
-          <span className="widget-todos__tab-indicator" aria-hidden />
           {scopes.map((scope) => {
             const alert = periodAlertsByScope[scope.key]
             return (

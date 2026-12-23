@@ -10,6 +10,41 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
 })
 
+test('dashboard task tabs keep one moving indicator after editor styles load', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  const tabs = page.locator('.widget-todos__tabs')
+  await expect(tabs).toBeVisible()
+  await expect.poll(() => tabs.evaluate(el =>
+    getComputedStyle(el).getPropertyValue('--tt-transition-duration-default').trim(),
+  )).not.toBe('')
+  await expect(tabs.locator(':scope > :not([role="tab"])')).toHaveCount(0)
+  const indicator = () => tabs.evaluate(el => {
+    const style = getComputedStyle(el, '::after')
+    return {
+      property: style.transitionProperty,
+      duration: parseFloat(style.transitionDuration),
+      x: new DOMMatrixReadOnly(style.transform).m41,
+      width: parseFloat(style.width),
+    }
+  })
+  const start = await indicator()
+  expect(start.property).toBe('transform')
+  expect(start.duration).toBeGreaterThan(0)
+  await tabs.evaluate(el => el.addEventListener('transitionrun', event => {
+    if (event instanceof TransitionEvent && event.pseudoElement === '::after'
+      && event.propertyName === 'transform' && event.target === el) el.setAttribute('data-slide', 'started')
+  }))
+  await tabs.getByRole('tab').nth(1).click()
+  await expect(tabs).toHaveAttribute('data-slide', 'started')
+  await expect.poll(async () => (await indicator()).x).toBeCloseTo(start.width, 0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await tabs.getByRole('tab').first().click()
+  await expect.poll(async () => (await indicator()).duration).toBeLessThan(0.01)
+  expect((await indicator()).x).toBe(0)
+})
+
 test('short dashboard summaries keep entire number and label lines visible', async ({ page }) => {
   await page.setViewportSize({ width: 812, height: 375 })
   await page.goto('/')
@@ -1960,6 +1995,26 @@ test('reduced motion keeps the focus clock legible and the switch immediately op
   await expect(toggle).toBeChecked()
   await toggle.press('Space')
   await expect(toggle).not.toBeChecked()
+})
+
+test('calendar reminder thumb changes sides without motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/calendar')
+  const toggle = page.locator('.day-notes__head .fg-switch')
+  const thumb = toggle.locator(':scope > span').first()
+  const offset = () => thumb.evaluate(el =>
+    el.getBoundingClientRect().left - el.parentElement!.getBoundingClientRect().left,
+  )
+  await expect(toggle).toBeVisible()
+  const before = await offset()
+  const wasChecked = await toggle.isChecked()
+  await toggle.press('Space')
+  await expect(toggle).toBeChecked({ checked: !wasChecked })
+  await expect.poll(async () => Math.abs((await offset()) - before)).toBeGreaterThan(12)
+  expect(await thumb.evaluate(el => parseFloat(getComputedStyle(el).transitionDuration))).toBeLessThan(0.01)
+  await toggle.press('Space')
+  await expect.poll(offset).toBeCloseTo(before, 0)
 })
 
 test('landscape focus keeps the goal away from the mode picker and key actions in view', async ({ page }) => {

@@ -207,8 +207,6 @@ load from Google with a system-font fallback offline.
   ::before,
   ::after {
     box-sizing: border-box;
-    transition: none var(--tt-transition-duration-default)
-      var(--tt-transition-easing-default);
   }
 }
 

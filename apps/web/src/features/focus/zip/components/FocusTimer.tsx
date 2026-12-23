@@ -333,6 +333,7 @@ function DailyGoalRing({
   completedMinutes: number;
   goalMinutes: number;
 }) {
+  const { reduceMotion } = useMotionPreference();
   const progress = Math.min(1, completedMinutes / goalMinutes);
   const radius = 28;
   const circumference = 2 * Math.PI * radius;
@@ -360,9 +361,9 @@ function DailyGoalRing({
           strokeWidth={3}
           strokeLinecap="round"
           strokeDasharray={circumference}
-          initial={{ strokeDashoffset: circumference }}
+          initial={reduceMotion ? false : { strokeDashoffset: circumference }}
           animate={{ strokeDashoffset }}
-          transition={{ duration: 1.2, ease: EASE.emphasized }}
+          transition={{ duration: reduceMotion ? 0 : 1.2, ease: EASE.emphasized }}
         />
       </svg>
       <div className="flex flex-col items-center z-10">
@@ -386,6 +387,7 @@ export function FocusTimer({
 }) {
   const { t, language } = useI18n()
   const { requireAuth } = useAuthGate()
+  const { reduceMotion } = useMotionPreference()
   const { state: timerState, start, pause, resume, reset, setDuration } = useSharedFocusTimer({ defaultDurationMinutes: 25 })
   // One setting with Settings › 体验 › 专注完成提示音.
   const { focusCompletionSoundEnabled: completionSound, setFocusCompletionSoundEnabled: setCompletionSound } = usePreferences();
@@ -552,9 +554,9 @@ export function FocusTimer({
             <>
               <div className="fixed inset-0 z-40" onClick={() => setShowShortcuts(false)} />
               <motion.div
-                initial={{ opacity: 0, y: 4, scale: 0.97 }}
+                initial={reduceMotion ? false : { opacity: 0, y: 4, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                exit={reduceMotion ? undefined : { opacity: 0, y: 4, scale: 0.97 }}
                 className="absolute top-full right-0 mt-2 z-50 rounded-xl p-4 w-[min(258px,75vw)]"
                 style={{
                   background: "var(--paper-raised)",
@@ -611,7 +613,7 @@ export function FocusTimer({
         {/* Status label */}
         <motion.div
           key={starting ? "starting" : status}
-          initial={{ opacity: 0, y: -4 }}
+          initial={reduceMotion ? false : { opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
           className="focus-status flex items-center gap-2 mb-6"
         >
@@ -796,10 +798,10 @@ export function FocusTimer({
           <AnimatePresence mode="wait">
             <motion.div
               key={quoteIndex}
-              initial={{ opacity: 0, y: 6 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.5 }}
+              transition={{ duration: reduceMotion ? 0 : 0.5 }}
             >
               <p
                 className="text-label text-[var(--text-secondary)]"
