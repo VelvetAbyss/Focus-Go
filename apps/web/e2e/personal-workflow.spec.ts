@@ -43,7 +43,7 @@ test('personal workflow stays connected with a realistic local dataset', async (
   const captureStartedAt = Date.now()
   acted(); await page.keyboard.press('ControlOrMeta+K')
   acted(); await page.locator('.command-palette__input-row input').fill(taskTitle)
-  acted(); await page.getByRole('option', { name: new RegExp(`Create task ${taskTitle}`) }).click()
+  acted(); await page.getByRole('option', { name: `Create task “${taskTitle}”`, exact: true }).click()
   await expect(page.locator('.task-card-shell').filter({ hasText: taskTitle })).toBeVisible()
   checkpoints.captureMs = Date.now() - captureStartedAt
 

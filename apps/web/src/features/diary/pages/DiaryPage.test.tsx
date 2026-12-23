@@ -172,6 +172,37 @@ describe('DiaryPage', () => {
     })
   })
 
+  it('does not create an entry for today while an older link is still loading', async () => {
+    let finish!: (rows: DiaryEntry[]) => void
+    diaryRepoMock.listActive.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    window.history.replaceState(null, '', '/diary?entry=older')
+    try {
+      render(<MemoryRouter initialEntries={['/diary?entry=older']}><DiaryPage /></MemoryRouter>)
+      const buttons = screen.getAllByRole('button', { name: /New entry/i })
+      for (const button of buttons) expect(button).toBeDisabled()
+      const [add] = buttons
+      const older = await diaryRepoMock.add({ dateKey: '2024-02-29', entryAt: now, tags: [], contentMd: 'Leap day' })
+      older.id = 'older'
+      finish([older])
+      await screen.findByTestId('diary-editor')
+      expect(add).toBeEnabled()
+      fireEvent.click(add)
+      await waitFor(() => expect(diaryRepoMock.add).toHaveBeenCalledTimes(2))
+      expect(diaryRepoMock.add.mock.calls[1][0].dateKey).toBe('2024-02-29')
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
+  it('counts only entries from the current week in the header', async () => {
+    await diaryRepoMock.add({ contentMd: 'Today', tags: [], dateKey: todayKey, entryAt: now })
+    const nextWeek = new Date(now)
+    nextWeek.setDate(nextWeek.getDate() + 7)
+    await diaryRepoMock.add({ contentMd: 'Next week', tags: [], dateKey: toDateKey(nextWeek), entryAt: now })
+    renderPage()
+    await waitFor(() => expect(screen.getByText('This week').parentElement).toHaveTextContent('This week1'))
+  })
+
   it('renders the day / week / month view switcher as tabs', async () => {
     renderPage()
     expect(screen.getByRole('tab', { name: /Day/i })).toHaveAttribute('aria-selected', 'true')
