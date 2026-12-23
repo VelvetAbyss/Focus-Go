@@ -38,8 +38,7 @@ import { useOpenRequest } from '../../../shared/navigation/openRequest'
 import '../notes.css'
 import Doodle from '../../../shared/ui/Doodle'
 import { rememberCurrentUserRecentCommandTarget } from '../../../shared/ui/recentCommandTargets'
-import { readReturnPath, withReturnPath } from '../../../shared/navigation/returnPath'
-import { buildNoteDetailRoute, buildTaskDetailRoute } from '../../../app/routes/routes'
+import { buildTaskRouteFromNote, readReturnPath } from '../../../shared/navigation/returnPath'
 
 const DEFAULT_APPEARANCE: NoteAppearanceSettings = {
   id: 'note_appearance',
@@ -819,7 +818,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       }
       emitTasksChanged('notes:create-linked-task')
       setTaskDraft(null)
-      navigate(withReturnPath(buildTaskDetailRoute(created.id), buildNoteDetailRoute(sourceId)))
+      navigate(buildTaskRouteFromNote(created.id, sourceId, returnPath))
     } catch {
       toast.push({ variant: 'error', title: t('notes.taskCreateFailed'), message: '' })
     } finally {

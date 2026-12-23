@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { diaryRepo } from '../../../data/repositories/diaryRepo'
 import type { DiaryEntry, WeatherSnapshot as DiaryWeatherSnapshot } from '../../../data/models/types'
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { readDiaryFont } from '../../../shared/prefs/preferences'
 import ActiveIndicator from '../../../shared/motion/ActiveIndicator'
+import { navigateTabs } from '../../../shared/ui/tabNavigation'
 import { SELECTED_TAB } from '../../../shared/motion/indicatorSelectors'
 import { diaryDisplayText } from '../diaryText'
 import { stripImageMarkdown } from '../../notes/model/noteStats'
@@ -79,26 +80,69 @@ function formatHeadlineDate(dateKey: string, locale: 'en' | 'zh'): string {
   }).format(date)
 }
 
-function formatDateLabel(dateKey: string, view: ViewMode, today: string): string {
-  if (view === 'day') {
-    if (dateKey === today) return '__TODAY__'
-    if (dateKey === addDays(today, -1)) return '__YESTERDAY__'
-    return dateKey
-  }
-  if (view === 'week') {
-    const s = startOfWeek(dateKey)
-    const e = endOfWeek(dateKey)
-    return `${s} – ${e}`
-  }
-  return dateKey.slice(0, 7)
+// Only a change of period should move the title. Changing the active entry
+// within a week leaves the title in place, including on history navigation.
+function DiaryPeriodLabel({ view, from, to, today }: {
+  view: ViewMode
+  from: string
+  to: string
+  today: string
+}) {
+  const { t, language } = useI18n()
+  const previous = useRef({ view, from })
+  const label = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const last = previous.current
+    previous.current = { view, from }
+    if (label.current && last.view === view && last.from !== from) {
+      label.current.dataset.direction = from > last.from ? 'next' : 'previous'
+    }
+  }, [from, view])
+
+  const title = useMemo(() => {
+    const region = language === 'zh' ? 'zh-CN' : 'en-US'
+    const start = new Date(`${from}T12:00:00`)
+    if (view === 'month') return start.toLocaleDateString(region, { year: 'numeric', month: 'long' })
+    if (view === 'day') {
+      if (from === today) return t('diary.today')
+      if (from === addDays(today, -1)) return t('diary.yesterday')
+      return start.toLocaleDateString(region, { year: 'numeric', month: 'short', day: 'numeric' })
+    }
+    const end = new Date(`${to}T12:00:00`)
+    const format = new Intl.DateTimeFormat(region, { month: 'short', day: 'numeric' })
+    const year = new Intl.DateTimeFormat(region, { year: 'numeric' })
+    const crossesYear = start.getFullYear() !== end.getFullYear()
+    return (
+      <>
+        <span className="diary-period-year">
+          {crossesYear ? `${year.format(start)} – ${year.format(end)}` : year.format(start)}
+        </span>
+        <span>{crossesYear || language === 'zh'
+          ? `${format.format(start)} – ${format.format(end)}`
+          : format.formatRange(start, end)}</span>
+      </>
+    )
+  }, [from, language, t, to, today, view])
+
+  return (
+    <span className="diary-page__period-label min-w-0 flex-1 text-center font-semibold" aria-live="polite" aria-atomic="true">
+      <span className="diary-period-title" key={view + from} ref={label}>{title}</span>
+    </span>
+  )
 }
 
-function navigatePeriod(dateKey: string, view: ViewMode, dir: -1 | 1): string {
+function preferredMonthDay(dateKey: string, params: URLSearchParams): number {
+  const day = Number(dateKey.slice(-2))
+  const anchor = Number(params.get('monthDay'))
+  return Number.isInteger(anchor) && anchor > day && anchor <= 31 && dateKey === endOfMonth(dateKey) ? anchor : day
+}
+
+function navigatePeriod(dateKey: string, view: ViewMode, dir: -1 | 1, preferredDay: number): string {
   if (view === 'day') return addDays(dateKey, dir)
   if (view === 'week') return addDays(dateKey, dir * 7)
   const [year, month] = dateKey.split('-').map(Number)
-  const d = new Date(year, month - 1 + dir, 1)
-  return toDateKey(d)
+  const lastDay = new Date(year, month + dir, 0).getDate()
+  return toDateKey(new Date(year, month - 1 + dir, Math.min(preferredDay, lastDay)))
 }
 
 function getRangeForView(dateKey: string, view: ViewMode): [string, string] {
@@ -180,7 +224,7 @@ function getLocalizedWeatherLabel(code: number, fallback: string, locale: 'en' |
 const DiaryPage = () => {
   const { t, language } = useI18n()
   const location = useLocation()
-  const [, setSearchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const locale = language
   const today = toDateKey()
   const [view, setView] = useState<ViewMode>(() => readView(new URLSearchParams(window.location.search).get('view')))
@@ -202,6 +246,8 @@ const DiaryPage = () => {
   const allEntriesRef = useRef<DiaryEntry[]>([])
   allEntriesRef.current = allEntries
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const linkedId = searchParams.get('entry')
+  const resolvingEntry = !!linkedId && selectedId !== linkedId
   // A previous day may be part of the newly selected week. Do not expose
   // a partial list as the whole period. Keep any active draft editable.
   // A backdated entry has today's creation time. Group by diary date first.
@@ -227,15 +273,26 @@ const DiaryPage = () => {
   const leaving = useRef(0)
   const replayed = useRef(new WeakSet<DiaryEdit>())
 
-  const writeDiaryUrl = useCallback((entryId: string | null, nextView: ViewMode, dateKey: string, replace = false) => {
+  const writeDiaryUrl = useCallback((entryId: string | null, nextView: ViewMode, dateKey: string, options: {
+    replace?: boolean
+    preferredDay?: number
+  } = {}) => {
     selectionRequestRef.current += 1
     const next = new URLSearchParams(window.location.search)
+    const preferredDay = options.preferredDay ?? (next.get('date') === dateKey ? preferredMonthDay(dateKey, next) : undefined)
     if (entryId) next.set('entry', entryId)
     else next.delete('entry')
     next.set('view', nextView)
     next.set('date', dateKey)
+    // Preserve the original day through short months, including back/forward
+    // and reload. Ordinary links and explicit selections need no extra state.
+    if (nextView === 'month' && preferredDay && preferredDay > Number(dateKey.slice(-2))) {
+      next.set('monthDay', String(preferredDay))
+    } else {
+      next.delete('monthDay')
+    }
     handledDiarySearchRef.current = `?${next.toString()}`
-    setSearchParams(next, { replace })
+    setSearchParams(next, { replace: options.replace })
   }, [setSearchParams])
 
   // Each editing session owns a separate journal slot. Stash before
@@ -359,14 +416,15 @@ const DiaryPage = () => {
     })
   }, [])
 
-  const selectEntry = useCallback(async (entry: DiaryEntry, syncUrl = true) => {
+  const selectEntry = useCallback(async (entry: DiaryEntry) => {
     if (selectedEntryRef.current?.id === entry.id) return
     const request = ++selectionRequestRef.current
     await flushSave(true)
     if (request !== selectionRequestRef.current) return
+    setSelectedDateKey(entry.dateKey)
     showEntry(entry)
-    if (syncUrl) writeDiaryUrl(entry.id, view, selectedDateKey)
-  }, [flushSave, selectedDateKey, showEntry, view, writeDiaryUrl])
+    writeDiaryUrl(entry.id, view, entry.dateKey)
+  }, [flushSave, showEntry, view, writeDiaryUrl])
 
   const applyDiarySearch = useCallback((search: string) => {
     handledDiarySearchRef.current = search
@@ -385,10 +443,8 @@ const DiaryPage = () => {
     let resolvedView = nextView
     if (entry) {
       const [from, to] = getRangeForView(nextDate, nextView)
-      if (entry.dateKey < from || entry.dateKey > to) {
-        resolvedView = 'day'
-        nextDate = entry.dateKey
-      }
+      if (entry.dateKey < from || entry.dateKey > to) resolvedView = 'day'
+      nextDate = entry.dateKey
     }
     setView(resolvedView)
     setSelectedDateKey(nextDate)
@@ -469,7 +525,7 @@ const DiaryPage = () => {
         if (copied) {
           setSelectedId(updated.id)
           setFocusEntryId(updated.id)
-          if (!leaving.current) writeDiaryUrl(updated.id, view, selectedDateKey, true)
+          if (!leaving.current) writeDiaryUrl(updated.id, view, selectedDateKey, { replace: true })
         }
       }
       allEntriesRevisionRef.current += 1
@@ -594,7 +650,7 @@ const DiaryPage = () => {
     if (id === selectedIdRef.current) {
       selectedEntryRef.current = null
       setSelectedId(null)
-      writeDiaryUrl(null, view, selectedDateKey, true)
+      writeDiaryUrl(null, view, selectedDateKey, { replace: true })
       setEditorValue({ contentMd: '', contentJson: null })
     }
     await diaryRepo.softDeleteById(id)
@@ -623,12 +679,11 @@ const DiaryPage = () => {
     // A blank entry (just created, nothing written yet) is not a diary day.
     const active = allEntries.filter((e) => !e.deletedAt && e.contentMd.trim())
     const weekStart = startOfWeek(today)
-    const monthStart = startOfMonth(today)
+    const weekEnd = endOfWeek(today)
     return {
       total: active.length,
       streak: calcStreak(active, today),
-      thisWeek: active.filter((e) => e.dateKey >= weekStart).length,
-      thisMonth: active.filter((e) => e.dateKey >= monthStart).length,
+      thisWeek: active.filter((e) => e.dateKey >= weekStart && e.dateKey <= weekEnd).length,
     }
   }, [allEntries, today])
 
@@ -639,22 +694,14 @@ const DiaryPage = () => {
     if (selectedEntryId) rememberCurrentUserRecentCommandTarget({ kind: 'diary', id: selectedEntryId })
   }, [selectedEntryId])
 
-  const handlePrev = () => {
+  const changePeriod = (dir: -1 | 1) => {
     void flushSave()
     selectedEntryRef.current = null
     setSelectedId(null)
-    const nextDate = navigatePeriod(selectedDateKey, view, -1)
+    const preferredDay = preferredMonthDay(selectedDateKey, searchParams)
+    const nextDate = navigatePeriod(selectedDateKey, view, dir, preferredDay)
     setSelectedDateKey(nextDate)
-    writeDiaryUrl(null, view, nextDate)
-  }
-
-  const handleNext = () => {
-    void flushSave()
-    selectedEntryRef.current = null
-    setSelectedId(null)
-    const nextDate = navigatePeriod(selectedDateKey, view, 1)
-    setSelectedDateKey(nextDate)
-    writeDiaryUrl(null, view, nextDate)
+    writeDiaryUrl(null, view, nextDate, { preferredDay })
   }
 
   const isAtToday = selectedDateKey >= today && view === 'day'
@@ -758,26 +805,28 @@ const DiaryPage = () => {
             <div className="space-y-2 pl-2 md:pl-4">
               <h2 className="diary-page__title text-foreground">{t('diary.title')}</h2>
             </div>
-            <div className="diary-page__view-switch" role="tablist" aria-label={t('diary.title')}>
-                <ActiveIndicator selector={SELECTED_TAB} />
-                {(['day', 'week', 'month'] as ViewMode[]).map((v) => (
-              <button
-                key={v}
-                type="button"
-                role="tab"
-                aria-selected={view === v}
-                className="diary-page__view-tab"
-                onClick={() => {
-                  void flushSave()
-                  selectedEntryRef.current = null
-                  setSelectedId(null)
-                  setView(v)
-                  writeDiaryUrl(null, v, selectedDateKey)
-                }}
-              >
-                {t(`diary.view.${v}` as const)}
-              </button>
-            ))}
+            <div className="diary-page__view-switch" role="tablist" aria-label={t('diary.views')} onKeyDown={navigateTabs}>
+              <ActiveIndicator selector={SELECTED_TAB} />
+              {(['day', 'week', 'month'] as ViewMode[]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === v}
+                  tabIndex={view === v ? 0 : -1}
+                  className="diary-page__view-tab"
+                  onClick={() => {
+                    if (view === v && !selectedId) return
+                    void flushSave()
+                    selectedEntryRef.current = null
+                    setSelectedId(null)
+                    setView(v)
+                    writeDiaryUrl(null, v, selectedDateKey)
+                  }}
+                >
+                  {t(`diary.view.${v}` as const)}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -794,6 +843,7 @@ const DiaryPage = () => {
               <button
                 type="button"
                 className="diary-page__new"
+                disabled={resolvingEntry}
                 onClick={handleNewEntry}
               >
                 <Plus size={15} />
@@ -813,20 +863,16 @@ const DiaryPage = () => {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handlePrev}
+                onClick={() => changePeriod(-1)}
                 className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 aria-label={t('diary.prevPeriod')}
               >
                 <ChevronLeft size={16} />
               </button>
-              <span className="diary-page__period-label flex-1 truncate text-center text-sm font-semibold text-[color:var(--text-primary)]">
-                {formatDateLabel(selectedDateKey, view, today)
-                  .replace('__TODAY__', t('diary.today'))
-                  .replace('__YESTERDAY__', t('diary.yesterday'))}
-              </span>
+              <DiaryPeriodLabel view={view} from={from} to={to} today={today} />
               <button
                 type="button"
-                onClick={handleNext}
+                onClick={() => changePeriod(1)}
                 disabled={isAtToday}
                 className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                 aria-label={t('diary.nextPeriod')}
@@ -1068,6 +1114,7 @@ const DiaryPage = () => {
               <button
                 type="button"
                 className="diary-page__secondary-cta mt-2"
+                disabled={resolvingEntry}
                 onClick={handleNewEntry}
               >
                 <Plus size={14} />

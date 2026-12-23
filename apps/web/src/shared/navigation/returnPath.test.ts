@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildNoteRouteWithReturn, readNoteReturnPath, readReturnPath, withReturnPath, withTaskContext } from './returnPath'
+import { buildNoteRouteWithReturn, buildTaskRouteFromNote, readNoteReturnPath, readReturnPath, withReturnPath, withTaskContext } from './returnPath'
 
 describe('return paths', () => {
   it('round-trips a project notes filter and task detail', () => {
@@ -17,6 +17,24 @@ describe('return paths', () => {
 
   it('falls back to the task detail when the source route cannot restore it', () => {
     expect(withTaskContext('/calendar', 't 1')).toBe('/tasks?task=t%201')
+  })
+
+  it('round-trips a task to its project note, falling back to the note for an oversized source', () => {
+    const project = '/projects/p1?tab=notes&q=Winter+train'
+    const noteFrom = (path: string | null) => readNoteReturnPath(new URL(buildTaskRouteFromNote('t1', 'n1', path), 'https://focusgo.local').search)
+    expect(noteFrom(project)).toBe(buildNoteRouteWithReturn('n1', project))
+    expect(noteFrom(project + encodeURIComponent('旅'.repeat(140)))).toBe('/note?note=n1')
+    expect(noteFrom(null)).toBe('/note?note=n1')
+  })
+
+  it('keeps the current task reachable when its encoded note history is too long', () => {
+    const project = '/projects/p1?tab=notes&q=' + encodeURIComponent('旅'.repeat(100))
+    const note = buildNoteRouteWithReturn('n1', project)
+    const task = withReturnPath('/tasks?task=t1', note)
+    expect(task.length).toBeGreaterThan(2048)
+    const path = withTaskContext(task, 't1')
+    expect(path).toBe('/tasks?task=t1')
+    expect(readReturnPath('?from=' + encodeURIComponent(path))).toBe(path)
   })
 
   it('returns from a task only to a selected note', () => {
