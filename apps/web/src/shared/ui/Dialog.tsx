@@ -19,40 +19,32 @@ const DIALOG_EXIT_MS = 360
 const Dialog = ({ open, title, onClose, children, panelClassName, contentClassName, panelStyle }: DialogProps) => {
   const [mounted, setMounted] = useState(false)
   const [visible, setVisible] = useState(false)
-  const exitTimeoutRef = useRef<number | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
+    const reduced = document.documentElement.dataset.motion === 'reduce' ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     if (open) {
-      if (exitTimeoutRef.current) {
-        clearTimeout(exitTimeoutRef.current)
-        exitTimeoutRef.current = null
+      setMounted(true)
+      if (reduced) {
+        setVisible(true)
+        return
       }
-      const mountFrame = window.requestAnimationFrame(() => {
-        setMounted(true)
-        window.requestAnimationFrame(() => {
-          setVisible(true)
-        })
+      let frame = window.requestAnimationFrame(() => {
+        frame = window.requestAnimationFrame(() => setVisible(true))
       })
-      return () => window.cancelAnimationFrame(mountFrame)
-    } else if (mounted) {
-      const hideFrame = window.requestAnimationFrame(() => {
-        setVisible(false)
-      })
-      exitTimeoutRef.current = window.setTimeout(() => {
-        setMounted(false)
-      }, DIALOG_EXIT_MS)
-      return () => window.cancelAnimationFrame(hideFrame)
+      return () => window.cancelAnimationFrame(frame)
     }
-  }, [open, mounted])
-
-  useEffect(() => {
-    return () => {
-      if (exitTimeoutRef.current) {
-        clearTimeout(exitTimeoutRef.current)
-      }
+    setVisible(false)
+    if (reduced) {
+      setMounted(false)
+      return
     }
-  }, [])
+    // A transition may be cancelled or never start. Reopening cancels this fallback.
+    if (!panelRef.current) return
+    const exit = window.setTimeout(() => setMounted(false), DIALOG_EXIT_MS)
+    return () => window.clearTimeout(exit)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -81,7 +73,7 @@ const Dialog = ({ open, title, onClose, children, panelClassName, contentClassNa
   }
 
   const dialog = (
-    <div className={`dialog ${visible ? 'dialog--visible' : ''}`}>
+    <div inert={!open} className={`dialog ${visible ? 'dialog--visible' : ''}`}>
       <div 
         className="dialog__backdrop" 
         onClick={handleBackdropClick}
@@ -91,6 +83,9 @@ const Dialog = ({ open, title, onClose, children, panelClassName, contentClassNa
         className={cn('dialog__panel', panelClassName)} 
         style={panelStyle}
         onClick={handlePanelClick}
+        onTransitionEnd={event => {
+          if (!open && event.currentTarget === event.target && event.propertyName === 'opacity') setMounted(false)
+        }}
         role="dialog"
         aria-modal="true"
         ref={panelRef}

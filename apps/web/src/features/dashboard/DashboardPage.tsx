@@ -12,7 +12,7 @@ import { dashboardRepo } from '../../data/repositories/dashboardRepo'
 import { getDashboardCards, type DashboardCard } from './registry'
 import { useDashboardGridEdit } from './useDashboardGridEdit'
 import type { DashboardLayoutItem } from '../../data/models/types'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import DashboardHeader, { type DashboardPage as DashboardPageKind } from './DashboardHeader'
 import HangingNotes from './hanging-notes/HangingNotes'
 import { appendViewWidget, readCustomViews, saveCustomViews, uniqueViewName, viewNameError, type CustomView } from './customViews'
@@ -52,8 +52,15 @@ const DashboardPage = () => {
   const zh = language === 'zh'
   const { canUse, openUpgradeModal } = usePremiumGate()
   const [views, setViews] = useState(readCustomViews)
-  const [selectedViewId, setSelectedViewId] = useState(() => new URLSearchParams(window.location.search).get('view') ?? '')
-  const [page, setPage] = useState<DashboardPageKind>(() => readCustomViews().some(view => view.id === new URLSearchParams(window.location.search).get('view')) ? 'custom' : initialDashboardPage())
+  const { state } = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [selectedViewId, setSelectedViewId] = useState(() => searchParams.get('view') ?? '')
+  const [page, setPage] = useState<DashboardPageKind>(() => {
+    if (views.some(view => view.id === selectedViewId)) return 'custom'
+    const saved = state?.dashboardDay === new Date().toDateString() && state.dashboardPage
+    if (saved === 'life' || saved === 'news' || saved === 'main') return saved
+    return initialDashboardPage()
+  })
   const [newView, setNewView] = useState<CustomView | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [editorSession, setEditorSession] = useState(0)
@@ -98,19 +105,20 @@ const DashboardPage = () => {
   const { width, containerRef, mounted } = useContainerWidth({ initialWidth: window.innerWidth })
   const isMobile = width < 1120
   const columns = isMobile ? 4 : 12
-  const [searchParams, setSearchParams] = useSearchParams()
   const [requestedLayoutEdit, setLayoutEdit] = useState(() => !readLayoutLocked())
   const layoutEdit = requestedLayoutEdit && !isMobile && page !== 'news'
   const fixedPage = page === 'main' || page === 'life' || page === 'news'
+  const previousPage = useRef(page)
   useEffect(() => {
-    setSearchParams(prev => {
-      const next = new URLSearchParams(prev)
-      if (page === 'custom' && !newView) next.set('view', selectedViewId)
-      else next.delete('view')
-      if (next.toString() === prev.toString()) return prev
-      return next
-    }, { replace: true })
-  }, [page, selectedViewId, newView, setSearchParams])
+    // Remember a tab switch in this history entry only. A fresh visit still uses autoPage.
+    const switched = previousPage.current !== page
+    previousPage.current = page
+    const next = new URLSearchParams(searchParams)
+    if (page === 'custom' && !newView) next.set('view', selectedViewId)
+    else next.delete('view')
+    if (!switched && next.toString() === searchParams.toString()) return
+    setSearchParams(next, { replace: true, state: fixedPage ? { dashboardPage: page, dashboardDay: new Date().toDateString() } : undefined })
+  }, [page, fixedPage, selectedViewId, newView, searchParams, setSearchParams])
   const widgetsPanelOpen = searchParams.get('widgetsPanel') === '1'
   const [hideTarget, setHideTarget] = useState<{ id: string; open: boolean } | null>(null)
   const [hideError, setHideError] = useState(false)
@@ -131,10 +139,14 @@ const DashboardPage = () => {
     }
     const next = !requestedLayoutEdit
     setLayoutEdit(next)
-    if (!next) setSearchParams(previous => { const params = new URLSearchParams(previous); params.delete('widgetsPanel'); return params })
+    if (!next && widgetsPanelOpen) {
+      const params = new URLSearchParams(searchParams)
+      params.delete('widgetsPanel')
+      setSearchParams(params, { replace: true, state })
+    }
     writeLayoutLocked(!next)
     void syncedPreferencesRepo.persistFromLocal()
-  }, [canUse, isMobile, openUpgradeModal, requestedLayoutEdit, setSearchParams])
+  }, [canUse, isMobile, openUpgradeModal, requestedLayoutEdit, searchParams, setSearchParams, state, widgetsPanelOpen])
 
   const toggleWidgetsPanel = useCallback(() => {
     if (!widgetsPanelOpen && !canUse('dashboard.extra-widgets').allowed) {
@@ -146,8 +158,8 @@ const DashboardPage = () => {
       if (widgetsPanelOpen) next.delete('widgetsPanel')
       else next.set('widgetsPanel', '1')
       return next
-    })
-  }, [canUse, openUpgradeModal, setSearchParams, widgetsPanelOpen])
+    }, { state })
+  }, [canUse, openUpgradeModal, setSearchParams, state, widgetsPanelOpen])
 
   useEffect(() => {
     const handleSyncedPreferencesUpdated = () => setLayoutEdit(!readLayoutLocked())
@@ -314,9 +326,16 @@ const DashboardPage = () => {
     if (!labsCatalog.some(item => item.featureKey === id && item.state === 'installed')) return
     symbolicAdding.current = true
     const next = appendCardToEnd(id, layout)
-    void persistLayout(next, hiddenCardIds.filter(key => key !== id)).then(() => {
+    const visible = next === layout && !hiddenCardIds.includes(id)
+    const saved = visible ? Promise.resolve() : persistLayout(next, hiddenCardIds.filter(key => key !== id))
+    void saved.then(() => {
       setPage('main')
-      setSearchParams(prev => { const params = new URLSearchParams(prev); params.delete('symbolicWidget'); return params }, { replace: true })
+      setSearchParams(prev => {
+        const params = new URLSearchParams(prev)
+        params.delete('symbolicWidget')
+        params.delete('view')
+        return params
+      }, { replace: true, state: { dashboardPage: 'main', dashboardDay: new Date().toDateString() } })
     }).catch(() => { setSymbolicError(zh ? '组件布局未能保存，请刷新后重试。' : 'Widget layout could not be saved. Refresh and retry.') })
   }, [searchParams, layoutLoaded, labsReady, labsCatalog, layout, hiddenCardIds, appendCardToEnd, persistLayout, setSearchParams, zh])
 

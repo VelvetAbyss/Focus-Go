@@ -10,6 +10,41 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
 })
 
+test('dashboard task tabs keep one moving indicator after editor styles load', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  const tabs = page.locator('.widget-todos__tabs')
+  await expect(tabs).toBeVisible()
+  await expect.poll(() => tabs.evaluate(el =>
+    getComputedStyle(el).getPropertyValue('--tt-transition-duration-default').trim(),
+  )).not.toBe('')
+  await expect(tabs.locator(':scope > :not([role="tab"])')).toHaveCount(0)
+  const indicator = () => tabs.evaluate(el => {
+    const style = getComputedStyle(el, '::after')
+    return {
+      property: style.transitionProperty,
+      duration: parseFloat(style.transitionDuration),
+      x: new DOMMatrixReadOnly(style.transform).m41,
+      width: parseFloat(style.width),
+    }
+  })
+  const start = await indicator()
+  expect(start.property).toBe('transform')
+  expect(start.duration).toBeGreaterThan(0)
+  await tabs.evaluate(el => el.addEventListener('transitionrun', event => {
+    if (event instanceof TransitionEvent && event.pseudoElement === '::after'
+      && event.propertyName === 'transform' && event.target === el) el.setAttribute('data-slide', 'started')
+  }))
+  await tabs.getByRole('tab').nth(1).click()
+  await expect(tabs).toHaveAttribute('data-slide', 'started')
+  await expect.poll(async () => (await indicator()).x).toBeCloseTo(start.width, 0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await tabs.getByRole('tab').first().click()
+  await expect.poll(async () => (await indicator()).duration).toBeLessThan(0.01)
+  expect((await indicator()).x).toBe(0)
+})
+
 test('short dashboard summaries keep entire number and label lines visible', async ({ page }) => {
   await page.setViewportSize({ width: 812, height: 375 })
   await page.goto('/')
@@ -1898,4 +1933,96 @@ test('project members keep the draft and return focus to save after a failed con
   await page.reload()
   await expect(member).toHaveCount(1)
   await expect(member).toContainText('Robin')
+})
+
+test('focus modes, duration carries and the train follow the same real session', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.addInitScript(() => localStorage.setItem('workbench.focus.completionSound.enabled', 'false'))
+  await page.goto('/focus')
+  const modes = page.locator('.focus-zip-timer__modes button')
+  const actions = page.locator('.focus-zip-timer__actions')
+  const clock = page.locator('.focus-zip-timer__digits')
+  const journey = page.locator('.focus-journey')
+  await modes.first().press('End')
+  await expect(modes.last()).toBeFocused()
+  await expect(clock).toHaveAttribute('aria-label', '90:00')
+  await actions.locator('[aria-haspopup=dialog]').click()
+  const plus = page.getByRole('button', { name: '+5 min' })
+  await plus.click()
+  await expect(clock).toHaveAttribute('aria-label', '95:00')
+  const before = await plus.evaluate(button => button.offsetLeft)
+  await plus.click()
+  await expect(clock).toHaveAttribute('aria-label', '100:00')
+  expect(await plus.evaluate(button => button.offsetLeft)).toBe(before)
+  await expect(clock.locator('[data-roll=up]')).toHaveCount(3)
+  await page.keyboard.press('Escape')
+  await modes.nth(2).click()
+  await expect(clock).toHaveAttribute('aria-label', '15:00')
+
+  const now = Date.now()
+  await page.clock.setFixedTime(new Date(now))
+  await actions.getByRole('button', { name: 'Start Focus' }).click()
+  await expect(journey).toHaveAttribute('data-phase', 'running')
+  await page.clock.setFixedTime(new Date(now + 300_000))
+  await expect(clock).toHaveAttribute('aria-label', '10:00')
+  await page.clock.setFixedTime(new Date(now + 301_000))
+  await expect(clock.locator('[data-roll=down]')).toHaveCount(4)
+  await expect(clock).toHaveAttribute('aria-label', '09:59')
+  await actions.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect(journey).toHaveAttribute('data-phase', 'paused')
+  await expect(journey.locator('#focus-rail-steam ellipse').first()).toHaveCSS('animation-play-state', 'paused')
+  await page.clock.setFixedTime(new Date(now + 451_000))
+  await actions.getByRole('button', { name: 'Resume', exact: true }).click()
+  await expect(journey).toHaveAttribute('data-phase', 'running')
+  await expect(clock).toHaveAttribute('aria-label', '09:59')
+  await page.clock.setFixedTime(new Date(now + 1_052_000))
+  await expect(journey).toHaveAttribute('data-phase', 'completed')
+  await expect(page.locator('.focus-arrival')).toBeVisible()
+})
+
+test('reduced motion keeps the focus clock legible and the switch immediately operable', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/focus')
+  const mode = page.locator('.focus-zip-timer__modes button').last()
+  await mode.click()
+  await expect(page.locator('.focus-zip-timer__digits')).toHaveText('90:00')
+  await expect(page.locator('.focus-digit')).toHaveCount(0)
+  await expect(page.locator('.focus-zip-timer__modes .ui-active-indicator')).toHaveCSS('transition-property', 'none')
+  await page.goto('/workspace/settings')
+  const toggle = page.getByRole('switch', { name: 'Dashboard follows working hours' })
+  await toggle.press('Space')
+  await expect(toggle).toBeChecked()
+  await toggle.press('Space')
+  await expect(toggle).not.toBeChecked()
+})
+
+test('calendar reminder thumb changes sides without motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/calendar')
+  const toggle = page.locator('.day-notes__head .fg-switch')
+  const thumb = toggle.locator(':scope > span').first()
+  const offset = () => thumb.evaluate(el =>
+    el.getBoundingClientRect().left - el.parentElement!.getBoundingClientRect().left,
+  )
+  await expect(toggle).toBeVisible()
+  const before = await offset()
+  const wasChecked = await toggle.isChecked()
+  await toggle.press('Space')
+  await expect(toggle).toBeChecked({ checked: !wasChecked })
+  await expect.poll(async () => Math.abs((await offset()) - before)).toBeGreaterThan(12)
+  expect(await thumb.evaluate(el => parseFloat(getComputedStyle(el).transitionDuration))).toBeLessThan(0.01)
+  await toggle.press('Space')
+  await expect.poll(offset).toBeCloseTo(before, 0)
+})
+
+test('landscape focus keeps the goal away from the mode picker and key actions in view', async ({ page }) => {
+  await page.setViewportSize({ width: 812, height: 375 })
+  await page.goto('/focus')
+  const start = page.locator('.focus-zip-timer__actions').getByRole('button', { name: 'Start Focus' })
+  await expect(start).toBeInViewport({ ratio: 0.98 })
+  const goal = await page.locator('.focus-zip-timer__goal').boundingBox()
+  const modes = await page.locator('.focus-zip-timer__modes').boundingBox()
+  expect(goal && modes && (goal.y >= modes.y + modes.height || modes.y >= goal.y + goal.height)).toBeTruthy()
 })

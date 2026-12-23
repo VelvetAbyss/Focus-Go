@@ -145,6 +145,20 @@ describe('DashboardPage onboarding', () => {
     cleanup()
   })
 
+  it('does not rewrite the layout when a linked widget is already visible', async () => {
+    labs.catalog = [{ featureKey: 'bazi', state: 'installed' }]
+    getMock.mockResolvedValue({
+      items: [{ key: 'tasks', x: 0, y: 0, w: 4, h: 4 }, { key: 'bazi', x: 4, y: 0, w: 4, h: 4 }],
+      hiddenCardIds: [],
+      layoutVersion: 1,
+    })
+    vi.mocked(dashboardRepo.upsert).mockClear()
+    renderDashboard(['/?symbolicWidget=bazi'])
+    expect(await screen.findByText('BaZi widget')).toBeInTheDocument()
+    expect(dashboardRepo.upsert).not.toHaveBeenCalled()
+    expect(getMock).toHaveBeenCalledTimes(1)
+  })
+
   it('only offers translation in widget management after Labs installation', async () => {
     const { unmount } = renderDashboard()
     await screen.findByText('Tasks card')

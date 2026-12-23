@@ -1,5 +1,5 @@
 import { useWidgetSummary } from '../dashboard/widgetPresentation'
-import { Link } from 'react-router-dom'
+import { WidgetLink } from '../symbolic/WidgetLink'
 import { SymbolicWidget } from '../symbolic/SymbolicWidget'
 import { useSymbolic, useSymbolicCopy, useSymbolicNow } from '../symbolic/useSymbolic'
 import { dailyReadingId } from '../symbolic/storage'
@@ -24,12 +24,12 @@ function TarotWidgetBody() {
      <h4>{entry?.revealed && card ? cardName(card, language) : text('今天我可以留意什么？','What can I pay attention to today?')}</h4>
      <p className="symbolic-widget__summary">{entry?.revealed && card ? report?.summary ?? cardMeaning(card, entry.reversed, language) : text('首次抽取后固定，当天不能重抽。','Your first draw is fixed for the day.')}</p>
     </div>
-    {!entry?.revealed && <Link className="tarot-widget-back" to="/tarot" aria-label={text('打开牌面','Open the card')}><TarotArt back/></Link>}
+    {!entry?.revealed && <WidgetLink entry="art" className="tarot-widget-back" to="/tarot" aria-label={text('打开牌面','Open the card')}><TarotArt back/></WidgetLink>}
     {entry?.revealed && card && <div className="tarot-widget-card"><TarotArt card={card} reversed={entry.reversed}/></div>}
    </div>
    {entry?.revealed && report?.dos[0] && <p className="symbolic-widget__note tarot-widget-practice">{text('今日实践：','Try today: ')}{report.dos[0]}</p>}
-   {!entry?.revealed && <Link className="symbolic-widget__draw" to="/tarot">{entry ? text('继续翻开今日牌','Reveal today’s card') : session ? text('继续选择今日牌','Continue your daily draw') : text('进入抽牌','Choose your card')}</Link>}
+   {!entry?.revealed && <WidgetLink className="symbolic-widget__draw" to="/tarot">{entry ? text('继续翻开今日牌','Reveal today’s card') : session ? text('继续选择今日牌','Continue your daily draw') : text('进入抽牌','Choose your card')}</WidgetLink>}
   </>}
-  <div className="symbolic-widget__bottom">{entry?.revealed && <span>{entry.reversed ? text('逆位','Reversed') : text('正位','Upright')}</span>}<Link to="/tarot#history">{text('查看记录 →','View history →')}</Link></div>
+  <div className="symbolic-widget__bottom">{entry?.revealed && <span>{entry.reversed ? text('逆位','Reversed') : text('正位','Upright')}</span>}<WidgetLink to="/tarot#history">{text('查看记录 →','View history →')}</WidgetLink></div>
  </div>
 }

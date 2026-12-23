@@ -30,3 +30,16 @@ describe('Dialog keyboard scope', () => {
     expect(close).toHaveBeenCalledTimes(1)
   })
 })
+
+it('makes a closing panel inert and cancels stale exits when it reopens', async () => {
+  const dialog = (open: boolean) => <Dialog open={open} onClose={() => {}}><button>Save</button></Dialog>
+  const { rerender } = render(dialog(true))
+  const panel = await screen.findByRole('dialog')
+  await waitFor(() => expect(panel.parentElement).toHaveClass('dialog--visible'))
+  rerender(dialog(false))
+  expect(panel.parentElement).toHaveAttribute('inert')
+  rerender(dialog(true))
+  fireEvent.transitionEnd(panel, { propertyName: 'opacity' })
+  expect(panel.parentElement).not.toHaveAttribute('inert')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+})

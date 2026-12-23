@@ -2,7 +2,7 @@
    Pencil is intention, ink is record. An open item is a dashed pencil circle;
    a done item is a filled ink circle with a paper check. Completing one is the
    app's single authored moment: pencil turns to ink on the standard 200ms
-   state transition. No stroke drawing, no bursts.
+   state transition. Reveal only the check, never animate the whole row.
 
    `.ink-mark` is the task mark (see shared/ui/InkMark.tsx). The dashboard
    to-do and subtask checkboxes (`.widget-plan-checkbox-*`) are restyled to the
@@ -238,4 +238,17 @@ html[data-motion='reduce'] .widget-plan-checkbox-wrap,
 html[data-motion='reduce'] .widget-todos__title-text,
 html[data-motion='reduce'] .task-popup-detail__subtask-title-input {
   transition: none;
+}
+
+/* A transition, not a mount animation: previously completed rows stay still. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) :is(.ink-mark__check, .widget-plan-checkbox-icon) path {
+    stroke-dasharray: 13;
+    stroke-dashoffset: 13;
+    transition: stroke-dashoffset var(--motion-swap) var(--ease-emphasized);
+  }
+
+  html:not([data-motion='reduce']) :is(.ink-mark[data-state='done'], .widget-plan-checkbox-wrap[data-checked='true']) svg path {
+    stroke-dashoffset: 0;
+  }
 }

@@ -1,0 +1,235 @@
+.focus-journey {
+  --far:#d8dcd3;
+  --middle:#acbcb2;
+  --pine:#536e62;
+  --leaf:#809786;
+  --wood:#395448;
+  --darkwood:#2c463e;
+  --water:#cedcda;
+  --sand:#e3dfce;
+  --light:#fbf0cf;
+  --rail:#4a514a;
+  --pier:#aca894;
+  --arches:#d1c9b6;
+  --sun-color:#df8150;
+  --train:#b34e31;
+  --car:#f6ead0;
+  --glass:#36494a;
+  --sky:#f3e6d4;
+  --smoke:#fffefa;
+  --star:#fff6d6;
+  position: relative;
+  width: min(100%, 520px);
+  margin: 4px auto 20px;
+  pointer-events: none;
+}
+
+html[data-theme='dark'] .focus-journey {
+  --far:#344453;
+  --middle:#3b5662;
+  --pine:#2a434b;
+  --leaf:#40606a;
+  --wood:#273f48;
+  --darkwood:#182e35;
+  --water:#455965;
+  --sand:#32434c;
+  --light:#86979d;
+  --rail:#1a2831;
+  --pier:#2b3b47;
+  --arches:#4b5b66;
+  --sun-color:#ffdfa1;
+  --train:#ca6e50;
+  --car:#a9a393;
+  --glass:#ffdb91;
+  --sky:#2d455b;
+  --smoke:#8ea4ad;
+}
+
+.focus-journey__scene {
+  overflow: hidden;
+  clip-path: inset(0 3% 4% round 100vmax);
+}
+
+.focus-journey svg { display: block; width: 100%; height: auto; }
+.focus-journey .rail-night,
+html[data-theme='dark'] .focus-journey .rail-day { opacity: 0; }
+html[data-theme='dark'] .focus-journey .rail-night { opacity: 1; }
+
+#focus-rail-train { transform: translate(var(--train-x), 113px); }
+#focus-rail-steam { transform: translate(182px, -32px); }
+#focus-rail-steam ellipse { opacity: 0; }
+
+/* Preserve a precise, quiet progress marker below the moving illustration. */
+.focus-journey__track {
+  margin: 5px auto 0;
+  width: 56%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--paper-sunken);
+}
+.focus-journey[data-phase='idle'] .focus-journey__track { visibility: hidden; }
+.focus-journey__track::after {
+  display: block;
+  content: '';
+  height: 100%;
+  border-radius: inherit;
+  transform-origin: left;
+  transform: scaleX(var(--progress));
+  background: var(--accent);
+}
+.focus-journey[data-phase='completed'] .focus-journey__track::after { background: var(--tone-done); }
+
+@container timer (max-width: 600px) {
+  .focus-journey svg { width: 115%; margin-left: -7.5%; }
+  .focus-journey { max-width: 390px; margin-bottom: 14px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .focus-journey :is(.rail-day, .rail-night, stop, #focus-rail-lamp, #focus-rail-coach) {
+    transition: opacity var(--motion-glide), stop-color var(--motion-glide), fill var(--motion-glide);
+  }
+  .focus-journey[data-moving] #focus-rail-train,
+  .focus-journey[data-moving] .focus-journey__track::after {
+    transition: transform 1s linear;
+  }
+  .focus-journey[data-started] #focus-rail-steam ellipse {
+    animation-name: focus-steam;
+    animation-duration: 3.2s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    animation-play-state: paused;
+  }
+  .focus-journey[data-moving] #focus-rail-steam ellipse { animation-play-state: running; }
+  .focus-journey[data-moving] #focus-rail-rod { animation: focus-wheel 1s linear infinite; }
+}
+
+@keyframes focus-steam {
+  0% { transform: translate(0, 0); opacity: .88; }
+  30% { transform: translate(-9px, -12px) scale(2); opacity: .69; }
+  65% { transform: translate(-34px, -25px) scale(3.3); opacity: .43; }
+  100% { transform: translate(-79px, -35px) scale(5, 4); opacity: 0; }
+}
+
+@keyframes focus-wheel {
+  from { transform: rotate(0deg) translateY(1.5px) rotate(0deg); }
+  to { transform: rotate(360deg) translateY(1.5px) rotate(-360deg); }
+}
+
+.focus-zip-timer__body { width: min(94%, 600px); }
+.focus-zip-timer__body .focus-zip-timer__digits { min-height: 1.06em; }
+.focus-zip-timer__actions button:has(.focus-command) { min-width: 9rem; }
+
+/* Keep all four modes in one row whenever their translated labels fit. */
+@container timer (min-width: 470px) and (max-width: 600px) {
+  .focus-shell .focus-zip-timer__body .focus-zip-timer__modes {
+    display: flex;
+    width: fit-content;
+    gap: 2px;
+  }
+}
+
+@container timer (max-width: 455px) {
+  .focus-shell .focus-zip-timer__body .focus-zip-timer__actions {
+    width: min(100%, 310px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 8px;
+  }
+  .focus-shell .focus-zip-timer__actions > button {
+    min-width: 0;
+    padding-inline: 6px;
+    justify-content: center;
+  }
+  .focus-zip-timer__actions > button:nth-child(3) { justify-self: end; }
+  .focus-zip-timer__actions > button:nth-child(4) { justify-self: start; }
+  .focus-shell .focus-zip-timer__body .focus-zip-timer__actions:has(> button:first-child .focus-command) {
+    grid-template-columns: minmax(0, 1fr) repeat(3, 40px);
+    gap: 5px;
+  }
+}
+
+/* On wider timers the daily goal is absolutely positioned. Reserve its line. */
+@container timer (min-width: 601px) {
+  .focus-shell .focus-zip-timer { height: auto; padding-block: 92px 22px; }
+}
+
+@media (max-height: 460px) {
+  @container timer (min-width: 601px) {
+    .focus-shell .focus-zip-timer { padding-block: 10px 18px; min-height: 0; }
+    .focus-shell .focus-zip-timer .focus-zip-timer__goal { order: 1; position: static; margin-top: 12px; }
+    .focus-shell .focus-zip-timer__shortcuts { top: 12px; right: 12px; }
+    .focus-zip-timer__body .focus-zip-timer__modes, .focus-zip-timer__body .focus-status { margin-bottom: 6px; }
+    .focus-journey { width: 310px; margin-block: 0 8px; }
+  }
+}
+
+@media (max-height: 650px) {
+  @container timer (max-width: 455px) {
+    .focus-shell .focus-zip-timer .focus-zip-timer__goal { margin-bottom: 12px; }
+    .focus-zip-timer__body .focus-zip-timer__modes { margin-bottom: 8px; }
+    .focus-zip-timer__body .focus-status { margin-bottom: 8px; }
+    .focus-journey { margin-block: 0 8px; }
+  }
+}
+.focus-zip-timer__modes {
+  --indicator-bg: var(--segmented-thumb);
+  --indicator-radius: 24px;
+  --indicator-shadow: var(--segmented-thumb-shadow);
+  background: var(--paper-sunken);
+  padding: 4px;
+  border-radius: 24px;
+}
+.focus-zip-timer__modes button {
+  color: var(--segmented-fg);
+  transition: color var(--motion-swap), opacity var(--motion-swap);
+}
+.focus-zip-timer__modes button[aria-pressed='true'] { color: var(--segmented-fg-active); }
+.focus-zip-timer__modes button:disabled[aria-pressed='false'] { opacity: .54; }
+
+.focus-duration-value {
+  width: 3ch;
+  flex-shrink: 0;
+  text-align: center;
+}
+.focus-digit {
+  position: relative;
+  display: inline-grid;
+  width: .54em;
+  height: 1.06em;
+  place-items: center;
+  overflow: hidden;
+}
+.focus-digit > span { display: grid; place-items: center; }
+.focus-command { display: inline-flex; gap: 9px; align-items: center; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .focus-command {
+    animation: focus-command-in var(--motion-swap) var(--ease-emphasized);
+  }
+  .focus-digit [data-roll] > span {
+    animation: focus-number-in var(--motion-digit) var(--ease-emphasized);
+  }
+  .focus-digit [data-roll] {
+    --step: .33em;
+  }
+  .focus-digit [data-roll='down'] { --step: -.33em; }
+  .focus-digit [data-roll]::before {
+    content: attr(data-previous);
+    position: absolute;
+    opacity: 0;
+    animation: focus-number-out var(--motion-swap) var(--ease-emphasized);
+  }
+}
+
+@keyframes focus-number-in {
+  from { translate: 0 var(--step); opacity: 0; }
+  to { translate: 0 0; opacity: 1; }
+}
+@keyframes focus-number-out {
+  from { translate: 0 0; opacity: 1; }
+  to { translate: 0 calc(-1 * var(--step)); opacity: 0; }
+}
+@keyframes focus-command-in {
+  from { transform: scale(.94) translateY(3px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}

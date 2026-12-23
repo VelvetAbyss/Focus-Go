@@ -5,6 +5,10 @@ import { usePreferences } from '../prefs/usePreferences'
 
 import type { Format, Trend, Value } from '@number-flow/react'
 
+// Keep all changing digits on the same beat, including carries such as 99 → 100.
+const slide = { duration: 325, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+const fade = { duration: 220, easing: 'ease-out' }
+
 export type AppNumberProps = {
   value: Value
   prefix?: string
@@ -31,11 +35,11 @@ export const AppNumber = ({
   title,
   ...aria
 }: AppNumberProps) => {
-  const { language, numberAnimationsEnabled } = usePreferences()
+  const { language, numberAnimationsEnabled, uiAnimationsEnabled } = usePreferences()
 
   const locales = useMemo<Intl.LocalesArgument>(() => (language === 'zh' ? 'zh-CN' : 'en-US'), [language])
 
-  const flowAnimated = numberAnimationsEnabled && animated
+  const flowAnimated = uiAnimationsEnabled && numberAnimationsEnabled && animated
 
   return (
     <NumberFlow
@@ -48,7 +52,10 @@ export const AppNumber = ({
       prefix={prefix}
       suffix={suffix}
       animated={flowAnimated}
-      respectMotionPreference={!numberAnimationsEnabled}
+      respectMotionPreference
+      transformTiming={slide}
+      spinTiming={slide}
+      opacityTiming={fade}
       trend={trend}
       {...aria}
     />

@@ -8,7 +8,7 @@ import { widgetTodoRepo } from '../../../data/repositories/widgetTodoRepo'
 import type { WidgetTodo, WidgetTodoScope } from '../../../data/models/types'
 import { useSyncDataRefresh } from '../../../data/sync/service'
 import AnimatedPlanCheckbox from '../../../shared/ui/AnimatedPlanCheckbox'
-import { triggerTabGroupSwitchAnimation, triggerTabPressAnimation } from '../../../shared/ui/tabPressAnimation'
+import { triggerTabPressAnimation } from '../../../shared/ui/tabPressAnimation'
 import { useHabitTracker } from '../../habits/hooks/useHabitTracker'
 import { todayDateKey } from '../../habits/model/dateKey'
 import { useI18n } from '../../../shared/i18n/useI18n'
@@ -818,7 +818,6 @@ const WidgetTodosCard = () => {
     >
       <div className="widget-todos-card">
         <div className="widget-todos__tabs tab-motion-group" role="tablist" aria-label={t('todo.scope')} style={tabMotionStyle}>
-          <span className="widget-todos__tab-indicator" aria-hidden />
           {scopes.map((scope) => {
             const alert = periodAlertsByScope[scope.key]
             return (
@@ -830,8 +829,7 @@ const WidgetTodosCard = () => {
                 className={`widget-todos__tab tab-motion-tab ${activeScope === scope.key ? 'is-active' : ''} ${alert ? `period-alert period-alert--${alert.level}` : ''}`}
                 title={alert ? t('todo.periodClosingAlert', { count: alert.count }) : undefined}
                 onClick={(event) => {
-                  triggerTabPressAnimation(event.currentTarget)
-                  triggerTabGroupSwitchAnimation(event.currentTarget)
+                  if (event.detail === 0) triggerTabPressAnimation(event.currentTarget)
                   setActiveScope(scope.key)
                 }}
               >
