@@ -17,6 +17,7 @@ import {
 import { authClient } from '../../config/authClient'
 import { getPlatform } from '../../platform'
 import DataSafetyNotice from './DataSafetyNotice'
+import { useSyncStatus } from '../../data/sync/service'
 import { prepareLocalDataRemoval } from '../../data/sync/safety'
 import { clearLocalUserData } from '../../data/sync/repository'
 import { useI18n } from '../../shared/i18n/useI18n'
@@ -378,6 +379,7 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
   const [activePanel, setActivePanel] = useState<ActivePanel>(null)
   const [exportState, setExportState] = useState<'idle' | 'exporting' | 'done'>('idle')
   const [showDataSafety, setShowDataSafety] = useState(false)
+  const syncing = useSyncStatus()?.status === 'syncing'
   const [accountAction, setAccountAction] = useState<'logout' | 'switch' | null>(null)
 
   const displayName = user?.name || user?.nickname || user?.email?.split('@')[0] || 'U'
@@ -657,8 +659,23 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
             <button type="button" onClick={() => changePanel('helpFeedback')}><HelpCircle size={16} />{t('auth.account.helpFeedback')}<ChevronRight size={14} /></button>
           </div>
           <div className="acct-section acct-section--footer"><div className="acct-footer-actions">
-            <button type="button" className="acct-footer-btn" onClick={handleSwitchAccount} disabled={accountAction !== null}>{accountAction === 'switch' ? '…' : t('auth.account.switchAccount')}</button>
-            <button type="button" className="acct-footer-btn acct-footer-btn--logout" onClick={handleLogout} disabled={accountAction !== null}><LogOut size={13} />{accountAction === 'logout' ? '…' : t('auth.signOut')}</button>
+            <button type="button" className="acct-footer-btn disabled:cursor-wait disabled:opacity-60"
+              onClick={handleSwitchAccount} disabled={accountAction !== null || syncing}
+              aria-label={t('auth.account.switchAccount')}
+              aria-describedby={syncing ? 'account-sync-state' : undefined}>
+              {accountAction === 'switch' ? '…' : t('auth.account.switchAccount')}
+              {syncing && (
+                <span id="account-sync-state" className="inline-flex items-center gap-1 text-xs">
+                  <Loader2 size={12} aria-hidden="true" className="motion-safe:animate-spin" />
+                  {t('settings.data.sync.status.syncing')}
+                </span>
+              )}
+            </button>
+            <button type="button" className="acct-footer-btn acct-footer-btn--logout disabled:cursor-wait disabled:opacity-60"
+              onClick={handleLogout} disabled={accountAction !== null || syncing}
+              aria-describedby={syncing ? 'account-sync-state' : undefined}>
+              <LogOut size={13} />{accountAction === 'logout' ? '…' : t('auth.signOut')}
+            </button>
           </div></div>
         </>}
       </div>

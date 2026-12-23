@@ -1559,3 +1559,47 @@ test('data safety: switching accounts leaves a usable outbox and private conflic
     expect(await inspect(second, 'Second draft')).not.toBe(firstId)
   } finally { await context.close() }
 })
+
+test('data safety: account actions wait for a live sync without queuing a sign-out', async ({ browser }) => {
+  test.setTimeout(90000)
+  const cookie = await authRequest('sign-up/email', {
+    name: 'Sync Test', email: `busy-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234',
+  })
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addCookies([cookie])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    await page.goto('/workspace/settings?section=data')
+    await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    await page.locator('.sidebar-user-panel').click()
+    const dialog = page.getByRole('dialog')
+    const change = dialog.getByRole('button', { name: 'Switch Account', exact: true })
+    const logout = dialog.getByRole('button', { name: 'Sign out', exact: true })
+    await expect(change).toBeEnabled()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let pulling = false
+    await page.route('**/sync/rxdb/pull', async route => {
+      if (route.request().method() === 'POST') {
+        pulling = true
+        await gate
+      }
+      await route.continue()
+    })
+    try {
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect.poll(() => pulling, { timeout: 5000 }).toBe(true)
+      await expect(change).toBeDisabled({ timeout: 2000 })
+      await expect(logout).toBeDisabled()
+      await expect(change).toHaveAccessibleDescription('Syncing')
+      await expect(logout).toHaveAccessibleDescription('Syncing')
+      await change.evaluate(button => (button as HTMLButtonElement).click())
+    } finally { release() }
+    await expect(change).toBeEnabled()
+    await expect(logout).toBeEnabled()
+    await expect(change).not.toContainText('Syncing')
+    await expect(dialog.getByTestId('data-safety-notice')).toHaveCount(0)
+    expect(await page.evaluate(() => Boolean(localStorage.getItem('focusgo:local-account-owner')))).toBe(true)
+  } finally { await context.close() }
+})
