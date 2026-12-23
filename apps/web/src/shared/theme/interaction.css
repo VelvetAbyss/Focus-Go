@@ -89,3 +89,51 @@ html[data-motion='reduce'] *::after {
   transition-delay: 0ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Interruptible state transitions. A rapid reversal starts at the visible position. */
+.fg-switch {
+  transition: background-color var(--motion-swap) var(--ease-standard);
+}
+
+.fg-switch > span {
+  transition: translate var(--motion-duration-slow) var(--ease-switch),
+              transform var(--motion-duration-slow) var(--ease-switch);
+}
+
+/* Leave the label and focus target intact while an actual request is pending. */
+:where(.fg-action[aria-busy]) { position: relative; }
+.fg-action[aria-busy='true'] { cursor: progress; }
+.fg-action[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 20%;
+  width: 60%;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .65;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .fg-action[aria-busy='true']::after {
+    animation: fg-pending var(--motion-spin-duration) ease-in-out 150ms infinite alternate both;
+  }
+
+  html:not([data-motion='reduce']) :is(.toast--success .toast__icon, .focus-arrival) path {
+    animation: fg-draw-check var(--motion-glide) var(--ease-emphasized) both;
+    stroke-dasharray: 32;
+  }
+}
+
+@keyframes fg-pending {
+  from { transform: translateX(-33%) scaleX(.34); }
+  50% { transform: scaleX(.64); }
+  to { transform: translateX(33%) scaleX(.34); }
+}
+
+@keyframes fg-draw-check {
+  from { stroke-dashoffset: 32; }
+  to { stroke-dashoffset: 0; }
+}

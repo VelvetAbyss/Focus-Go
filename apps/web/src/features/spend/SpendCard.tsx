@@ -18,7 +18,7 @@ import { readSpendSummaryCurrency, spendPreferenceScope, writeSpendSummaryCurren
 import { renderSpendIcon } from './spendIcons'
 import { Trash2 } from 'lucide-react'
 import AnimatedScrollList from '../../shared/ui/AnimatedScrollList'
-import { triggerTabGroupSwitchAnimation, triggerTabPressAnimation } from '../../shared/ui/tabPressAnimation'
+import { triggerTabPressAnimation } from '../../shared/ui/tabPressAnimation'
 import { DiscoveryEmptyState } from '../../shared/ui/EmptyState'
 import SpendDetail from './SpendDetail'
 import { getSpendCategoryOptions } from './spendCategories'
@@ -267,8 +267,7 @@ const SpendCard = () => {
               aria-selected={view === tab.key}
               className={`spend-fg__tab tab-motion-tab ${view === tab.key ? 'is-active' : ''}`}
               onClick={(event) => {
-                triggerTabPressAnimation(event.currentTarget)
-                triggerTabGroupSwitchAnimation(event.currentTarget)
+                if (event.detail === 0) triggerTabPressAnimation(event.currentTarget)
                 setView(tab.key)
               }}
             >

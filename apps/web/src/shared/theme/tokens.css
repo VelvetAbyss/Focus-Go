@@ -85,6 +85,11 @@
   --motion-duration-medium: 280ms;
   --motion-duration-slow: 360ms;
   --motion-duration-slower: 560ms;
+  /* State changes from the focus timer: labels, traveling selection and switch thumb. */
+  --motion-swap: 220ms;
+  --motion-glide: 430ms;
+  --motion-digit: 325ms;
+  --ease-switch: cubic-bezier(0.34, 1.35, 0.64, 1);
   --motion-shift-xs: 4px;
   --motion-shift-sm: 8px;
   --motion-shift-md: 14px;
@@ -164,6 +169,9 @@ html[data-motion='reduce'] {
   --motion-duration-medium: 1ms;
   --motion-duration-slow: 1ms;
   --motion-duration-slower: 1ms;
+  --motion-swap: 1ms;
+  --motion-glide: 1ms;
+  --motion-digit: 1ms;
   --motion-shift-xs: 0px;
   --motion-shift-sm: 0px;
   --motion-shift-md: 0px;

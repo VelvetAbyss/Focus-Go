@@ -19,3 +19,18 @@
 @media(max-width:850px){.astro-layout{grid-template-columns:1fr}.astro-wheel{max-width:510px}.astro-interpretation{padding:22px 0 0;border-left:0;border-top:1px solid var(--symbolic-rule)}.astro-planet-picker{margin-bottom:12px}.astro-large-symbol{float:left;margin:0 18px 0 0}.symbolic-two-columns{gap:25px}.bazi-chart-grid{grid-template-columns:145px minmax(0,1fr)}.bazi-pillar{padding-inline:4px}.bazi-pillar dl{font-size:11px}.tarot-library{gap:24px}.tarot-library article{grid-template-columns:65px minmax(0,1fr);gap:13px}}
 @media(max-width:600px){.symbolic-page{padding:24px 16px}.symbolic-heading{display:block}.symbolic-actions{flex-direction:row;justify-content:flex-start;margin-top:21px}.symbolic-breadcrumb{margin-bottom:20px}.symbolic-tabs{gap:23px}.symbolic-profile-line{gap:7px 15px}.symbolic-profile-line span:last-child{margin-left:0}.symbolic-form{padding:20px 15px}.symbolic-form-grid{grid-template-columns:1fr}.symbolic-page h2{font-size:22px}.symbolic-page input:not([type=checkbox]),.symbolic-page textarea,.symbolic-page select{font-size:16px}.symbolic-two-columns{grid-template-columns:1fr;gap:0}.bazi-chart-grid{grid-template-columns:1fr}.bazi-daymaster{border-right:0;border-bottom:1px solid var(--symbolic-rule);display:grid;grid-template-columns:90px 1fr;gap:0 18px;padding:20px 0}.bazi-daymaster>.symbolic-eyebrow{grid-column:1/-1}.bazi-master-character{grid-column:1;grid-row:2/4;margin:6px 0}.bazi-daymaster h2{margin-top:12px}.bazi-daymaster>p{margin:4px 0;max-width:none}.bazi-daymaster>.symbolic-note{grid-column:1/-1;margin-top:13px}.bazi-seal{display:none}.bazi-pillars{padding:15px 0}.bazi-pillar>strong{font-size:38px}.bazi-pillar{gap:5px}.bazi-cycle-track{grid-template-columns:repeat(2,minmax(0,1fr))}.symbolic-section-head{gap:12px}.astro-aspect-list{grid-template-columns:1fr}.astro-triad{gap:10px}.astro-triad strong{font-size:18px}.tarot-table{padding:22px 12px 18px}.tarot-table h2{font-size:21px}.tarot-spread{gap:12px}.tarot-slot{width:calc((100% - 24px)/3);gap:5px}.tarot-spread--single .tarot-slot{width:166px}.tarot-slot>strong{font-size:12px}.tarot-slot>small{font-size:11px}.tarot-library{grid-template-columns:1fr}.tarot-library article{grid-template-columns:80px minmax(0,1fr);gap:20px}.tarot-readings{grid-template-columns:1fr;gap:16px}.symbolic-page th,.symbolic-page td{padding:12px 9px}.symbolic-table-wrap{margin-inline:-5px}.symbolic-prose dd{overflow-wrap:anywhere}}
 @media(prefers-reduced-motion:reduce){.symbolic-page *{animation:none!important;transition:none!important}}
+
+.symbolic-breadcrumb a { min-width: 0; max-width: 55%; min-height: 32px; margin-block: -6px; }
+.symbolic-breadcrumb a svg { flex: none; transition: transform 160ms ease-out; }
+.symbolic-breadcrumb a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.symbolic-breadcrumb a:is(:hover, :focus-visible) { color: var(--symbolic-accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .symbolic-breadcrumb a:is(:hover, :focus-visible) svg { transform: translateX(-3px); }
+}
+
+.symbolic-tabs[data-active-indicator] button[aria-pressed=true] { border-bottom-color: transparent; }
+.symbolic-tabs > .ui-active-indicator {
+  --indicator-radius: 0;
+  background: linear-gradient(var(--symbolic-accent), var(--symbolic-accent)) bottom / 100% 2px no-repeat;
+  border: 0;
+}

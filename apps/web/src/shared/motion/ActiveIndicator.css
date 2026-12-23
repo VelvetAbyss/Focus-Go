@@ -27,11 +27,24 @@
   border: 1px solid var(--indicator-border, transparent);
   box-shadow: var(--indicator-shadow, none);
   box-sizing: border-box;
-  will-change: transform, width;
+  --indicator-duration: var(--motion-glide);
   transition:
-    transform var(--motion-duration-medium) var(--ease-emphasized),
-    width var(--motion-duration-medium) var(--ease-emphasized),
-    height var(--motion-duration-medium) var(--ease-emphasized),
+    transform var(--indicator-duration) var(--ease-emphasized),
+    width var(--indicator-duration) var(--ease-emphasized),
+    height var(--indicator-duration) var(--ease-emphasized),
     opacity var(--motion-duration-fast) var(--ease-standard),
     background-color var(--motion-duration-base) var(--ease-standard);
+}
+
+/* A pointer can cross many sidebar rows in quick succession. */
+.focus-sidebar__nav > .ui-active-indicator {
+  --indicator-duration: var(--motion-duration-medium);
+}
+
+html[data-motion='reduce'] .ui-active-indicator {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-active-indicator { transition: none; }
 }

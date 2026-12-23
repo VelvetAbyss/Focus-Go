@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Play,
@@ -28,6 +28,10 @@ import { useAuthGate } from "../../../auth/AuthGateContext";
 import { usePreferences } from "../../../../shared/prefs/usePreferences";
 import { useMotionPreference } from "../../../../shared/prefs/useMotionPreference";
 import { setFocusTaskId, useFocusTask } from "../../focusTask";
+import ActiveIndicator from '../../../../shared/motion/ActiveIndicator'
+import { PRESSED_BUTTON } from '../../../../shared/motion/indicatorSelectors'
+import { AppNumber } from '../../../../shared/ui/AppNumber'
+import { FocusJourney } from './FocusJourney'
 import { DURATION, EASE } from '../../../../shared/motion/tokens'
 
 type TimerStatus = "idle" | "running" | "paused" | "completed";
@@ -100,45 +104,25 @@ const quotesZh = [
   { text: "知之者不如好之者，好之者不如乐之者。", author: "《论语》" },
 ];
 
-function RollingDigit({ digit, prevDigit }: { digit: string; prevDigit: string }) {
-  return (
-    // Source Serif 4 tabular figures are 0.5em wide; the slot adds a hair of air.
-    <div className="relative overflow-hidden" style={{ width: "0.54em", height: "1em" }}>
-      <AnimatePresence mode="popLayout">
-        <motion.span
-          key={digit}
-          initial={{ y: digit > prevDigit ? "100%" : "-100%", opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: digit > prevDigit ? "-100%" : "100%", opacity: 0 }}
-          transition={{ type: "spring", stiffness: 200, damping: 25 }}
-          className="absolute inset-0 flex items-center justify-center"
-          style={{ fontVariantNumeric: 'var(--num-features)' }}
-        >
-          {digit}
-        </motion.span>
-      </AnimatePresence>
-    </div>
-  );
-}
+const formatTime = (seconds: number) =>
+  `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 
 function TimerDisplay({ time }: { time: number }) {
-  const { reduceMotion } = useMotionPreference();
-  const minutes = Math.floor(time / 60);
-  const seconds = time % 60;
-  const timeStr = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  const prevRef = useRef(timeStr);
+  const { reduceMotion } = useMotionPreference()
+  const { numberAnimationsEnabled } = usePreferences()
+  const timeStr = formatTime(time)
+  const [clock, setClock] = useState({ time, previous: time })
+  if (clock.time !== time) setClock({ time, previous: clock.time })
 
-  useEffect(() => {
-    prevRef.current = timeStr;
-  });
-
-  const prev = prevRef.current;
-  const chars = timeStr.split("");
-  const prevChars = prev.split("");
+  // Align from the seconds end. Every carry rolls in the same direction, even 10:00 → 09:59.
+  const previous = formatTime(clock.previous).padStart(timeStr.length).slice(-timeStr.length)
+  const direction = time > clock.previous ? 'up' : 'down'
 
   return (
     <div className="flex items-center justify-center select-none">
       <div
+        role="timer"
+        aria-label={timeStr}
         className="focus-zip-timer__digits flex items-center tracking-[-0.01em]"
         style={{
           fontFamily: 'var(--font-numeral)',
@@ -149,15 +133,17 @@ function TimerDisplay({ time }: { time: number }) {
           lineHeight: 1,
         }}
       >
-        {reduceMotion ? timeStr : chars.map((char, i) =>
-          char === ":" ? (
-            <span key="colon" className="focus-zip-timer__colon mx-1">
-              :
+        {reduceMotion || !numberAnimationsEnabled ? timeStr : Array.from(timeStr, (char, i) => {
+          if (char === ':') return <span key="colon" aria-hidden="true" className="focus-zip-timer__colon mx-1">:</span>
+          const changed = previous[i] !== char
+          return (
+            <span key={timeStr.length - i} aria-hidden="true" className="focus-digit">
+              <span key={char} data-roll={changed ? direction : undefined} data-previous={changed ? previous[i] : undefined}>
+                <span>{char}</span>
+              </span>
             </span>
-          ) : (
-            <RollingDigit key={`d${i}`} digit={char} prevDigit={prevChars[i] || char} />
           )
-        )}
+        })}
       </div>
     </div>
   );
@@ -201,10 +187,10 @@ function DurationPicker({
           <ChevronDown size={15} className="text-[var(--text-secondary)]" />
         </motion.button>
         <span
-          className="text-[1.8rem]"
+          className="focus-duration-value text-[1.8rem]"
           style={{ fontFamily: 'var(--font-numeral)', fontVariantNumeric: 'var(--num-features)', color: "var(--text-primary)" }}
         >
-          {value}
+          <AppNumber value={value} />
         </span>
         <span className="text-label text-[var(--text-secondary)] -ml-1">{minLabel}</span>
         <motion.button
@@ -480,6 +466,20 @@ export function FocusTimer({
     await reset();
   };
 
+  const chooseMode = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (modeLocked || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+    const index = buttons.indexOf(event.target as HTMLButtonElement)
+    if (index < 0) return
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+      step ? (index + step + buttons.length) % buttons.length : -1
+    if (next < 0) return
+    event.preventDefault()
+    buttons[next].focus()
+    if (next !== index || buttons[next].getAttribute('aria-pressed') !== 'true') buttons[next].click()
+  }
+
   const handleDurationChange = async (mins: number) => {
     await setDuration(mins);
   };
@@ -591,23 +591,16 @@ export function FocusTimer({
       {/* Timer Area */}
       <div inert={showBreathing} className="focus-zip-timer__body relative z-10 flex flex-col items-center">
         {/* Focus Mode Selector */}
-        <div className="focus-zip-timer__modes flex items-center gap-1.5 mb-4">
-          {focusModes.filter(mode => !modeLocked || mode.id === selectedMode.id).map((mode) => (
+        <div className="focus-zip-timer__modes flex items-center gap-1.5 mb-4" onKeyDown={chooseMode}>
+          <ActiveIndicator selector={PRESSED_BUTTON} />
+          {focusModes.map((mode) => (
             <motion.button
               key={mode.id}
               whileTap={{ scale: 0.96 }}
               onClick={() => void handleDurationChange(mode.duration)}
               disabled={modeLocked}
               aria-pressed={selectedMode.id === mode.id}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl cursor-pointer transition-all"
-              style={{
-                // One selection style app-wide (DESIGN.md › Selection): a raised thumb, ink label.
-                background: selectedMode.id === mode.id ? "var(--segmented-thumb)" : "transparent",
-                boxShadow: selectedMode.id === mode.id ? "var(--segmented-thumb-shadow)" : "none",
-                border: "1px solid transparent",
-                color: selectedMode.id === mode.id ? "var(--segmented-fg-active)" : "var(--segmented-fg)",
-                opacity: modeLocked && selectedMode.id !== mode.id ? 0.5 : 1,
-              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl cursor-pointer disabled:cursor-default"
             >
               {mode.icon}
               <span className="text-meta">{t(mode.nameKey)}</span>
@@ -617,15 +610,15 @@ export function FocusTimer({
 
         {/* Status label */}
         <motion.div
-          key={status}
-          initial={{ opacity: 0, y: -6 }}
+          key={starting ? "starting" : status}
+          initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex items-center gap-2 mb-6"
+          className="focus-status flex items-center gap-2 mb-6"
         >
           {starting ? (
             <Hourglass size={13} className="text-[color:var(--accent)]" />
           ) : status === "completed" ? (
-            <CheckCircle2 size={13} className="text-tone-done" />
+            <CheckCircle2 size={16} className="focus-arrival text-tone-done" />
           ) : status === "running" ? (
             <Zap size={13} className="text-[color:var(--accent)]" />
           ) : (
@@ -666,21 +659,7 @@ export function FocusTimer({
         {/* Timer digits */}
         <TimerDisplay time={timeLeft} />
 
-        {/* Progress line */}
-        <div
-          className="w-56 h-[2px] mt-7 mb-8 rounded-full overflow-hidden"
-          style={{ background: "color-mix(in srgb, var(--text-primary) 4%, transparent)" }}
-        >
-          <motion.div
-            className="h-full rounded-full"
-            style={{
-              background:
-                status === "completed" ? "var(--tone-done)" : "var(--accent)",
-            }}
-            animate={{ width: `${progress * 100}%` }}
-            transition={{ duration: 0.5, ease: EASE.emphasized }}
-          />
-        </div>
+        <FocusJourney phase={status} progress={progress} />
 
         {/* Actions */}
         <div className="focus-zip-timer__actions flex items-center gap-2.5">
@@ -718,8 +697,10 @@ export function FocusTimer({
                 className="px-7 py-2.5 rounded-full flex items-center gap-2.5 cursor-pointer"
                 style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
               >
-                {starting ? <Hourglass size={15} /> : <Play size={15} />}
-                <span className="text-ui tracking-[0.02em]">{t(starting ? "focus.starting" : "focus.startFocus")}</span>
+                <span key={starting ? 'starting' : 'ready'} className="focus-command text-ui tracking-[0.02em]">
+                  {starting ? <Hourglass size={15} /> : <Play size={15} />}
+                  {t(starting ? "focus.starting" : "focus.startFocus")}
+                </span>
               </motion.button>
             </>
           ) : (
@@ -732,17 +713,10 @@ export function FocusTimer({
                 className="px-6 py-2.5 rounded-full flex items-center gap-2 cursor-pointer"
                 style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
               >
-                {status === "running" ? (
-                  <>
-                    <Pause size={15} />
-                    <span className="text-ui">{t("focus.pause")}</span>
-                  </>
-                ) : (
-                  <>
-                    <Play size={15} />
-                    <span className="text-ui">{t("focus.resume")}</span>
-                  </>
-                )}
+                <span key={status} className="focus-command text-ui">
+                  {status === 'running' ? <Pause size={15} /> : <Play size={15} />}
+                  {t(status === 'running' ? 'focus.pause' : 'focus.resume')}
+                </span>
               </motion.button>
               <motion.button
                 key="reset"

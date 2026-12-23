@@ -12,7 +12,7 @@ import { diaryRepo } from '../../data/repositories/diaryRepo'
 import type { DiaryEntry } from '../../data/models/types'
 import { toDateKey } from '../../shared/utils/time'
 import AnimatedScrollList from '../../shared/ui/AnimatedScrollList'
-import { triggerTabGroupSwitchAnimation, triggerTabPressAnimation } from '../../shared/ui/tabPressAnimation'
+import { triggerTabPressAnimation } from '../../shared/ui/tabPressAnimation'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { DiscoveryEmptyState } from '../../shared/ui/EmptyState'
 import './diary.css'
@@ -482,8 +482,7 @@ const DiaryPanel = ({ open, intent, onClose }: DiaryPanelProps) => {
                   aria-selected={view === tab.key}
                   className={`diary-fg__tab tab-motion-tab ${view === tab.key ? 'is-active' : ''}`}
                   onClick={(event) => {
-                    triggerTabPressAnimation(event.currentTarget)
-                    triggerTabGroupSwitchAnimation(event.currentTarget)
+                    if (event.detail === 0) triggerTabPressAnimation(event.currentTarget)
                     void requestIntent({ type: 'setView', view: tab.key })
                   }}
                 >

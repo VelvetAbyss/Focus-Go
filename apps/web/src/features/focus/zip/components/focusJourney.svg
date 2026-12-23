@@ -1,0 +1,562 @@
+<svg aria-hidden="true" focusable="false" viewBox="0 0 820 190" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="focus-rail-dawn" x1="0" x2="0" y1="0" y2="1">
+<stop stop-color="var(--sky)" stop-opacity="0"/>
+<stop offset=".73" stop-color="var(--sky)"/>
+<stop offset="1" stop-color="var(--sky)" stop-opacity=".6"/>
+</linearGradient>
+ <path id="focus-rail-fir" d="M0 0l-2.5-1.2 1.8-1-2.4-.4 1.5-2-.45-.2L0-12l2.15 7.2-.8-.2 1.5 2.5-1.3-.2L3-.4z"/>
+ <g id="focus-rail-tree">
+<path d="M-.5 0V-20h1V0" fill="var(--rail)"/>
+<path d="M0-3C-10-3-7-18-4-26q0-6 4-8 3 1 4 7c4 10 5 23-4 24"/>
+<path d="M0-6L-1-23 0-21 1-30 1-4Z" fill="var(--darkwood)" opacity=".45"/>
+</g>
+ <g id="focus-rail-lamp">
+<path d="M0 0v-21q0-3 3-3h3" stroke="var(--rail)" stroke-width="1.6" fill="none"/>
+<path d="M3-21h6l-2-3H5z" fill="var(--rail)"/>
+<circle cx="6" cy="-20" r="1.8" fill="var(--glass)"/>
+<circle class="rail-night" cx="6" cy="-20" r="5" fill="#ffcd67" fill-opacity=".18"/>
+</g>
+ <g id="focus-rail-post">
+<path fill="none" stroke="var(--rail)" stroke-width="1.6" d="M0 1v-40m-7 6H8m-13-3v4m10-4v4M-6-28H6"/>
+</g>
+ <g id="focus-rail-coach">
+ <rect x="0" y="-19" width="66" height="15.5" rx="2" fill="var(--car)"/>
+ <path d="M-1-18q1-4 4-4h59q4 0 5 4Z" fill="#3c4543"/>
+ <path d="M0-9h66v6H0z" fill="var(--train)"/>
+<path d="M0-8h66" stroke="#f7d9a4" stroke-width=".8"/>
+ <path d="M1-3h65" stroke="#373d3b" stroke-width="2"/>
+ <path d="M5-2h13m30 0h13" stroke="#242e2d" stroke-width="4"/>
+<rect x="4" y="-16" width="4.8" height="5.4" rx=".65" fill="var(--glass)"/>
+<rect x="13" y="-16" width="4.8" height="5.4" rx=".65" fill="var(--glass)"/>
+<rect x="20" y="-16" width="4.8" height="5.4" rx=".65" fill="var(--glass)"/>
+<rect x="27" y="-16" width="4.8" height="5.4" rx=".65" fill="var(--glass)"/>
+<rect x="34" y="-16" width="4.8" height="5.4" rx=".65" fill="var(--glass)"/>
+<rect x="41" y="-16" width="4.8" height="5.4" rx=".65" fill="var(--glass)"/>
+<rect x="48" y="-16" width="4.8" height="5.4" rx=".65" fill="var(--glass)"/>
+<rect x="58" y="-16" width="4.8" height="5.4" rx=".65" fill="var(--glass)"/>
+<path d="M3-4v-13h7v13m46 0v-13h8v13" stroke="#403832" stroke-opacity=".62" stroke-width=".65" fill="none"/>
+</g>
+ <g id="focus-rail-locomotive">
+ <path d="M-2-3H58" stroke="#242f2d" stroke-width="3"/>
+<path d="M2-19v15h53V-9l-6-11H22v-7H2z" fill="var(--train)"/>
+ <path d="M0-25q1-4 4-4h17l4 4" fill="#34403f"/>
+<path d="M24-18h25l6 9-1 2H24z" fill="#31413f"/>
+ <path d="M5-23h6v7H5zm9 0h6v7h-6z" fill="var(--glass)"/>
+ <path d="M41-19v-5l-2-6h11l-2 6v5m-19 1v-4q1-3 5-2 2 1 2 3v3" fill="#343c39"/>
+ <path d="M40-28h9M4-11h18m2 1h30" stroke="#ecbb78" stroke-width="1.2"/>
+ <path d="M35-18v10M46-18v10" stroke="#7e8983"/>
+ <path d="M52-6h4l4 5h-6" fill="var(--train)"/>
+ <circle cx="52.7" cy="-14.5" r="2.1" fill="#ffdb88"/>
+ <path class="rail-night" d="M53-14.5l41-8v19z" fill="#ffdb88" fill-opacity=".16"/>
+<g transform="translate(9 -5)">
+<circle r="5" fill="#28302f"/>
+<circle r="3.5" stroke="#9e9a83" stroke-width=".8" fill="none"/>
+<circle r="1.2" fill="#cdb398"/>
+</g>
+<g transform="translate(24 -5)">
+<circle r="5" fill="#28302f"/>
+<circle r="3.5" stroke="#9e9a83" stroke-width=".8" fill="none"/>
+<circle r="1.2" fill="#cdb398"/>
+</g>
+<g transform="translate(39 -5)">
+<circle r="5" fill="#28302f"/>
+<circle r="3.5" stroke="#9e9a83" stroke-width=".8" fill="none"/>
+<circle r="1.2" fill="#cdb398"/>
+</g>
+<g transform="translate(49 -3)">
+<circle r="3" fill="#28302f"/>
+<circle r="1.5" stroke="#9e9a83" stroke-width=".8" fill="none"/>
+<circle r="1.2" fill="#cdb398"/>
+</g>
+<path id="focus-rail-rod" d="M9-5h30" stroke="#e7d6b9" stroke-linecap="round" stroke-width="1.4"/>
+</g>
+</defs>
+<g>
+<rect width="820" height="160" fill="url(#focus-rail-dawn)"/>
+<g class="rail-day">
+<circle cx="516" cy="56" r="25" fill="var(--sun-color)"/>
+<circle cx="516" cy="56" r="30" stroke="var(--sun-color)" opacity=".26" fill="none" stroke-width=".9"/>
+</g>
+<g id="focus-rail-skyMoon" class="rail-night">
+<circle cx="518" cy="53" r="24" opacity=".07" fill="#ffe4ab"/>
+<path d="M521 33a20 20 0 1 0 15 29 20 20 0 0 1-15-29" fill="#ffe0a1"/>
+</g>
+<g class="rail-night" fill="var(--star)">
+<circle cx="98.6" cy="48.8" r="1.1" fill-opacity="0.6"/>
+<circle cx="442.1" cy="33.0" r="1.0" fill-opacity="0.8"/>
+<circle cx="482.1" cy="76.3" r="0.9" fill-opacity="0.6"/>
+<circle cx="322.4" cy="51.6" r="0.9" fill-opacity="0.5"/>
+<circle cx="635.6" cy="38.2" r="1.0" fill-opacity="0.4"/>
+<circle cx="276.8" cy="7.3" r="0.7" fill-opacity="0.5"/>
+<circle cx="298.2" cy="21.9" r="1.0" fill-opacity="0.7"/>
+<circle cx="300.3" cy="41.8" r="0.6" fill-opacity="0.9"/>
+<circle cx="706.0" cy="47.1" r="0.6" fill-opacity="0.9"/>
+<circle cx="203.2" cy="10.0" r="0.7" fill-opacity="0.6"/>
+<circle cx="665.6" cy="16.6" r="0.5" fill-opacity="0.6"/>
+<circle cx="75.2" cy="53.7" r="0.8" fill-opacity="0.9"/>
+<circle cx="727.8" cy="22.9" r="1.0" fill-opacity="0.6"/>
+<circle cx="738.8" cy="11.7" r="0.8" fill-opacity="0.9"/>
+<circle cx="85.8" cy="27.9" r="0.7" fill-opacity="0.6"/>
+<circle cx="769.6" cy="19.7" r="1.0" fill-opacity="0.5"/>
+<circle cx="683.4" cy="16.6" r="0.5" fill-opacity="0.9"/>
+<circle cx="54.7" cy="52.2" r="0.6" fill-opacity="0.7"/>
+<circle cx="276.9" cy="50.9" r="0.9" fill-opacity="0.8"/>
+<circle cx="133.9" cy="65.7" r="0.6" fill-opacity="0.7"/>
+<circle cx="636.0" cy="61.6" r="0.8" fill-opacity="0.6"/>
+<circle cx="157.5" cy="69.3" r="0.9" fill-opacity="0.8"/>
+<circle cx="750.4" cy="56.4" r="0.7" fill-opacity="0.6"/>
+<circle cx="171.0" cy="26.0" r="1.0" fill-opacity="0.7"/>
+<circle cx="166.9" cy="43.6" r="0.7" fill-opacity="0.8"/>
+<circle cx="652.1" cy="31.4" r="0.5" fill-opacity="0.5"/>
+<circle cx="457.0" cy="32.2" r="0.5" fill-opacity="0.8"/>
+<circle cx="67.1" cy="31.5" r="0.9" fill-opacity="0.4"/>
+<circle cx="123.2" cy="9.0" r="0.5" fill-opacity="0.7"/>
+<circle cx="565.9" cy="52.0" r="0.7" fill-opacity="0.6"/>
+<circle cx="53.5" cy="64.1" r="0.8" fill-opacity="0.5"/>
+<circle cx="128.5" cy="26.0" r="0.7" fill-opacity="0.8"/>
+<circle cx="97.8" cy="62.0" r="0.6" fill-opacity="0.5"/>
+<circle cx="765.5" cy="54.8" r="0.9" fill-opacity="0.7"/>
+<circle cx="686.1" cy="67.4" r="0.8" fill-opacity="0.5"/>
+<circle cx="223.3" cy="56.4" r="0.6" fill-opacity="0.8"/>
+<circle cx="437.4" cy="46.4" r="0.9" fill-opacity="0.7"/>
+<circle cx="258.5" cy="68.6" r="0.6" fill-opacity="0.8"/>
+<path d="m368 28 1 4 4 1-4 1-1 4-1-4-4-1 4-1Zm230-12 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/>
+</g>
+<g class="rail-day" fill="#fffef7">
+<path d="M109 57q9-10 19-6 4-17 20-16 16-1 22 13 9-6 16 5 13-2 17 4Z M462 64q9-6 23-4 3-7 12-6 6-1 10 6 11-3 24 4z M624 46q9-9 18-5 7-15 18-9 6 1 8 9 8-3 20 5z"/>
+</g>
+<g id="focus-rail-birds" stroke="var(--wood)" stroke-width="1.35" stroke-linecap="round" fill="none">
+<path d="M258 41q4-1 7 3 1-4 6-6m8-7q3-1 6 2 1-4 6-5m-6 23q2-1 5 1 1-3 4-3"/>
+</g>
+<path fill="var(--far)" d="M0 98 40 81 84 94l46-17 19-1 80-22 26 7 42 20 37 3 42-16 18 4 32-12 40 21 19-5 44 13 55-22 46-17 23 14 13-3 29 14 17-4 33 16 70-15 10 60H0Z"/>
+<path fill="var(--middle)" d="M0 52q72-3 134 28 49 0 132 26 55-7 146-30 78 36 144 16Q660 59 715 74l105-28v93H0Z"/>
+<path fill="var(--water)" d="M0 118h820v72H0Z"/>
+<path d="M374.0 139.5h17.7" stroke="var(--light)" stroke-width="0.9" opacity=".64"/>
+<path d="M185.3 167.8h53.4" stroke="var(--light)" stroke-width="1.2" opacity=".64"/>
+<path d="M457.9 166.1h28.9" stroke="var(--light)" stroke-width="1.2" opacity=".64"/>
+<path d="M554.1 161.5h42.6" stroke="var(--light)" stroke-width="1.1" opacity=".64"/>
+<path d="M145.4 141.8h23.5" stroke="var(--light)" stroke-width="0.7" opacity=".64"/>
+<path d="M549.0 159.5h39.2" stroke="var(--light)" stroke-width="1.2" opacity=".64"/>
+<path d="M718.6 162.9h17.1" stroke="var(--light)" stroke-width="1.5" opacity=".64"/>
+<path d="M314.5 174.5h15.8" stroke="var(--light)" stroke-width="0.8" opacity=".64"/>
+<path d="M515.2 183.5h53.0" stroke="var(--light)" stroke-width="1.5" opacity=".64"/>
+<path d="M428.1 174.1h42.6" stroke="var(--light)" stroke-width="0.9" opacity=".64"/>
+<path d="M581.2 154.8h26.9" stroke="var(--light)" stroke-width="0.7" opacity=".64"/>
+<path d="M186.8 184.5h31.4" stroke="var(--light)" stroke-width="0.9" opacity=".64"/>
+<path d="M555.2 149.0h8.4" stroke="var(--light)" stroke-width="1.1" opacity=".64"/>
+<path d="M261.4 143.7h29.6" stroke="var(--light)" stroke-width="0.8" opacity=".64"/>
+<path d="M702.5 160.5h52.4" stroke="var(--light)" stroke-width="1.2" opacity=".64"/>
+<path d="M528.8 164.9h11.0" stroke="var(--light)" stroke-width="1.3" opacity=".64"/>
+<path d="M194.8 177.9h54.5" stroke="var(--light)" stroke-width="1.4" opacity=".64"/>
+<path d="M664.5 176.4h28.9" stroke="var(--light)" stroke-width="1.2" opacity=".64"/>
+<path d="M560.2 168.7h28.5" stroke="var(--light)" stroke-width="1.1" opacity=".64"/>
+<path d="M597.8 140.1h37.2" stroke="var(--light)" stroke-width="1.4" opacity=".64"/>
+<path d="M155.6 187.8h49.8" stroke="var(--light)" stroke-width="0.9" opacity=".64"/>
+<path d="M475.4 156.6h15.8" stroke="var(--light)" stroke-width="0.7" opacity=".64"/>
+<path d="M718.5 138.0h27.6" stroke="var(--light)" stroke-width="0.7" opacity=".64"/>
+<path d="M510.7 184.8h36.1" stroke="var(--light)" stroke-width="0.6" opacity=".64"/>
+<path d="M734.8 155.8h48.0" stroke="var(--light)" stroke-width="1.4" opacity=".64"/>
+<path d="M298.2 142.7h53.7" stroke="var(--light)" stroke-width="1.4" opacity=".64"/>
+<path d="M239.0 181.5h46.3" stroke="var(--light)" stroke-width="0.6" opacity=".64"/>
+<path d="M164.2 165.1h19.9" stroke="var(--light)" stroke-width="0.6" opacity=".64"/>
+<path d="M99.2 150.2h4.1" stroke="var(--light)" stroke-width="0.4" opacity=".64"/>
+<path d="M242.3 161.5h35.0" stroke="var(--light)" stroke-width="0.8" opacity=".64"/>
+<path d="M235.0 162.8h34.8" stroke="var(--light)" stroke-width="0.8" opacity=".64"/>
+<path d="M422.3 166.2h54.3" stroke="var(--light)" stroke-width="0.5" opacity=".64"/>
+<path d="M654.9 177.4h24.7" stroke="var(--light)" stroke-width="1.1" opacity=".64"/>
+<path d="M679.4 176.1h44.2" stroke="var(--light)" stroke-width="0.4" opacity=".64"/>
+<path d="M250.7 142.2h54.7" stroke="var(--light)" stroke-width="0.6" opacity=".64"/>
+<path d="M363.8 172.6h47.4" stroke="var(--light)" stroke-width="0.7" opacity=".64"/>
+<path d="M685.2 152.3h48.7" stroke="var(--light)" stroke-width="0.5" opacity=".64"/>
+<path d="M700.1 135.9h49.4" stroke="var(--light)" stroke-width="0.8" opacity=".64"/>
+<path d="M531.4 177.4h52.8" stroke="var(--light)" stroke-width="1.4" opacity=".64"/>
+<path d="M623.4 139.5h54.6" stroke="var(--light)" stroke-width="0.8" opacity=".64"/>
+<path d="M242.2 148.5h42.7" stroke="var(--light)" stroke-width="1.5" opacity=".64"/>
+<path d="M497.8 182.6h31.7" stroke="var(--light)" stroke-width="1.0" opacity=".64"/>
+<path d="M132.4 174.2h53.2" stroke="var(--light)" stroke-width="0.4" opacity=".64"/>
+<path d="M475.5 163.2h4.8" stroke="var(--light)" stroke-width="1.5" opacity=".64"/>
+<path d="M554.1 139.4h55.0" stroke="var(--light)" stroke-width="0.5" opacity=".64"/>
+<path d="M480.6 142.9h17.0" stroke="var(--light)" stroke-width="1.4" opacity=".64"/>
+<path d="M634.5 134.8h45.6" stroke="var(--light)" stroke-width="1.1" opacity=".64"/>
+<path d="M699.6 137.0h28.7" stroke="var(--light)" stroke-width="0.4" opacity=".64"/>
+<path d="M495.2 147.4h55.9" stroke="var(--light)" stroke-width="0.8" opacity=".64"/>
+<path d="M747.5 186.6h45.9" stroke="var(--light)" stroke-width="0.5" opacity=".64"/>
+<path d="M745.1 180.4h41.9" stroke="var(--light)" stroke-width="1.5" opacity=".64"/>
+<path d="M471.1 159.8h47.0" stroke="var(--light)" stroke-width="0.8" opacity=".64"/>
+<path d="M388.7 142.1h49.6" stroke="var(--light)" stroke-width="0.4" opacity=".64"/>
+<path d="M306.6 162.4h37.9" stroke="var(--light)" stroke-width="0.7" opacity=".64"/>
+<path d="M660.8 174.9h13.6" stroke="var(--light)" stroke-width="0.9" opacity=".64"/>
+<use href="#focus-rail-fir" transform="translate(0 93.42) scale(1.27)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(4 94.11) scale(0.89)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(8 94.88) scale(0.84)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(12 95.73) scale(0.89)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(16 96.64) scale(0.51)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(20 97.60) scale(1.19)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(24 98.61) scale(0.97)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(28 99.66) scale(1.24)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(32 100.73) scale(0.81)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(36 101.82) scale(1.05)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(40 102.92) scale(1.33)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(44 104.01) scale(0.31)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(48 105.10) scale(0.40)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(52 106.16) scale(1.25)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(56 107.19) scale(0.67)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(60 108.19) scale(0.45)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(64 109.15) scale(0.90)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(68 110.06) scale(1.45)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(72 110.91) scale(0.34)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(76 111.70) scale(1.54)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(80 112.43) scale(1.14)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(84 113.10) scale(0.77)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(88 113.69) scale(0.39)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(92 114.21) scale(0.67)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(96 114.66) scale(0.72)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(100 115.04) scale(1.43)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(104 115.34) scale(1.09)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(108 115.58) scale(1.43)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(112 115.74) scale(0.95)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(116 115.84) scale(0.56)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(120 115.87) scale(1.07)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(124 115.84) scale(0.45)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(128 115.75) scale(1.08)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(132 115.61) scale(0.73)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(136 115.42) scale(0.30)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(140 115.18) scale(1.33)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(144 114.91) scale(0.33)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(148 114.60) scale(1.08)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(152 114.26) scale(0.51)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(156 113.90) scale(1.50)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(160 113.52) scale(0.99)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(164 113.12) scale(0.90)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(168 112.71) scale(1.08)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(172 112.30) scale(1.54)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(176 111.88) scale(1.18)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(180 111.47) scale(0.35)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(184 111.06) scale(1.51)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(188 110.66) scale(1.10)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(192 110.27) scale(1.31)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(196 109.88) scale(0.59)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(200 109.52) scale(0.75)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(204 109.17) scale(0.89)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(208 108.83) scale(0.56)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(212 108.51) scale(1.30)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(216 108.21) scale(0.78)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(220 107.92) scale(0.99)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(224 107.64) scale(1.35)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(228 107.38) scale(1.24)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(232 107.14) scale(0.32)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(236 106.90) scale(1.57)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(240 106.67) scale(0.56)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(244 106.45) scale(0.52)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(248 106.23) scale(0.73)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(252 106.01) scale(1.37)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(256 105.80) scale(1.05)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(260 105.58) scale(1.41)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(264 105.36) scale(1.17)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(268 105.14) scale(1.11)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(272 104.90) scale(0.83)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(276 104.66) scale(1.04)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(280 104.41) scale(0.38)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(284 104.16) scale(1.50)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(288 103.89) scale(1.25)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(292 103.61) scale(1.58)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(296 103.32) scale(1.24)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(300 103.02) scale(1.09)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(304 102.71) scale(0.55)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(308 102.40) scale(0.68)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(312 102.08) scale(1.13)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(316 101.77) scale(0.67)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(320 101.45) scale(0.50)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(324 101.14) scale(0.35)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(328 100.84) scale(1.48)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(332 100.54) scale(1.21)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(336 100.27) scale(0.60)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(340 100.01) scale(0.99)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(344 99.78) scale(1.32)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(348 99.57) scale(0.54)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(352 99.40) scale(0.51)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(356 99.27) scale(0.43)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(360 99.17) scale(0.84)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(364 99.12) scale(1.59)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(368 99.13) scale(0.88)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(372 99.18) scale(0.52)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(376 99.29) scale(0.87)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(380 99.46) scale(1.56)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(384 99.69) scale(1.32)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(388 99.98) scale(0.94)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(392 100.34) scale(0.57)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(396 100.76) scale(0.64)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(400 101.25) scale(0.78)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(404 101.80) scale(1.13)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(408 102.41) scale(0.73)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(412 103.09) scale(0.30)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(416 103.82) scale(0.40)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(420 104.60) scale(0.59)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(424 105.44) scale(1.05)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(428 106.32) scale(1.48)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(432 107.23) scale(0.82)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(436 108.19) scale(1.28)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(440 109.16) scale(0.80)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(444 110.16) scale(1.26)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(448 111.17) scale(1.15)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(452 112.18) scale(1.27)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(456 113.18) scale(1.07)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(460 114.17) scale(0.96)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(464 115.14) scale(0.41)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(468 116.07) scale(1.35)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(472 116.96) scale(0.86)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(476 117.81) scale(1.31)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(480 118.59) scale(0.51)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(484 119.30) scale(1.19)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(488 119.94) scale(1.47)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(492 120.49) scale(0.66)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(496 120.95) scale(1.54)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(500 121.31) scale(0.57)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(504 121.57) scale(0.48)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(508 121.72) scale(0.39)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(512 121.75) scale(1.01)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(516 121.67) scale(1.51)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(520 121.47) scale(0.93)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(524 121.15) scale(1.55)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(528 120.71) scale(0.78)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(532 120.15) scale(0.74)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(536 119.47) scale(0.44)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(540 118.68) scale(1.27)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(544 117.77) scale(0.77)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(548 116.76) scale(1.53)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(552 115.65) scale(0.84)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(556 114.45) scale(0.66)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(560 113.16) scale(0.51)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(564 111.80) scale(0.45)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(568 110.37) scale(0.67)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(572 108.89) scale(1.02)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(576 107.37) scale(0.73)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(580 105.82) scale(1.02)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(584 104.25) scale(1.40)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(588 102.67) scale(0.79)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(592 101.10) scale(1.42)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(596 99.56) scale(1.35)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(600 98.05) scale(1.26)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(604 96.58) scale(1.22)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(608 95.18) scale(0.57)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(612 93.86) scale(0.76)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(616 92.62) scale(1.47)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(620 91.48) scale(0.77)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(624 90.45) scale(0.50)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(628 89.54) scale(0.62)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(632 88.76) scale(1.40)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(636 88.12) scale(0.63)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(640 87.62) scale(0.80)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(644 87.28) scale(0.67)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(648 87.09) scale(0.61)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(652 87.06) scale(1.42)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(656 87.19) scale(0.77)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(660 87.49) scale(1.15)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(664 87.95) scale(1.09)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(668 88.56) scale(1.12)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(672 89.34) scale(0.57)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(676 90.27) scale(0.63)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(680 91.34) scale(1.01)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(684 92.56) scale(0.73)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(688 93.90) scale(1.47)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(692 95.36) scale(0.37)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(696 96.93) scale(1.28)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(700 98.60) scale(1.20)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(704 100.35) scale(0.92)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(708 102.17) scale(1.18)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(712 104.04) scale(1.03)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(716 105.95) scale(0.50)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(720 107.89) scale(1.42)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(724 109.83) scale(0.49)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(728 111.77) scale(1.46)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(732 113.68) scale(1.04)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(736 115.54) scale(0.39)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(740 117.35) scale(1.41)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(744 119.09) scale(0.41)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(748 120.74) scale(1.22)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(752 122.28) scale(1.50)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(756 123.71) scale(0.46)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(760 125.01) scale(0.39)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(764 126.17) scale(0.54)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(768 127.18) scale(0.95)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(772 128.02) scale(1.42)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(776 128.70) scale(0.49)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(780 129.21) scale(1.37)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(784 129.53) scale(0.93)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(788 129.68) scale(0.81)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(792 129.63) scale(0.83)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(796 129.41) scale(1.10)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(800 129.00) scale(0.77)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(804 128.40) scale(0.95)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(808 127.63) scale(1.48)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(812 126.69) scale(0.69)" fill="var(--leaf)"/>
+<use href="#focus-rail-fir" transform="translate(816 125.59) scale(1.15)" fill="var(--leaf)"/>
+<path d="M0 123L0 92.4L5 93.3L10 94.3L15 95.4L20 96.6L25 97.9L30 99.2L35 100.5L40 101.9L45 103.3L50 104.6L55 105.9L60 107.2L65 108.4L70 109.5L75 110.5L80 111.4L85 112.3L90 113.0L95 113.6L100 114.0L105 114.4L110 114.7L115 114.8L120 114.9L125 114.8L130 114.7L135 114.5L140 114.2L145 113.8L150 113.4L155 113.0L160 112.5L165 112.0L170 111.5L175 111.0L180 110.5L185 110.0L190 109.5L195 109.0L200 108.5L205 108.1L210 107.7L215 107.3L220 106.9L225 106.6L230 106.3L235 106.0L240 105.7L245 105.4L250 105.1L255 104.9L260 104.6L265 104.3L270 104.0L275 103.7L280 103.4L285 103.1L290 102.7L295 102.4L300 102.0L305 101.6L310 101.2L315 100.8L320 100.5L325 100.1L330 99.7L335 99.3L340 99.0L345 98.7L350 98.5L355 98.3L360 98.2L365 98.1L370 98.1L375 98.3L380 98.5L385 98.8L390 99.2L395 99.7L400 100.2L405 100.9L410 101.7L415 102.6L420 103.6L425 104.7L430 105.8L435 106.9L440 108.2L445 109.4L450 110.7L455 111.9L460 113.2L465 114.4L470 115.5L475 116.6L480 117.6L485 118.5L490 119.2L495 119.8L500 120.3L505 120.6L510 120.8L515 120.7L520 120.5L525 120.1L530 119.4L535 118.7L540 117.7L545 116.5L550 115.2L555 113.8L560 112.2L565 110.4L570 108.6L575 106.8L580 104.8L585 102.9L590 100.9L595 98.9L600 97.0L605 95.2L610 93.5L615 91.9L620 90.5L625 89.2L630 88.1L635 87.3L640 86.6L645 86.2L650 86.1L655 86.1L660 86.5L665 87.1L670 87.9L675 89.0L680 90.3L685 91.9L690 93.6L695 95.5L700 97.6L705 99.8L710 102.1L715 104.5L720 106.9L725 109.3L730 111.7L735 114.1L740 116.4L745 118.5L750 120.5L755 122.4L760 124.0L765 125.4L770 126.6L775 127.5L780 128.2L785 128.6L790 128.7L795 128.5L800 128.0L805 127.2L810 126.2L815 124.9L820 123.3L825 121.6V134H0Z" fill="var(--leaf)"/>
+<path d="M0 86q23-19 80-6 43 9 69 27l94 23 48 2-291 15zm820 0q-57-4-111 18-44 14-141 17l-77 9 329 18Z" fill="var(--pine)"/>
+<g fill="var(--sand)">
+<path d="M595 94V76h36v19zm-28-2V81h19v12zm65-2V74h26v19Z"/>
+</g>
+<path fill="var(--train)" d="M588 77l13-8 23 1 12 7zm-24 5 6-6h12l8 6zm65-6 9-8h11l13 8z"/>
+<path fill="var(--glass)" d="M599 80h5v6h-5zm10 0h4v6h-4zm9 0h5v6h-5zm19-1h5v6h-5zm11 0h5v6h-5z"/>
+<path d="m199 115 54-17 67 18 110 4v13H175Z" fill="var(--pine)"/>
+<g fill="var(--pier)">
+<path d="M108 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M162 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M216 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M270 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M324 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M378 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M432 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M486 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M540 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M594 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+<path d="M648 115v56h5v-19a23 24 0 1 1 46 0v19h4v-56Z"/>
+</g>
+<g fill="var(--arches)">
+<path d="M106 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M101 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M160 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M155 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M214 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M209 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M268 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M263 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M322 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M317 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M376 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M371 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M430 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M425 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M484 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M479 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M538 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M533 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M592 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M587 165h10v6h-10z" fill="var(--pier)"/>
+<path d="M646 115v57h4v-21a23 24 0 1 1 46 0v21h4v-57Z"/>
+<path d="M641 165h10v6h-10z" fill="var(--pier)"/>
+</g>
+<path d="M56 118h710" stroke="var(--pier)" stroke-width="3"/>
+<path d="M48 114h714" stroke="var(--rail)" stroke-width="2"/>
+<path d="M54 116h711" stroke="var(--darkwood)" stroke-width="1.2" stroke-dasharray="3 2"/>
+<use href="#focus-rail-post" x="162" y="114"/>
+<use href="#focus-rail-post" x="94" y="114"/>
+<path d="M0 79q45 15 94 1 36 12 68 0" stroke="var(--rail)" stroke-width=".7" fill="none"/>
+<g transform="translate(611 114)">
+<path d="M0-30h56v29H0z" fill="var(--sand)"/>
+<path d="M-6-28 2-40h43l16 12Z" fill="var(--train)"/>
+<path d="M0-22h56v2H0zm6 3h6v18H6zm34 0h7v17h-7z" fill="var(--rail)"/>
+<path d="M17-18h7v9h-7zm11 0h7v9h-7z" fill="var(--glass)"/>
+<path d="M11-26h25v6H11z" fill="var(--darkwood)"/>
+<path d="M13-23h21" stroke="var(--car)" stroke-width="1.2" stroke-dasharray="3 1"/>
+<use href="#focus-rail-lamp" x="-13"/>
+<use href="#focus-rail-lamp" x="65"/>
+</g>
+<g id="focus-rail-train" transform="translate(216 113)">
+<use href="#focus-rail-coach"/>
+<use href="#focus-rail-coach" x="69"/>
+<use href="#focus-rail-locomotive" x="138"/>
+<g id="focus-rail-steam" fill="var(--smoke)">
+<ellipse rx="3" ry="2" style="animation-delay: -0.0s"/>
+<ellipse rx="3" ry="2" style="animation-delay: -0.4s"/>
+<ellipse rx="3" ry="2" style="animation-delay: -0.8s"/>
+<ellipse rx="3" ry="2" style="animation-delay: -1.2s"/>
+<ellipse rx="3" ry="2" style="animation-delay: -1.6s"/>
+<ellipse rx="3" ry="2" style="animation-delay: -2.0s"/>
+<ellipse rx="3" ry="2" style="animation-delay: -2.4s"/>
+<ellipse rx="3" ry="2" style="animation-delay: -2.8s"/>
+</g>
+</g>
+<path d="M0 106q54 3 111 15t93 26q27-6 64-7t70 21l45 17 68 12H0Z" fill="var(--wood)"/>
+<path d="M820 95q-79-4-112 27-27 7-61 22l-60 14-54 32h287z" fill="var(--wood)"/>
+<path d="M314.7 172h8.2" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M315.3 174h5.4" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M319.1 176h12.4" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M314.2 178h6.9" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M368.6 172h7.3" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M374.1 174h5.7" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M373.9 176h13.8" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M369.4 178h8.0" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M424.2 172h12.8" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M428.3 174h4.0" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M425.4 176h7.9" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M427.3 178h12.6" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M481.0 172h9.1" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M477.3 174h12.7" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M478.9 176h11.5" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M478.1 178h13.4" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M535.5 172h5.1" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M536.7 174h13.0" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M535.1 176h12.3" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M534.2 178h7.9" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M587.4 172h14.7" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M584.5 174h4.1" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M589.4 176h12.1" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M585.3 178h13.7" stroke="var(--pier)" stroke-opacity=".43" stroke-width="1"/>
+<path d="M115 104v9m6-8v8m6-7v7" fill="none" stroke="var(--wood)" opacity=".28" stroke-width=".75"/>
+<path d="M217 104v9m6-8v8m6-7v7" fill="none" stroke="var(--wood)" opacity=".28" stroke-width=".75"/>
+<path d="M319 104v9m6-8v8m6-7v7" fill="none" stroke="var(--wood)" opacity=".28" stroke-width=".75"/>
+<path d="M421 104v9m6-8v8m6-7v7" fill="none" stroke="var(--wood)" opacity=".28" stroke-width=".75"/>
+<path d="M523 104v9m6-8v8m6-7v7" fill="none" stroke="var(--wood)" opacity=".28" stroke-width=".75"/>
+<path d="M625 104v9m6-8v8m6-7v7" fill="none" stroke="var(--wood)" opacity=".28" stroke-width=".75"/>
+<path d="M727 104v9m6-8v8m6-7v7" fill="none" stroke="var(--wood)" opacity=".28" stroke-width=".75"/>
+<use href="#focus-rail-tree" transform="translate(0 111.9) scale(1.04)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(6 107.4) scale(1.16)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(12 121.0) scale(0.40)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(18 116.4) scale(0.68)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(24 123.3) scale(1.15)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(30 111.1) scale(0.64)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(36 114.5) scale(0.47)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(42 128.2) scale(1.19)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(48 127.8) scale(1.13)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(54 120.4) scale(1.12)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(60 123.8) scale(0.73)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(66 126.9) scale(1.19)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(72 121.8) scale(0.92)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(78 124.2) scale(0.71)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(84 131.8) scale(0.62)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(90 138.5) scale(0.38)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(96 134.0) scale(0.50)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(102 126.2) scale(0.63)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(108 130.5) scale(0.51)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(114 130.0) scale(0.88)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(120 131.2) scale(1.31)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(126 139.0) scale(0.85)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(132 143.6) scale(1.30)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(138 149.2) scale(1.47)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(144 146.5) scale(0.43)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(150 142.5) scale(1.42)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(156 148.9) scale(1.09)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(162 138.0) scale(0.72)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(168 145.2) scale(1.12)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(174 148.7) scale(1.23)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(700 139.1) scale(1.20)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(706 134.2) scale(1.30)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(712 142.5) scale(0.65)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(718 131.6) scale(1.09)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(724 131.5) scale(0.82)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(730 125.5) scale(0.45)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(736 127.4) scale(0.93)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(742 133.7) scale(0.79)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(748 125.8) scale(1.20)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(754 132.5) scale(1.09)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(760 116.6) scale(1.45)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(766 121.0) scale(0.43)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(772 115.3) scale(0.80)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(778 113.0) scale(1.43)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(784 117.4) scale(0.84)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(790 109.7) scale(0.38)" fill="var(--leaf)"/>
+<use href="#focus-rail-tree" transform="translate(796 124.1) scale(0.94)" fill="var(--wood)"/>
+<use href="#focus-rail-tree" transform="translate(802 114.5) scale(0.96)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(808 111.8) scale(0.95)" fill="var(--pine)"/>
+<use href="#focus-rail-tree" transform="translate(814 103.6) scale(0.47)" fill="var(--pine)"/>
+<path d="M0 128q65-21 129 14 93 7 147 29l59 19H0zm820-10q-96 3-175 48l-47 24h222z" fill="var(--darkwood)"/>
+<g fill="var(--darkwood)">
+<use href="#focus-rail-tree" transform="translate(77 147) scale(2.3)"/>
+<use href="#focus-rail-tree" transform="translate(105 159) scale(1.65)"/>
+<use href="#focus-rail-tree" transform="translate(734 145) scale(2.19)"/>
+<use href="#focus-rail-tree" transform="translate(695 159) scale(1.42)"/>
+</g>
+</g>
+</svg>
