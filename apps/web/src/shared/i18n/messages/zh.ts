@@ -853,7 +853,7 @@ export const zhMessages: TranslationMessages = {
   'tasks.drawer.invalidDateRange': '日期范围无效',
   'tasks.drawer.endDateError': '结束日期不能早于开始日期。',
   'tasks.drawer.saveFailed': '保存失败',
-  'tasks.drawer.saveFailedHint': '更改已保留，下次编辑时将重试。',
+  'tasks.drawer.saveFailedHint': '未保存的修改只留在当前窗口。',
   'tasks.drawer.updateFailed': '更新失败',
   'tasks.drawer.retryHint': '请重试。',
   'tasks.drawer.createTask': '创建任务',
