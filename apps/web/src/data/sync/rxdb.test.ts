@@ -152,6 +152,43 @@ describe('rxdb sync migration', () => {
     expect(await db.pendingSyncChanges.count()).toBe(1)
   })
 
+  it('applies cleared project contact fields and a removed member photo on the receiving device', async () => {
+    const member = { id: 'member', projectId: 'studio', name: 'Maple', roleType: 'reviewer', avatarSeed: 'palette:1', createdAt: 1 }
+    const contact = { id: 'contact', name: 'Maple', sourceProjectPersonId: member.id, group: 'Work', avatarInitials: 'M', createdAt: 1 }
+    const details = { email: 'maple@example.test', phone: '555' }
+    let version = 1
+    const sent = new Set<string>()
+    fetchMock.mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/pull')) return { ok: true, json: async () => ({ conflicts: [], blobs: [] }) } as Response
+      const { entityType, checkpoint } = JSON.parse(String(init?.body))
+      const snapshot = entityType === 'projectPeople'
+        ? { ...member, ...(version === 1 ? { ...details, avatarBlobHash: 'old-photo', note: 'Draft' } : { email: '', phone: '', note: '' }) }
+        : entityType === 'lifePeople'
+          ? { ...contact, ...(version === 1 ? { ...details, notes: 'Draft', city: 'Paris' } : {}) }
+          : null
+      const row = snapshot && !sent.has(entityType) ? { ...snapshot, updatedAt: version, _deleted: false } : null
+      sent.add(entityType)
+      return { ok: true, json: async () => ({
+        documents: row ? [row] : [], checkpoint: row ? { id: row.id, updatedAt: version, sequence: version } : checkpoint, blobs: [],
+      }) } as Response
+    })
+    const pull = () => runRxdbSyncCycle(['projectPeople', 'lifePeople'])
+    await pull()
+    expect(await db.projectPeople.get(member.id)).toMatchObject({ avatarBlobHash: 'old-photo' })
+    expect(await db.lifePeople.get(contact.id)).toMatchObject({ ...details, notes: 'Draft' })
+
+    version++
+    sent.clear()
+    await pull()
+    const received = await db.lifePeople.get(contact.id)
+    expect(received).toMatchObject({ updatedAt: version, city: 'Paris', sourceProjectPersonId: member.id })
+    expect([received?.email, received?.phone, received?.notes]).toEqual([undefined, undefined, undefined])
+    const person = await db.projectPeople.get(member.id)
+    expect(person).toMatchObject({ updatedAt: version, avatarSeed: 'palette:1', email: '', phone: '', note: '' })
+    expect(person?.avatarBlobHash).toBeUndefined()
+    expect(await db.pendingSyncChanges.count()).toBe(0)
+  })
+
   it('migrates existing Dexie rows into RxDB and pushes them through the new endpoint', async () => {
     await db.tasks.put({
       id: 'task-local',

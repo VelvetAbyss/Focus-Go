@@ -398,6 +398,16 @@ const writeDexieEntityUnprotected = async (entityType: SyncEntityType, document:
     const merged: Record<string, unknown> = existing && !pending ? { ...existing, ...payload } : payload
     // A Markdown-only diary snapshot must not open the previous rich body.
     if (entityType === 'diaryEntries' && 'contentMd' in payload && !('contentJson' in payload)) delete merged.contentJson
+    // A linked contact mirrors these three member fields. JSON omits cleared
+    // values, so overlaying them would bring the old contact details back.
+    if (entityType === 'lifePeople' && payload.sourceProjectPersonId) {
+      for (const key of ['email', 'phone', 'notes']) {
+        if (!(key in payload)) delete merged[key]
+      }
+    }
+    // A fallback seed without a photo replaces the uploaded picture. Older
+    // snapshots without avatar fields should leave local pictures untouched.
+    if (entityType === 'projectPeople' && payload.avatarSeed && !payload.avatarBlobHash) delete merged.avatarBlobHash
     // A task pull is a complete snapshot. JSON omits cleared optional dates.
     // Keeping a previous local value would re-arm the timer on the next edit.
     if (entityType === 'tasks') {
