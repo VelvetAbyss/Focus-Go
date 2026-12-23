@@ -1,7 +1,7 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { ArrowRight, LayoutGrid, Plus, Rows3, RotateCcw, Search, StretchHorizontal, X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../../data/db'
 import { projectsRepo } from '../../../data/repositories/projectsRepo'
 import type { ProjectHealth, ProjectItem, ProjectPerson } from '../../../data/models/types'
@@ -9,6 +9,9 @@ import { resolveProjectColor } from '../../../shared/design/tokens'
 import { useMotionPreference } from '../../../shared/prefs/useMotionPreference'
 import { DURATION, EASE_OUT } from '../../../shared/motion/tokens'
 import { ProjectFormDialog } from '../components/ProjectDialogs'
+import { findProjectMatch, projectQuery } from '../domain/projectSearch'
+import { projectListScope, projectScrollContainer, recallProjectList, rememberProjectList, type ProjectListView } from '../projectListContext'
+import { ProjectMatchExcerpt, ProjectMatchText } from '../components/ProjectMatchText'
 import ProjectCardHero from '../components/ProjectCardHero'
 import { useProjectsI18n } from '../projectsI18n'
 import ActiveIndicator from '../../../shared/motion/ActiveIndicator'
@@ -22,33 +25,43 @@ const heroVariant = {
 }
 
 let hasAnimatedProjectsList = false
-let projectsListCache: { projects: ProjectItem[]; people: ProjectPerson[] } | null = null
+let projectsListCache: { owner: string; projects: ProjectItem[]; people: ProjectPerson[] } | null = null
 
 type StatusFilter = 'all' | ProjectItem['status']
-type ViewMode = 'detail' | 'grid' | 'list'
 
 const VIEW_STORAGE_KEY = 'projects_view_mode_v1'
-const readStoredView = (): ViewMode => {
+const readStoredView = (): ProjectListView => {
   if (typeof window === 'undefined') return 'detail'
   const raw = window.localStorage.getItem(VIEW_STORAGE_KEY)
   return raw === 'grid' || raw === 'list' || raw === 'detail' ? raw : 'detail'
 }
 
 const ProjectsPage = () => {
+  const location = useLocation()
+  return <ProjectList key={location.key} />
+}
+
+const ProjectList = () => {
   const navigate = useNavigate()
   const i18n = useProjectsI18n()
   const { reduceMotion } = useMotionPreference()
   const searchRef = useRef<HTMLInputElement>(null)
-  const [showFilters, setShowFilters] = useState(false)
-  const [projects, setProjects] = useState<ProjectItem[]>(() => projectsListCache?.projects ?? [])
-  const [people, setPeople] = useState<ProjectPerson[]>(() => projectsListCache?.people ?? [])
-  const [loading, setLoading] = useState(() => !projectsListCache)
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const [priorityFilter, setPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all')
-  const [healthFilter, setHealthFilter] = useState<'all' | ProjectHealth>('all')
+  const location = useLocation()
+  const [origin] = useState(() => recallProjectList(location.key) ?? recallProjectList(location.state?.projectList))
+  const pageRef = useRef<HTMLElement>(null)
+  const [skipListEntrance, setSkipListEntrance] = useState(Boolean(origin))
+  const [restoring, setRestoring] = useState(Boolean(origin))
+  const [showFilters, setShowFilters] = useState(origin?.showFilters ?? false)
+  const cache = projectsListCache?.owner === projectListScope() ? projectsListCache : null
+  const [projects, setProjects] = useState<ProjectItem[]>(() => cache?.projects ?? [])
+  const [people, setPeople] = useState<ProjectPerson[]>(() => cache?.people ?? [])
+  const [loading, setLoading] = useState(() => !cache)
+  const [search, setSearch] = useState(origin?.search ?? '')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(origin?.statusFilter ?? 'all')
+  const [priorityFilter, setPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>(origin?.priorityFilter ?? 'all')
+  const [healthFilter, setHealthFilter] = useState<'all' | ProjectHealth>(origin?.healthFilter ?? 'all')
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [viewMode, setViewMode] = useState<ViewMode>(() => readStoredView())
+  const [viewMode, setViewMode] = useState<ProjectListView>(() => origin?.viewMode ?? readStoredView())
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -56,12 +69,14 @@ const ProjectsPage = () => {
   }, [viewMode])
 
   const load = async () => {
-    setLoading((prev) => prev && !projectsListCache)
+    const owner = projectListScope()
     const [nextProjects, nextPeople] = await Promise.all([projectsRepo.list(), db.projectPeople.toArray()])
-    projectsListCache = { projects: nextProjects, people: nextPeople }
+    if (projectListScope() !== owner) return
+    projectsListCache = { owner, projects: nextProjects, people: nextPeople }
     setProjects(nextProjects)
     setPeople(nextPeople)
     setLoading(false)
+    setRestoring(false)
   }
 
   useEffect(() => { void load() }, [])
@@ -79,25 +94,67 @@ const ProjectsPage = () => {
     clearSearch()
   }
 
-  // Count each status within the current search, priority and health selection.
-  const query = search.trim().toLowerCase()
-  const matching = useMemo(() => projects.filter((p) => {
-    const haystack = `${p.title} ${p.goal} ${p.description} ${p.nextAction ?? ''} ${p.riskSummary ?? ''}`.toLowerCase()
-    if (query && !haystack.includes(query)) return false
-    if (priorityFilter !== 'all' && p.priority !== priorityFilter) return false
-    if (healthFilter !== 'all' && p.health !== healthFilter) return false
-    return true
-  }), [healthFilter, priorityFilter, projects, query])
-  const filtered = statusFilter === 'all' ? matching : matching.filter(p => p.status === statusFilter)
+  const membersByProject = useMemo(() => {
+    const groups = new Map<string, ProjectPerson[]>()
+    for (const person of people) {
+      const group = groups.get(person.projectId) ?? []
+      group.push(person)
+      groups.set(person.projectId, group)
+    }
+    return groups
+  }, [people])
+
+  const query = useMemo(() => projectQuery(search), [search])
+  const matching = useMemo(() => projects.flatMap(project => {
+    if (priorityFilter !== 'all' && project.priority !== priorityFilter) return []
+    if (healthFilter !== 'all' && project.health !== healthFilter) return []
+    const members = membersByProject.get(project.id) ?? []
+    const owner = project.ownerId ? ownerMap.get(project.ownerId) : undefined
+    const hit = query && findProjectMatch(query, project, members, owner)
+    return query && !hit ? [] : [{ project, members, owner, hit }]
+  }), [healthFilter, priorityFilter, projects, query, membersByProject, ownerMap])
+  const filtered = statusFilter === 'all' ? matching : matching.filter(({ project }) => project.status === statusFilter)
+
+  const openProject = (projectId: string) => {
+    rememberProjectList(location.key, {
+      search, statusFilter, priorityFilter, healthFilter, showFilters, viewMode, projectId,
+      ids: filtered.map(({ project }) => project.id),
+      scrollTop: projectScrollContainer(pageRef.current)?.scrollTop ?? 0,
+    })
+    navigate(`/projects/${projectId}?list=${encodeURIComponent(location.key)}`)
+  }
+
+  const cards = () => Array.from(pageRef.current?.querySelectorAll<HTMLElement>('[data-project-id]') ?? [])
+  // Wait for fresh data: an edit can reorder the list or remove the match.
+  const restored = useRef(false)
+  useLayoutEffect(() => {
+    if (!origin || restoring || restored.current) return
+    restored.current = true
+    if (pageRef.current?.contains(document.activeElement)) return
+    const target = cards().find(card => card.dataset.projectId === origin.projectId)
+    const scroller = projectScrollContainer(pageRef.current)
+    if (scroller) scroller.scrollTop = target ? origin.scrollTop : 0
+    if (!target) {
+      searchRef.current?.focus({ preventScroll: true })
+      return
+    }
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    target.dataset.returned = 'true'
+    const clear = () => { delete target.dataset.returned }
+    target.addEventListener('blur', clear, { once: true })
+    return () => target.removeEventListener('blur', clear)
+  }, [origin, restoring])
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: matching.length }
-    for (const p of matching) c[p.status] = (c[p.status] ?? 0) + 1
+    for (const { project: p } of matching) c[p.status] = (c[p.status] ?? 0) + 1
     return c
   }, [matching])
   const statuses = useMemo(() => new Set(projects.map(p => p.status)), [projects])
 
-  const shouldAnimateIn = !reduceMotion && !hasAnimatedProjectsList
+  const [firstVisit] = useState(!hasAnimatedProjectsList)
+  const shouldAnimateIn = !reduceMotion && firstVisit && !skipListEntrance
 
   useEffect(() => { hasAnimatedProjectsList = true }, [])
 
@@ -118,7 +175,7 @@ const ProjectsPage = () => {
   ]
 
   return (
-    <section className="pj-page" data-reduce-motion={reduceMotion}>
+    <section ref={pageRef} className="pj-page" data-reduce-motion={reduceMotion} data-resuming={skipListEntrance}>
       {/* ── Header ─────────────────────────────────────────────── */}
       <motion.div
         className="pj-header"
@@ -158,14 +215,38 @@ const ProjectsPage = () => {
               className="pj-search-input"
               aria-label={i18n.page.searchPlaceholder}
               onKeyDown={(e) => {
-                if (e.key !== 'Escape' || !search || e.nativeEvent.isComposing || e.keyCode === 229) return
-                e.stopPropagation()
-                clearSearch()
+                if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) return
+                if (e.key === 'Escape' && search) {
+                  e.stopPropagation()
+                  clearSearch()
+                } else if (e.key === 'Enter' && query && filtered.length === 1) {
+                  e.preventDefault()
+                  openProject(filtered[0].project.id)
+                } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  cards().at(e.key === 'ArrowDown' ? 0 : -1)?.focus()
+                }
               }}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={e => {
+                setSkipListEntrance(true)
+                setSearch(e.target.value)
+              }}
               placeholder={i18n.page.searchPlaceholder}
             />
+            {query && filtered.length === 1 ? (
+              <button
+                className="pj-search-summary pj-search-open"
+                type="button"
+                onClick={() => openProject(filtered[0].project.id)}
+                aria-label={i18n.page.openMatch}
+                aria-keyshortcuts="Enter"
+              >
+                <kbd aria-hidden="true">↵</kbd> {i18n.page.openMatch}
+              </button>
+            ) : query ? (
+              <span className="pj-search-summary" role="status">{i18n.t(i18n.page.matches, { n: filtered.length })}</span>
+            ) : null}
             {search && (
               <button type="button" className="pj-search-clear" aria-label={i18n.page.clearSearch} onClick={clearSearch}>
                 <X size={15} />
@@ -238,7 +319,7 @@ const ProjectsPage = () => {
         <div className="pj-chips" role="group" aria-label={i18n.filter.statusLabel}>
           {STATUS_CHIPS.map((chip) => {
             const n = counts[chip.key] ?? 0
-            if (chip.key !== 'all' && !statuses.has(chip.key)) return null
+            if (chip.key !== 'all' && chip.key !== statusFilter && !statuses.has(chip.key)) return null
             return (
               <button
                 key={chip.key}
@@ -293,19 +374,44 @@ const ProjectsPage = () => {
       ) : null}
 
       {/* ── Card list ───────────────────────────────────────────── */}
-      <div className={`pj-card-list pj-card-list--${viewMode}`}>
+      <div
+        className={`pj-card-list pj-card-list--${viewMode}`}
+        onKeyDown={event => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            searchRef.current?.focus()
+            return
+          }
+          const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown'
+          if (!vertical && !(viewMode === 'grid' && ['ArrowLeft', 'ArrowRight'].includes(event.key))) return
+          event.preventDefault()
+          const list = cards()
+          const index = list.indexOf(event.target as HTMLElement)
+          const columns = viewMode === 'grid' && vertical
+            ? getComputedStyle(event.currentTarget).gridTemplateColumns.split(' ').length
+            : 1
+          const step = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -columns : columns
+          if (index + step < 0 && event.key === 'ArrowUp') searchRef.current?.focus()
+          else list[index + step]?.focus()
+        }}
+      >
         {viewMode === 'list' && filtered.length > 0 && <div className="pj-row pj-row--legend" aria-hidden>
           <span /><span>{i18n.page.title}</span><span>{i18n.dialog.pillPriority}</span><span>{i18n.dialog.pillStatus}</span>
           <span>{i18n.dialog.pillOwner}</span><span>{i18n.page.cardTimeline}</span><span>{i18n.page.progressCaption}</span><span />
         </div>}
-        {filtered.map((project, index) => {
-          const ownerName = project.ownerId ? (ownerMap.get(project.ownerId) ?? i18n.page.cardUnassigned) : i18n.page.cardUnassigned
+        {filtered.map(({ project, members, owner, hit }, index) => {
+          const ownerName = owner ?? i18n.page.cardUnassigned
+          const title = hit?.field === 'fieldTitle' ? <ProjectMatchText hit={hit} /> : project.title
+          const excerpt = hit && hit.field !== 'fieldTitle'
+            ? <ProjectMatchExcerpt hit={hit} label={i18n.dialog[hit.field]} />
+            : null
           const timeline = !project.startDate && !project.dueDate ? i18n.page.unscheduled : `${project.startDate ?? i18n.page.cardTBD} – ${project.dueDate ?? i18n.page.cardTBD}`
           const healthSlug = project.health === 'on-track' ? 'track' : project.health === 'at-risk' ? 'risk' : 'blocked'
           const projectColor = resolveProjectColor(project)
-          const goNav = () => navigate(`/projects/${project.id}`)
+          const goNav = () => openProject(project.id)
           const onKey = (e: React.KeyboardEvent) => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goNav() }
+            if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); goNav() }
           }
 
           if (viewMode === 'list') {
@@ -314,13 +420,17 @@ const ProjectsPage = () => {
                 key={project.id}
                 className={`pj-row pj-row--${healthSlug}`}
                 style={{ '--pj-i': Math.min(index, 6) } as CSSProperties}
+                data-project-id={project.id}
                 onClick={goNav}
                 role="button"
                 tabIndex={0}
                 onKeyDown={onKey}
               >
                 <span className={`pj-row__health-dot pj-row__health-dot--${healthSlug}`} aria-label={labelHealth(project.health)} />
-                <h3 className="pj-row__title" title={project.title}>{project.title}</h3>
+                <div className="pj-row__heading">
+                  <h3 className="pj-row__title" title={project.title} aria-label={project.title}>{title}</h3>
+                  {excerpt}
+                </div>
                 <span className={project.priority ? `pj-row__pri pj-row__pri--${project.priority}` : 'pj-row__pri'}>
                   {project.priority ? i18n.filter[project.priority] : '—'}
                 </span>
@@ -344,20 +454,21 @@ const ProjectsPage = () => {
                 key={project.id}
                 className="pj-tile"
                 style={{ '--pj-i': Math.min(index, 6) } as CSSProperties}
+                data-project-id={project.id}
                 onClick={goNav}
                 role="button"
                 tabIndex={0}
                 onKeyDown={onKey}
               >
-                <h3 className="pj-tile__title" title={project.title}>{project.title}</h3>
+                <h3 className="pj-tile__title" title={project.title} aria-label={project.title}>{title}</h3>
                 <div className="pj-tile__topbar">
                   <span className="pj-project-dot" style={{ background: projectColor }} aria-hidden />
                   <span className={`pj-badge pj-badge--${healthSlug}`}>{labelHealth(project.health)}</span>
                   <span className="pj-tile__pct">{project.progress}%</span>
                 </div>
-                {(project.goal || project.description) ? (
+                {excerpt ?? ((project.goal || project.description) ? (
                   <p className="pj-tile__goal">{project.goal || project.description}</p>
-                ) : null}
+                ) : null)}
                 <div className="pj-progress pj-progress--thin">
                   <span className="pj-progress__fill" style={{ width: `${project.progress}%` }} />
                 </div>
@@ -370,12 +481,14 @@ const ProjectsPage = () => {
           }
 
           // detail (default — hero card)
-          const projectMembers = people.filter((p) => p.projectId === project.id)
           return (
             <ProjectCardHero
               key={project.id}
               project={project}
-              members={projectMembers}
+              members={members}
+              title={title}
+              excerpt={hit?.field === 'fieldNextAction' ? null : excerpt}
+              nextAction={hit?.field === 'fieldNextAction' ? <ProjectMatchText hit={hit} /> : project.nextAction}
               ownerName={ownerName}
               overdueCount={0}
               nextActionLabel={i18n.page.cardNextAction}
