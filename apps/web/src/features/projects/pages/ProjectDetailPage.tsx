@@ -23,6 +23,8 @@ import type { NoteItem, ProjectHealth, ProjectItem, ProjectPerson, ProjectStatus
 import { ROUTES } from '../../../app/routes/routes'
 import { PersonFormDialog, ProjectFormDialog } from '../components/ProjectDialogs'
 import PersonProfileDialog from '../components/PersonProfileDialog'
+import { currentProjectTab, projectScrollContainer, recallProjectList, rememberProjectList } from '../projectListContext'
+import ProjectPager from '../components/ProjectPager'
 import ProjectGantt from '../components/ProjectGantt'
 import Avatar from '../../../shared/ui/Avatar'
 import { summarizeProject } from '../domain/projectSummary'
@@ -84,16 +86,7 @@ const formatActivityTime = (time: number) => {
   return `${date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })} ${clock}`
 }
 
-const projectScrollContainer = (): HTMLElement | null => {
-  let node = document.querySelector<HTMLElement>('.pd-page .pd-body')
-  while (node) {
-    const overflow = window.getComputedStyle(node).overflowY
-    if (node.scrollHeight > node.clientHeight + 1 && (overflow === 'auto' || overflow === 'scroll')) return node
-    if (node.classList.contains('focus-shell__route-layer')) break
-    node = node.parentElement
-  }
-  return null
-}
+const notesScrollContainer = () => projectScrollContainer(document.querySelector('.pd-page .pd-body'))
 
 // ── Main component ────────────────────────────────────────────
 const ProjectDetailPage = () => {
@@ -101,6 +94,15 @@ const ProjectDetailPage = () => {
   const location = useLocation()
   const { projectId } = useParams()
   const [params, setParams] = useSearchParams()
+  const listKey = params.get('list')
+  const list = recallProjectList(listKey)
+  const fromList = !!(listKey && projectId && list && list.ids.includes(projectId))
+  const returnState = fromList ? { projectList: listKey } : null
+  useEffect(() => {
+    if (fromList && list.projectId !== projectId) {
+      rememberProjectList(listKey, { ...list, projectId })
+    }
+  }, [fromList, list, listKey, projectId])
   const i18n = useProjectsI18n()
   const { reduceMotion } = useMotionPreference()
   const tabsRef = useRef<HTMLDivElement>(null)
@@ -231,7 +233,7 @@ const ProjectDetailPage = () => {
     window.sessionStorage.removeItem(key)
     window.sessionStorage.removeItem(focusKey)
     const frame = window.requestAnimationFrame(() => {
-      const container = projectScrollContainer()
+      const container = notesScrollContainer()
       if (container && saved !== null) container.scrollTop = Number(saved) || 0
       if (focusId) {
         const target = Array.from(document.querySelectorAll<HTMLButtonElement>('.pd-note-card__open'))
@@ -340,7 +342,7 @@ const ProjectDetailPage = () => {
 
   const openNote = (noteId: string) => {
     if (projectId) {
-      window.sessionStorage.setItem(`focusgo.project-notes-scroll:${projectId}`, String(projectScrollContainer()?.scrollTop ?? 0))
+      window.sessionStorage.setItem(`focusgo.project-notes-scroll:${projectId}`, String(notesScrollContainer()?.scrollTop ?? 0))
       window.sessionStorage.setItem(`focusgo.project-notes-focus:${projectId}`, noteId)
     }
     navigate(buildNoteRouteWithReturn(noteId, `${location.pathname}${location.search}`))
@@ -360,12 +362,16 @@ const ProjectDetailPage = () => {
   if (!project) {
     return (
       <section className="pd-page">
-        <div className="project-empty-state"><h2>{i18n.detail.notFound}</h2></div>
+        <div className="project-empty-state">
+          <h2>{i18n.detail.notFound}</h2>
+          <Link to={ROUTES.PROJECTS} state={returnState} className="pd-back"><ArrowLeft size={15} />{i18n.detail.back}</Link>
+        </div>
       </section>
     )
   }
 
   const hCfg = HEALTH_CONFIG[project.health]
+  const step = fromList && Math.abs(location.state?.projectStep) === 1 ? location.state.projectStep : 0
   const tabMotion = {
     variants: tabContent,
     initial: reduceMotion ? false as const : 'hidden',
@@ -378,16 +384,21 @@ const ProjectDetailPage = () => {
       {/* ── Hero ──────────────────────────────────────────────── */}
       <motion.header
         className="pd-hero"
-        initial={reduceMotion ? false : { opacity: 0 }}
+        initial={reduceMotion || step ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: DURATION.slow }}
       >
         {/* Top nav */}
         <div className="pd-hero__topbar">
-          <Link to={ROUTES.PROJECTS} className="pd-back">
-            <ArrowLeft size={15} strokeWidth={2.2} />
-            <span>{i18n.detail.back}</span>
-          </Link>
+          <div className="pd-project-nav">
+            <Link to={ROUTES.PROJECTS} state={returnState} className="pd-back">
+              <ArrowLeft size={15} strokeWidth={2.2} />
+              <span>{i18n.detail.back}</span>
+            </Link>
+            {fromList && list.ids.length > 1 && (
+              <ProjectPager listKey={listKey} ids={list.ids} projectId={projectId} projects={allProjects} />
+            )}
+          </div>
           <div className="pd-hero__actions">
             <button type="button" className="pd-icon-btn" title={i18n.detail.editTitle} onClick={() => setEditingProject(project)}>
               <Pencil size={15} strokeWidth={2} />
@@ -426,8 +437,9 @@ const ProjectDetailPage = () => {
         <motion.div
           className="pd-hero__content"
           variants={stagger}
-          initial={reduceMotion ? false : "hidden"}
+          initial={reduceMotion || step ? false : 'hidden'}
           animate="show"
+          data-step={reduceMotion ? undefined : step}
         >
           <div className="pd-hero__info">
             <motion.div variants={slideUp} className="pd-hero__title-row">
@@ -517,7 +529,7 @@ const ProjectDetailPage = () => {
             <ProgressRing
               progress={project.progress}
               size={100}
-              animate={!reduceMotion}
+              animate={!reduceMotion && !step}
               label={i18n.t(i18n.detail.progressComplete, { progress: project.progress })}
             />
             <div className="pd-hero__quickstats">
@@ -553,7 +565,9 @@ const ProjectDetailPage = () => {
               aria-selected={tab === key}
               tabIndex={tab === key ? 0 : -1}
               className={`pd-tab${tab === key ? ' pd-tab--active' : ''}`}
-              onClick={() => setParams({ tab: key })}
+              onClick={() => {
+                if (key !== currentProjectTab()) setParams(fromList ? { tab: key, list: listKey } : { tab: key })
+              }}
             >
               <Icon size={14} strokeWidth={2} />
               {label}
@@ -1058,7 +1072,7 @@ const ProjectDetailPage = () => {
               onClick={async () => {
                 await projectsRepo.remove(project.id)
                 setDeleteDialogOpen(false)
-                navigate(ROUTES.PROJECTS)
+                navigate(ROUTES.PROJECTS, { replace: true, state: returnState })
               }}
             >
               {i18n.detail.delete}

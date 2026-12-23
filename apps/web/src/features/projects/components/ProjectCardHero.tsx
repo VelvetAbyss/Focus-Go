@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -12,6 +13,9 @@ type Health = 'on-track' | 'at-risk' | 'blocked'
 
 type ProjectCardHeroProps = {
   project: ProjectItem
+  title: ReactNode
+  excerpt: ReactNode
+  nextAction: ReactNode
   members: ProjectPerson[]
   ownerName?: string
   overdueCount?: number
@@ -34,6 +38,9 @@ const HEALTH_SLUG: Record<Health, 'track' | 'risk' | 'blocked'> = {
 
 const ProjectCardHero = ({
   project,
+  title,
+  excerpt,
+  nextAction,
   members,
   ownerName,
   overdueCount = 0,
@@ -84,6 +91,7 @@ const ProjectCardHero = ({
   return (
     <motion.div
       key={project.id}
+      data-project-id={project.id}
       className="pj-card-hero"
       variants={cardVariant}
       initial={shouldAnimateIn ? 'hidden' : false}
@@ -93,7 +101,7 @@ const ProjectCardHero = ({
       role="button"
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault()
           onOpen()
         }
@@ -111,22 +119,22 @@ const ProjectCardHero = ({
                 </span>
               ))}
             </p>
-            <h2 className="pj-card-hero__title">
+            <h2 className="pj-card-hero__title" aria-label={project.title}>
               <span className="pj-project-dot" style={{ background: resolveProjectColor(project) }} aria-hidden />
-              <span className="pj-card-hero__name" title={project.title}>{project.title}</span>
+              <span className="pj-card-hero__name" title={project.title}>{title}</span>
             </h2>
-            {(project.goal || project.description) ? (
+            {excerpt ?? ((project.goal || project.description) ? (
               <p className="pj-card-hero__goal">{project.goal || project.description}</p>
-            ) : null}
+            ) : null)}
           </div>
-          <ProgressRing animate={!reduceMotion} progress={project.progress} size={56} strokeWidth={4} label={`${project.progress}%`} />
+          <ProgressRing animate={shouldAnimateIn} progress={project.progress} size={56} strokeWidth={4} label={`${project.progress}%`} />
         </div>
 
         {/* What's next — the card's one accent mark */}
-        {project.nextAction ? (
+        {nextAction ? (
           <div className="pj-card-hero__next">
             <span className="pj-card-hero__next-label">{nextActionLabel}</span>
-            <span className="pj-card-hero__next-text">{project.nextAction}</span>
+            <span className="pj-card-hero__next-text" title={project.nextAction}>{nextAction}</span>
           </div>
         ) : null}
 

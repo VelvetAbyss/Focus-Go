@@ -15,6 +15,12 @@ type ProjectsMessages = {
     subtitle: string
     newProject: string
     searchPlaceholder: string
+    openMatch: string
+    matches: string
+    browseProjects: string
+    previousProject: string
+    nextProject: string
+    projectPosition: string
     clearSearch: string
     noResults: string
     resetFilters: string
@@ -261,7 +267,13 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       title: 'Projects',
       subtitle: 'Dedicated workspace for complex projects with clear goals and timelines',
       newProject: 'New Project',
-      searchPlaceholder: 'Search projects...',
+      searchPlaceholder: 'Search projects or people',
+      openMatch: 'Open',
+      matches: '{{n}} found',
+      browseProjects: 'Browse results',
+      previousProject: 'Previous project',
+      nextProject: 'Next project',
+      projectPosition: 'Project {{n}} of {{total}}',
       clearSearch: 'Clear search',
       noResults: 'No matching projects',
       resetFilters: 'Clear search and filters',
@@ -506,7 +518,13 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       title: '项目',
       subtitle: '专为复杂项目打造的专属工作区，目标清晰，时间线明确',
       newProject: '新建项目',
-      searchPlaceholder: '搜索项目...',
+      searchPlaceholder: '搜索项目或成员',
+      openMatch: '打开',
+      matches: '{{n}} 项',
+      browseProjects: '浏览筛选结果',
+      previousProject: '上一个项目',
+      nextProject: '下一个项目',
+      projectPosition: '第 {{n}} 项，共 {{total}} 项',
       clearSearch: '清除搜索',
       noResults: '没有匹配的项目',
       resetFilters: '清除搜索和筛选',
