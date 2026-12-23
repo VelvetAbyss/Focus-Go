@@ -179,10 +179,16 @@ const buildTaskPayload = async (payload: TaskItem): Promise<{ payload: TasksSync
 export const createBlobMap = (blobs: SyncWireBlob[]) => new Map(blobs.map((blob) => [blob.hash, blob] as const))
 
 export const collectBlobRefs = (entityType: SyncEntityType, payload: SyncPayload | Record<string, unknown>) => {
-  const payloadObject = isPlainObject(payload) ? payload : null
+  const payloadObject: PlainObject | null = isPlainObject(payload) ? payload : null
   const refsCandidate = payloadObject && 'bodyRefs' in payloadObject ? payloadObject.bodyRefs : null
   const bodyRefs = isPlainObject(refsCandidate) ? refsCandidate : null
   const refs: string[] = []
+  // Older releases promised local-only photos. Only the exact image selected
+  // for sync is transferable, even if an older editor keeps a stale marker.
+  if (entityType === 'projectPeople' && payloadObject && !payloadObject._deleted) {
+    const hash = payloadObject.avatarSyncHash
+    if (isString(hash) && hash && hash === payloadObject.avatarBlobHash) refs.push(hash)
+  }
   if ((entityType === 'notes' || entityType === 'tasks') && bodyRefs) {
     for (const value of Object.values(bodyRefs)) {
       if (isString(value)) refs.push(value)
@@ -199,9 +205,21 @@ export const collectBlobRefs = (entityType: SyncEntityType, payload: SyncPayload
   return refs
 }
 
+const isAvatar = (blob: SyncWireBlob | undefined): blob is SyncWireBlob =>
+  !!blob && blob.compression === 'none' && ['image/webp', 'image/png', 'image/jpeg', 'image/gif'].includes(blob.contentType)
+
 export const encodeSyncPayload = async (entityType: SyncEntityType, payload: SyncPayload) => {
   if (entityType === 'notes') return buildNotePayload(payload as NoteItem)
   if (entityType === 'tasks') return buildTaskPayload(payload as TaskItem)
+  if (entityType === 'projectPeople') {
+    const [hash] = collectBlobRefs(entityType, payload)
+    if (hash) {
+      const cached = await db.syncBlobCache.get(hash)
+      if (!cached || !isAvatar(cached)) throw new Error('Missing project member photo')
+      const { hash: id, contentType, compression, rawByteLength, byteLength, dataBase64 } = cached
+      return { payload, blobs: [{ hash: id, contentType, compression, rawByteLength, byteLength, dataBase64 }] }
+    }
+  }
   return { payload, blobs: [] }
 }
 
@@ -219,6 +237,13 @@ export const decodeSyncPayload = async (
   const payloadObject = isPlainObject(payload) ? payload : null
   const refsCandidate = payloadObject && 'bodyRefs' in payloadObject ? payloadObject.bodyRefs : null
   const bodyRefs = isPlainObject(refsCandidate) ? (refsCandidate as Record<string, string | undefined>) : null
+
+  if (entityType === 'projectPeople') {
+    const [hash] = collectBlobRefs(entityType, payload)
+    if (hash && !isAvatar(blobMap.get(hash) ?? await db.syncBlobCache.get(hash))) {
+      throw new Error('Missing project member photo')
+    }
+  }
 
   // The encoder omits the reference object entirely for a blank note.
   // Return an explicit empty body so a previous local value cannot survive

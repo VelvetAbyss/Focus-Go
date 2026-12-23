@@ -2518,11 +2518,18 @@ html[data-theme='dark'] .project-dialog {
 }
 
 .pd-avatar-uploader__hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   flex-basis: 100%;
   color: var(--ink-2);
   font-size: var(--fs-label);
   line-height: 1.4;
 }
+
+.pd-avatar-uploader__choice { min-height: 28px; cursor: pointer; color: var(--ink-1); }
+.pd-avatar-uploader__choice input { width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+.pd-avatar-uploader__choice input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .pd-avatar-uploader__btn {
   display: inline-flex;

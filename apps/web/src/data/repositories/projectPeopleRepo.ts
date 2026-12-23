@@ -11,6 +11,7 @@ export type ProjectPersonCreateInput = {
   email?: string
   note?: string
   avatarBlobHash?: string
+  avatarSyncHash?: string
   avatarSeed?: string
 }
 
@@ -46,10 +47,22 @@ const syncProjectPersonToLife = async (person: ProjectPerson) => {
   await db.lifePeople.put(existing ? touch({ ...existing, ...payload }) : withBase(payload))
 }
 
+// Keep synced bytes separate from device-only references to the same photo.
+// Otherwise sharing one member's picture would also reveal another's on pull.
+const preparePhoto = async <T extends Partial<ProjectPerson>>(input: T): Promise<T> => {
+  const hash = input.avatarBlobHash
+  if (!hash || input.avatarSyncHash !== hash || hash.startsWith('member-photo-')) return input
+  const photo = await db.syncBlobCache.get(hash)
+  if (!photo) throw new Error('Missing project member photo')
+  const shared = `member-photo-${hash}`
+  await db.syncBlobCache.put({ ...photo, hash: shared })
+  return { ...input, avatarBlobHash: shared, avatarSyncHash: shared }
+}
+
 // Sync capture writes both outbox entries in this transaction. A failed contact
 // write must not leave a member behind that a retry would add a second time.
 const saveMember = async <T extends ProjectPerson | null>(write: () => Promise<T>) => {
-  const saved = await db.transaction('rw', db.projects, db.projectPeople, db.lifePeople, async () => {
+  const saved = await db.transaction('rw', db.projects, db.projectPeople, db.lifePeople, db.syncBlobCache, async () => {
     const member = await write()
     if (member) await syncProjectPersonToLife(member)
     return member
@@ -71,11 +84,13 @@ export const projectPeopleRepo = {
       email: data.email?.trim() ?? '',
       note: data.note?.trim() ?? '',
       avatarBlobHash: data.avatarBlobHash,
+      avatarSyncHash: data.avatarSyncHash === data.avatarBlobHash ? data.avatarSyncHash : undefined,
       avatarSeed: data.avatarSeed,
     } satisfies Omit<ProjectPerson, 'id' | 'createdAt' | 'updatedAt'>)
     return saveMember(async () => {
-      await db.projectPeople.add(person)
-      return person
+      const saved = await preparePhoto(person)
+      await db.projectPeople.add(saved)
+      return saved
     })
   },
   async update(id: string, patch: Partial<Omit<ProjectPerson, 'id' | 'createdAt' | 'updatedAt' | 'projectId'>>) {
@@ -84,12 +99,13 @@ export const projectPeopleRepo = {
       if (!current) return null
       const next = touch({
         ...current,
-        ...patch,
+        ...await preparePhoto(patch),
         name: typeof patch.name === 'string' ? patch.name.trim() : current.name,
         phone: typeof patch.phone === 'string' ? patch.phone.trim() : current.phone,
         email: typeof patch.email === 'string' ? patch.email.trim() : current.email,
         note: typeof patch.note === 'string' ? patch.note.trim() : current.note,
       })
+      if (next.avatarSyncHash !== next.avatarBlobHash) delete next.avatarSyncHash
       await db.projectPeople.put(next)
       return next
     })

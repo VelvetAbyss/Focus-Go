@@ -118,6 +118,8 @@ export const ensureSyncTables = (db) => {
       (user_id, hash, content_type, compression, raw_byte_length, byte_length, data_base64, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     for (const [entityType, tableName] of Object.entries(SYNC_TABLES)) {
+      // Member photos were never stored in the old global blob table.
+      if (entityType === 'projectPeople') continue
       for (const row of db.prepare(`SELECT user_id, payload FROM ${tableName}`).all()) {
         let payload
         try { payload = JSON.parse(row.payload) } catch { continue }
@@ -341,8 +343,11 @@ export const pushRxdbRows = (db, userId, entityType, rows) => {
     }
 
     for (const hash of collectBlobRefs(entityType, next)) {
-      if (!db.prepare('SELECT 1 FROM sync_user_blobs WHERE user_id = ? AND hash = ?').get(userId, hash)) {
-        throw invalidBlob('sync_blob_not_owned')
+      const owned = db.prepare('SELECT content_type, compression FROM sync_user_blobs WHERE user_id = ? AND hash = ?').get(userId, hash)
+      if (!owned) throw invalidBlob('sync_blob_not_owned')
+      if (entityType === 'projectPeople' && (owned.compression !== 'none'
+        || !['image/webp', 'image/png', 'image/jpeg', 'image/gif'].includes(owned.content_type))) {
+        throw invalidBlob('invalid_sync_blob')
       }
     }
 

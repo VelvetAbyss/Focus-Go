@@ -72,6 +72,10 @@ const encodeTaskPayload = (payload) => {
 
 export const collectBlobRefs = (entityType, payload) => {
   const refs = []
+  if (entityType === 'projectPeople' && !payload?._deleted) {
+    const hash = payload?.avatarSyncHash
+    if (typeof hash === 'string' && hash && hash === payload.avatarBlobHash) refs.push(hash)
+  }
   if ((entityType === 'notes' || entityType === 'tasks') && payload?.bodyRefs) {
     for (const value of Object.values(payload.bodyRefs)) {
       if (typeof value === 'string') refs.push(value)

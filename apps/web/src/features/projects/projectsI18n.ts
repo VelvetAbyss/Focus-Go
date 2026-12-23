@@ -190,6 +190,9 @@ type ProjectsMessages = {
     orFillManually: string
     fieldName: string
     namePlaceholder: string
+    sharePhoto: string
+    sharedPhoto: string
+    photoMissing: string
     avatarLocal: string
     avatarFailed: string
     avatarUpload: string
@@ -446,6 +449,9 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       fieldName: 'Name',
       namePlaceholder: 'Sarah Chen',
       avatarFailed: 'Could not load the image. Choose a valid image up to 8 MB.',
+      sharePhoto: 'Sync this photo across my devices',
+      sharedPhoto: 'Photo sync is on',
+      photoMissing: 'Photo unavailable here. Choose a new image or sync it from the original device.',
       avatarLocal: 'Photos stay on this device.',
       avatarUpload: 'Upload',
       avatarRegenerate: 'Regenerate',
@@ -699,6 +705,9 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       fieldName: '姓名',
       namePlaceholder: '陈晓明',
       avatarFailed: '图片加载失败，请选择不超过 8 MB 的有效图片。',
+      sharePhoto: '将这张照片同步到我的其他设备',
+      sharedPhoto: '已开启照片同步',
+      photoMissing: '这台设备没有原图。可重新选图，或在原设备开启同步。',
       avatarLocal: '照片仅保存在当前设备。',
       avatarUpload: '上传图片',
       avatarRegenerate: '重新生成',

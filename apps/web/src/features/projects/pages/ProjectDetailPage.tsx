@@ -6,6 +6,7 @@ import {
   Trash2, Users, Zap, CalendarDays, User,
 } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useSyncDataRefresh } from '../../../data/sync/service'
 import { cn } from '@/lib/utils'
 import { Dialog as MemberDialog, DialogContent } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
@@ -121,7 +122,8 @@ const ProjectDetailPage = () => {
   const [member, setMember] = useState<{ open: boolean; person: ProjectPerson | null; editing: boolean }>({
     open: false, person: null, editing: false,
   })
-  const selectedMember = member.person
+  const selectedMember = member.editing ? member.person
+    : people.find(person => person.id === member.person?.id) ?? member.person
   const [savingMember, setSavingMember] = useState(false)
   const memberOpener = useRef<HTMLButtonElement | null>(null)
   const memberTask = useRef(false)
@@ -206,6 +208,10 @@ const ProjectDetailPage = () => {
   }, [projectId])
 
   useEffect(() => { void load() }, [load])
+  useSyncDataRefresh(() => {
+    if (!projectId) return
+    void projectPeopleRepo.listByProject(projectId).then(setPeople)
+  }, ['projectPeople'])
 
   useEffect(() => {
     const strip = tabsRef.current
@@ -1034,8 +1040,16 @@ const ProjectDetailPage = () => {
               onSubmit={async payload => {
                 setSavingMember(true)
                 try {
+                  // A contact edit may have arrived from a second device
+                  // while this dialog was open. Apply only the fields edited here.
+                  const changes: Partial<typeof payload> = { ...payload }
+                  if (member.person) {
+                    for (const key of ['name', 'roleType', 'email', 'phone', 'note'] as const) {
+                      if (changes[key] === (member.person[key] ?? '')) delete changes[key]
+                    }
+                  }
                   const saved = member.person
-                    ? await projectPeopleRepo.update(member.person.id, payload)
+                    ? await projectPeopleRepo.update(member.person.id, changes)
                     : await projectPeopleRepo.create({ projectId: project.id, ...payload })
                   if (!saved) throw new Error('Member no longer exists')
                   setPeople(current => member.person ? current.map(p => p.id === saved.id ? saved : p) : [...current, saved])
@@ -1047,7 +1061,7 @@ const ProjectDetailPage = () => {
             <PersonProfile
               person={selectedMember}
               linkedTasks={tasks.filter(task => task.ownerId === selectedMember.id || task.collaboratorIds?.includes(selectedMember.id))}
-              onRequestEdit={() => setMember({ ...member, editing: true })}
+              onRequestEdit={() => setMember({ ...member, person: selectedMember, editing: true })}
               onOpenTask={task => {
                 memberTask.current = true
                 closeMember()
