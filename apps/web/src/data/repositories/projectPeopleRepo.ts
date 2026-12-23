@@ -1,7 +1,6 @@
 import { db } from '../db'
-import type { LifePerson } from '../models/types'
-import type { ProjectPerson } from '../models/types'
-import { enqueueSyncOperationInBackground } from '../sync/repository'
+import type { LifePerson, ProjectPerson } from '../models/types'
+import { enqueueSyncOperationInBackground, requestSyncHandoff } from '../sync/repository'
 import { touch, withBase } from './base'
 
 export type ProjectPersonCreateInput = {
@@ -11,6 +10,8 @@ export type ProjectPersonCreateInput = {
   phone?: string
   email?: string
   note?: string
+  avatarBlobHash?: string
+  avatarSeed?: string
 }
 
 const deriveInitials = (name: string) =>
@@ -42,16 +43,19 @@ const syncProjectPersonToLife = async (person: ProjectPerson) => {
     sourceProjectId: person.projectId,
     sourceProjectPersonId: person.id,
   } satisfies Omit<LifePerson, 'id' | 'createdAt' | 'updatedAt'>
-  if (existing) {
-    const next = touch({ ...existing, ...payload })
-    await db.lifePeople.put(next)
-    enqueueSyncOperationInBackground('lifePeople', 'upsert', next)
-    return next
-  }
-  const created = withBase(payload)
-  await db.lifePeople.put(created)
-  enqueueSyncOperationInBackground('lifePeople', 'upsert', created)
-  return created
+  await db.lifePeople.put(existing ? touch({ ...existing, ...payload }) : withBase(payload))
+}
+
+// Sync capture writes both outbox entries in this transaction. A failed contact
+// write must not leave a member behind that a retry would add a second time.
+const saveMember = async <T extends ProjectPerson | null>(write: () => Promise<T>) => {
+  const saved = await db.transaction('rw', db.projects, db.projectPeople, db.lifePeople, async () => {
+    const member = await write()
+    if (member) await syncProjectPersonToLife(member)
+    return member
+  })
+  if (saved) requestSyncHandoff()
+  return saved
 }
 
 export const projectPeopleRepo = {
@@ -66,27 +70,29 @@ export const projectPeopleRepo = {
       phone: data.phone?.trim() ?? '',
       email: data.email?.trim() ?? '',
       note: data.note?.trim() ?? '',
+      avatarBlobHash: data.avatarBlobHash,
+      avatarSeed: data.avatarSeed,
     } satisfies Omit<ProjectPerson, 'id' | 'createdAt' | 'updatedAt'>)
-    await db.projectPeople.add(person)
-    enqueueSyncOperationInBackground('projectPeople', 'upsert', person)
-    await syncProjectPersonToLife(person)
-    return person
+    return saveMember(async () => {
+      await db.projectPeople.add(person)
+      return person
+    })
   },
   async update(id: string, patch: Partial<Omit<ProjectPerson, 'id' | 'createdAt' | 'updatedAt' | 'projectId'>>) {
-    const current = await db.projectPeople.get(id)
-    if (!current) return null
-    const next = touch({
-      ...current,
-      ...patch,
-      name: typeof patch.name === 'string' ? patch.name.trim() : current.name,
-      phone: typeof patch.phone === 'string' ? patch.phone.trim() : current.phone,
-      email: typeof patch.email === 'string' ? patch.email.trim() : current.email,
-      note: typeof patch.note === 'string' ? patch.note.trim() : current.note,
+    return saveMember(async () => {
+      const current = await db.projectPeople.get(id)
+      if (!current) return null
+      const next = touch({
+        ...current,
+        ...patch,
+        name: typeof patch.name === 'string' ? patch.name.trim() : current.name,
+        phone: typeof patch.phone === 'string' ? patch.phone.trim() : current.phone,
+        email: typeof patch.email === 'string' ? patch.email.trim() : current.email,
+        note: typeof patch.note === 'string' ? patch.note.trim() : current.note,
+      })
+      await db.projectPeople.put(next)
+      return next
     })
-    await db.projectPeople.put(next)
-    enqueueSyncOperationInBackground('projectPeople', 'upsert', next)
-    await syncProjectPersonToLife(next)
-    return next
   },
   async remove(id: string) {
     const current = await db.projectPeople.get(id)

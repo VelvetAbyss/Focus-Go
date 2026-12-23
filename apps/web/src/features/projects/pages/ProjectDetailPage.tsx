@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import {
   Archive, ArrowLeft, ChevronDown, ClipboardList, FileText,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { cn } from '@/lib/utils'
+import { Dialog as MemberDialog, DialogContent } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { navigateTabs } from '../../../shared/ui/tabNavigation'
 import { useMotionPreference } from '../../../shared/prefs/useMotionPreference'
@@ -21,8 +22,8 @@ import { projectsRepo, projectTagName } from '../../../data/repositories/project
 import { notesRepo } from '../../../data/repositories/notesRepo'
 import type { NoteItem, ProjectHealth, ProjectItem, ProjectPerson, ProjectStatus, TaskItem } from '../../../data/models/types'
 import { ROUTES } from '../../../app/routes/routes'
-import { PersonFormDialog, ProjectFormDialog } from '../components/ProjectDialogs'
-import PersonProfileDialog from '../components/PersonProfileDialog'
+import { PersonForm, ProjectFormDialog } from '../components/ProjectDialogs'
+import PersonProfile from '../components/PersonProfileDialog'
 import { currentProjectTab, projectScrollContainer, recallProjectList, rememberProjectList } from '../projectListContext'
 import ProjectPager from '../components/ProjectPager'
 import ProjectGantt from '../components/ProjectGantt'
@@ -51,13 +52,6 @@ const STATUS_LABEL_KEYS: Record<ProjectStatus, 'statusPlanning' | 'statusActive'
   archived: 'statusArchived',
 }
 type TimelineMode = 'week' | 'month' | 'year'
-
-const ROLE_COLORS: Record<string, string> = {
-  owner: ROLE.owner,
-  collaborator: ROLE.collaborator,
-  reviewer: ROLE.reviewer,
-  external: ROLE.external,
-}
 
 import ProgressRing from '../../../shared/ui/ProgressRing'
 import { appIntlLocale } from '../../../shared/i18n/format'
@@ -124,9 +118,30 @@ const ProjectDetailPage = () => {
   const [loading, setLoading] = useState(true)
 
   const [editingProject, setEditingProject] = useState<ProjectItem | null>(null)
-  const [personDialogOpen, setPersonDialogOpen] = useState(false)
-  const [editingPerson, setEditingPerson] = useState<ProjectPerson | null>(null)
-  const [viewingPerson, setViewingPerson] = useState<ProjectPerson | null>(null)
+  const [member, setMember] = useState<{ open: boolean; person: ProjectPerson | null; editing: boolean }>({
+    open: false, person: null, editing: false,
+  })
+  const selectedMember = member.person
+  const [savingMember, setSavingMember] = useState(false)
+  const memberOpener = useRef<HTMLButtonElement | null>(null)
+  const memberTask = useRef(false)
+  const openMember = (trigger: HTMLButtonElement, person: ProjectPerson | null) => {
+    memberOpener.current = trigger
+    setMember({ open: true, person, editing: !person })
+  }
+  const closeMember = () => {
+    if (savingMember) return
+    setMember(current => current.editing && current.person
+      ? { ...current, editing: false }
+      : { ...current, open: false })
+  }
+  const restoreMemberFocus = () => {
+    const card = member.person && document.querySelector<HTMLButtonElement>(`[data-member-id="${CSS.escape(member.person.id)}"]`)
+    const target = card ?? memberOpener.current
+    if (!target?.isConnected) return
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [drawerTask, setDrawerTask] = useState<TaskItem | null>(null)
   const lastLinkedTaskIdRef = useRef<string | null>(null)
@@ -753,7 +768,7 @@ const ProjectDetailPage = () => {
                   type="button"
                   hidden={people.length === 0}
                   className="pd-btn pd-btn--primary"
-                  onClick={() => { setEditingPerson(null); setPersonDialogOpen(true) }}
+                  onClick={event => openMember(event.currentTarget, null)}
                 >
                   <Plus size={14} /> {i18n.detail.addPerson}
                 </button>
@@ -764,57 +779,47 @@ const ProjectDetailPage = () => {
                   const linkedCount = tasks.filter(
                     (t) => t.ownerId === person.id || t.collaboratorIds?.includes(person.id),
                   ).length
-                  const roleColor = ROLE_COLORS[person.roleType] ?? 'var(--text-primary)'
                   return (
-                    <motion.article
+                    <motion.button
+                      type="button"
+                      aria-haspopup="dialog"
+                      data-member-id={person.id}
                       key={person.id}
                       variants={slideUp}
                       className="pd-person-card"
-                      whileHover={{ y: -2, transition: { duration: DURATION.fast } }}
-                      onClick={() => setViewingPerson(person)}
+                      style={{ '--member-color': ROLE[person.roleType] } as CSSProperties}
+                      whileHover={reduceMotion ? undefined : { y: -2, transition: { duration: DURATION.fast } }}
+                      onClick={event => openMember(event.currentTarget, person)}
                     >
-                      <div
-                        className="pd-person-card__banner"
-                        style={{ background: `linear-gradient(135deg, ${roleColor} 0%, ${roleColor}cc 100%)` }}
-                      />
+                      <span className="pd-person-card__banner" />
                       <Avatar
+                        alt=""
                         name={person.name}
                         blobHash={person.avatarBlobHash}
                         seed={person.avatarSeed ?? person.id}
                         size={64}
                         className="pd-person-card__avatar"
                       />
-                      <div className="pd-person-card__body">
-                        <h3 className="pd-person-card__name">{person.name}</h3>
-                        <span
-                          className="pd-person-card__role"
-                          style={{ color: roleColor, background: `${roleColor}14` }}
-                        >
-                          {i18n.roles[person.roleType]}
+                      <span className="pd-person-card__body">
+                        <span className="pd-person-card__name" title={person.name}>{person.name}</span>
+                        <span className="pd-person-card__role">{i18n.roles[person.roleType]}</span>
+                        <span className="pd-person-card__contact">
+                          {person.email && <span title={person.email}><Mail size={12} />{person.email}</span>}
+                          {person.phone && <span title={person.phone}><Phone size={12} />{person.phone}</span>}
+                          {!person.email && !person.phone && <span>{i18n.detail.noContactInfo}</span>}
                         </span>
-                        <div className="pd-person-card__contact">
-                          {person.email ? (
-                            <span title={person.email}><Mail size={11} />{person.email}</span>
-                          ) : null}
-                          {person.phone ? (
-                            <span><Phone size={11} />{person.phone}</span>
-                          ) : null}
-                          {!person.email && !person.phone ? (
-                            <span className="pd-muted">{i18n.detail.noContactInfo}</span>
-                          ) : null}
-                        </div>
-                        <div className="pd-person-card__footer">
+                        <span className="pd-person-card__footer">
                           <span className="pd-person-card__tasks-chip">
                             <strong>{linkedCount}</strong> {i18n.detail.tasks}
                           </span>
-                        </div>
-                      </div>
-                    </motion.article>
+                        </span>
+                      </span>
+                    </motion.button>
                   )
                 })}
                 {people.length === 0 ? (
                   <div className="pd-empty-inline"><p>{i18n.detail.noTeamMembers}</p>
-                    <button type="button" className="pd-btn pd-btn--primary" onClick={() => { setEditingPerson(null); setPersonDialogOpen(true) }}>{i18n.detail.addPerson}</button>
+                    <button type="button" className="pd-btn pd-btn--primary" onClick={event => openMember(event.currentTarget, null)}>{i18n.detail.addPerson}</button>
                   </div>
                 ) : null}
               </motion.div>
@@ -1005,44 +1010,53 @@ const ProjectDetailPage = () => {
         }}
       />
 
-      <PersonProfileDialog
-        open={Boolean(viewingPerson)}
-        person={viewingPerson}
-        linkedTasks={tasks.filter(
-          (t) => viewingPerson && (t.ownerId === viewingPerson.id || t.collaboratorIds?.includes(viewingPerson.id)),
-        )}
-        onClose={() => setViewingPerson(null)}
-        onRequestEdit={() => {
-          if (viewingPerson) {
-            setEditingPerson(viewingPerson)
-            setViewingPerson(null)
-            setPersonDialogOpen(true)
-          }
-        }}
-        onOpenTask={(task) => {
-          setViewingPerson(null)
-          setDrawerTask(task)
-        }}
-      />
-
-      <PersonFormDialog
-        open={personDialogOpen}
-        person={editingPerson}
-        onClose={() => setPersonDialogOpen(false)}
-        onSubmit={async (payload) => {
-          // Normalize null avatar hash to undefined for repo signature; null
-          // signals "remove" and is the same as undefined here.
-          const normalized = {
-            ...payload,
-            avatarBlobHash: payload.avatarBlobHash ?? undefined,
-          }
-          if (editingPerson) await projectPeopleRepo.update(editingPerson.id, normalized)
-          else await projectPeopleRepo.create({ projectId: project.id, ...normalized })
-          setPersonDialogOpen(false)
-          setEditingPerson(null)
-          await load()
-        }}
-      />
+      <MemberDialog open={member.open} onOpenChange={next => { if (!next) closeMember() }}>
+        <DialogContent
+          aria-describedby={undefined}
+          className="pd-member-panel gap-0 p-0"
+          data-reduce-motion={reduceMotion}
+          closeLabel={i18n.dialog.closeForm}
+          onEscapeKeyDown={event => {
+            if (event.isComposing || event.keyCode === 229 || (event.target instanceof Element && event.target.matches('.pd-contact-picker__search'))) {
+              event.preventDefault()
+            }
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault()
+            if (!memberTask.current) restoreMemberFocus()
+          }}
+        >
+          {member.editing || !selectedMember ? (
+            <PersonForm
+              person={selectedMember}
+              saving={savingMember}
+              onClose={closeMember}
+              onSubmit={async payload => {
+                setSavingMember(true)
+                try {
+                  const saved = member.person
+                    ? await projectPeopleRepo.update(member.person.id, payload)
+                    : await projectPeopleRepo.create({ projectId: project.id, ...payload })
+                  if (!saved) throw new Error('Member no longer exists')
+                  setPeople(current => member.person ? current.map(p => p.id === saved.id ? saved : p) : [...current, saved])
+                  setMember({ open: Boolean(member.person), person: saved, editing: !member.person })
+                } finally { setSavingMember(false) }
+              }}
+            />
+          ) : (
+            <PersonProfile
+              person={selectedMember}
+              linkedTasks={tasks.filter(task => task.ownerId === selectedMember.id || task.collaboratorIds?.includes(selectedMember.id))}
+              onRequestEdit={() => setMember({ ...member, editing: true })}
+              onOpenTask={task => {
+                memberTask.current = true
+                closeMember()
+                setDrawerTask(task)
+              }}
+            />
+          )}
+        </DialogContent>
+      </MemberDialog>
 
       <TaskDrawer
         open={Boolean(drawerTask)}
@@ -1050,6 +1064,10 @@ const ProjectDetailPage = () => {
         projects={allProjects}
         onClose={() => {
           setDrawerTask(null)
+          if (memberTask.current) {
+            memberTask.current = false
+            restoreMemberFocus()
+          }
           if (params.has('task')) setParams((current) => {
             const next = new URLSearchParams(current)
             next.delete('task')

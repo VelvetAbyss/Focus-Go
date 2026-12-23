@@ -190,6 +190,8 @@ type ProjectsMessages = {
     orFillManually: string
     fieldName: string
     namePlaceholder: string
+    avatarLocal: string
+    avatarFailed: string
     avatarUpload: string
     avatarRegenerate: string
     avatarRemove: string
@@ -443,6 +445,8 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       orFillManually: 'or fill in manually',
       fieldName: 'Name',
       namePlaceholder: 'Sarah Chen',
+      avatarFailed: 'Could not load the image. Choose a valid image up to 8 MB.',
+      avatarLocal: 'Photos stay on this device.',
       avatarUpload: 'Upload',
       avatarRegenerate: 'Regenerate',
       avatarRemove: 'Remove',
@@ -694,6 +698,8 @@ const messages: Record<LanguageCode, ProjectsMessages> = {
       orFillManually: '或手动填写',
       fieldName: '姓名',
       namePlaceholder: '陈晓明',
+      avatarFailed: '图片加载失败，请选择不超过 8 MB 的有效图片。',
+      avatarLocal: '照片仅保存在当前设备。',
       avatarUpload: '上传图片',
       avatarRegenerate: '重新生成',
       avatarRemove: '移除',

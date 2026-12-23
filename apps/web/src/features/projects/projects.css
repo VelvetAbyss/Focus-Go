@@ -738,13 +738,16 @@
 }
 
 .pd-contact-picker__label {
-  margin: 0;
-  font-size: var(--fs-meta);
-  font-weight: 700;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--text-primary) 50%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  font-size: var(--fs-ui);
+  color: var(--ink-2);
+  font-weight: 500;
 }
+.pd-contact-picker__label svg:last-child { margin-left: auto; }
+.pd-contact-picker__label[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
 
 .pd-contact-picker__search-wrap {
   position: relative;
@@ -2237,6 +2240,7 @@ html[data-theme='dark'] .project-dialog {
 
 .pd-person-card {
   position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2255,9 +2259,15 @@ html[data-theme='dark'] .project-dialog {
   border-color: var(--pd-border-med);
 }
 
+.pd-person-card__banner,
+.pd-person-profile__banner {
+  background: color-mix(in srgb, var(--member-color) 15%, var(--paper-raised));
+  border-top: 3px solid color-mix(in srgb, var(--member-color) 72%, var(--paper-raised));
+}
+
 .pd-person-card__banner {
   width: 100%;
-  height: 64px;
+  height: 54px;
   flex-shrink: 0;
 }
 
@@ -2274,10 +2284,15 @@ html[data-theme='dark'] .project-dialog {
   align-items: center;
   gap: 6px;
   padding: 12px 18px 18px;
+  flex: 1;
   width: 100%;
 }
 
 .pd-person-card__name {
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin: 4px 0 0;
   font-size: var(--fs-section);
   font-weight: 700;
@@ -2285,41 +2300,47 @@ html[data-theme='dark'] .project-dialog {
   color: var(--pd-text);
 }
 
-.pd-person-card__role {
+.pd-person-card__role,
+.pd-person-profile__role {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: var(--fs-meta);
-  font-weight: 700;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  font-weight: 500;
+}
+.pd-person-card__role::before,
+.pd-person-profile__role::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--member-color);
 }
 
 .pd-person-card__contact {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 6px;
+  margin-block: 6px 8px;
   width: 100%;
   align-items: center;
 }
 
 .pd-person-card__contact span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--fs-meta);
-  color: var(--pd-muted);
+  display: block;
+  font-size: var(--fs-label);
+  color: var(--ink-2);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pd-person-card__contact svg { display: inline; margin-right: 5px; vertical-align: -1px; }
 
 .pd-person-card__footer {
   width: 100%;
-  margin-top: 8px;
+  margin-top: auto;
   padding-top: 10px;
   border-top: 1px dashed var(--pd-border);
 }
@@ -2333,7 +2354,7 @@ html[data-theme='dark'] .project-dialog {
   background: var(--pd-border);
   font-size: var(--fs-meta);
   font-weight: 600;
-  color: var(--pd-muted);
+  color: var(--ink-2);
 }
 
 .pd-person-card__tasks-chip strong {
@@ -2343,22 +2364,24 @@ html[data-theme='dark'] .project-dialog {
 
 /* ── PersonProfileDialog (read-only view) ────────────────────────── */
 .pd-person-profile {
-  position: relative;
   display: flex;
   flex-direction: column;
+  min-height: 0;
 }
 
 .pd-person-profile__banner {
-  height: 100px;
+  flex: none;
+  height: 76px;
   width: 100%;
 }
 
 .pd-person-profile__head {
+  flex: none;
   position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  padding: 0 28px;
+  padding: 0 var(--member-inset);
   margin-top: -48px;
 }
 
@@ -2386,29 +2409,25 @@ html[data-theme='dark'] .project-dialog {
 }
 
 .pd-person-profile__body {
-  padding: 16px 28px 28px;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+  padding: 12px var(--member-inset) var(--member-inset);
 }
 
 .pd-person-profile__name {
+  overflow-wrap: anywhere;
   margin: 4px 0 6px;
-  font-family: var(--font-reading);
-  font-size: 26px;
+  font-family: var(--font-body);
+  font-size: clamp(20px, 4vw, 26px);
+  line-height: 1.3;
   letter-spacing: -0.01em;
   color: var(--pd-text);
 }
 
-.pd-person-profile__role {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: var(--fs-meta);
-  font-weight: 700;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-
 .pd-person-profile__contact {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2427,18 +2446,21 @@ html[data-theme='dark'] .project-dialog {
   text-decoration: none;
 }
 
+.pd-person-profile__contact-row svg, .pd-person-profile__task svg { flex: none; }
+
 .pd-person-profile__contact-row:hover {
   text-decoration: underline;
 }
 
 .pd-person-profile__note {
   margin: 4px 0 0;
-  padding: 8px 0 0;
-  border-top: 1px dashed var(--pd-border);
+  white-space: pre-wrap;
   font-size: var(--fs-label);
   line-height: 1.5;
-  color: var(--pd-muted);
+  color: var(--ink-2);
 }
+
+.pd-person-profile__contact-row + .pd-person-profile__note { padding-top: 8px; border-top: 1px dashed var(--pd-border); }
 
 .pd-person-profile__tasks {
   margin-top: 22px;
@@ -2477,20 +2499,12 @@ html[data-theme='dark'] .project-dialog {
   white-space: nowrap;
 }
 
-.pd-person-profile__task-more {
-  padding: 6px 12px;
-  font-size: var(--fs-meta);
-  color: var(--pd-muted);
-  text-align: center;
-}
-
-/* ── Avatar uploader inside PersonFormDialog ─────────────────────── */
+/* ── Avatar uploader inside PersonForm ─────────────────────── */
 .pd-avatar-uploader {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px;
-  margin-bottom: 16px;
+  padding: 12px;
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--text-primary) 4%, transparent);
   border: 1px solid var(--pd-border);
@@ -2501,6 +2515,13 @@ html[data-theme='dark'] .project-dialog {
   flex-wrap: wrap;
   gap: 6px;
   flex: 1;
+}
+
+.pd-avatar-uploader__hint {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  line-height: 1.4;
 }
 
 .pd-avatar-uploader__btn {
@@ -5362,4 +5383,73 @@ html body .focus-shell :is(.pj-search-wrap .pj-search-input, .pd-notes-toolbar .
   .pj-secondary-filters .pj-select { min-width: 0; width: 100%; padding-inline-start: 7px; }
   .pj-search-wrap { gap: 6px; padding-inline-start: 10px; }
   .pj-search-summary kbd { display: none; }
+}
+
+
+/* Member details and editing share one focus scope and scroll independently of the project. */
+.pd-member-panel {
+  --member-inset: clamp(16px, 4vw, 26px);
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+  max-height: calc((100dvh - 32px) / var(--overlay-scale, 1));
+  overflow: hidden;
+  background: var(--paper-raised);
+  color: var(--ink-1);
+}
+
+.pd-member-panel > button:last-child { background: var(--paper-raised); color: var(--ink-1); }
+.pd-member-panel > button:last-child:hover { background: var(--paper-sunken); }
+.pd-member-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+}
+.pd-member-form .project-dialog__header { flex: none; padding: 18px 54px 12px var(--member-inset); margin: 0; }
+.pd-member-form .project-dialog__body {
+  min-height: 0;
+  overflow: hidden auto;
+  scroll-padding-block: 10px;
+  overscroll-behavior: contain;
+  padding: 4px var(--member-inset) 18px;
+  gap: 14px;
+}
+.pd-member-form .project-dialog__field { min-width: 0; gap: 5px; }
+.pd-member-form .project-dialog__field > span { color: var(--ink-2); text-transform: none; letter-spacing: normal; }
+.pd-member-form .project-dialog__field button span { font: inherit; color: inherit; text-transform: none; letter-spacing: normal; }
+.pd-member-form .project-dialog__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pd-member-form .project-dialog__grid--single { grid-template-columns: minmax(0, 1fr); }
+.pd-member-form .project-dialog__footer {
+  flex: none;
+  padding: 14px var(--member-inset);
+  border-top: 1px solid var(--rule);
+  margin: 0;
+  gap: 8px;
+}
+.pd-member-error { color: var(--tone-urgent); font-size: var(--fs-label); margin: 0; }
+.pd-member-form > .pd-member-error { padding: 4px var(--member-inset); }
+.pd-person-card:focus-visible, .pd-member-panel :is(a, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pd-member-panel[data-reduce-motion=true] { animation: none; }
+.pd-member-panel[data-reduce-motion=false] :is(.pd-person-profile, .pd-member-form) {
+  animation: pd-member-show var(--motion-duration-base) var(--ease-standard);
+}
+@keyframes pd-member-show { from { opacity: .55; transform: translateY(3px); } }
+@media (max-width: 560px) {
+  .pd-member-form .project-dialog__grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pd-member-form .pd-avatar-uploader { padding: 10px; gap: 10px; }
+  .pd-member-form .pd-avatar-uploader__btn { padding: 6px 9px; }
+  .pd-member-form .project-button { padding-inline: 12px; }
+}
+@media (max-height: 600px) {
+  .pd-person-profile__head { align-items: center; margin-block: -68px 8px; padding-inline-end: 56px; }
+  .pd-person-profile__edit { margin-bottom: 0; }
+  .pd-person-profile + button:last-child { top: 22px; }
+  .pd-person-profile__avatar { max-width: 60px; max-height: 60px; }
+  .pd-member-form .project-dialog__eyebrow { display: none; }
+  .pd-member-form .project-dialog__header { padding-block: 15px; }
+  .pd-member-form .project-dialog__footer { padding-block: 10px; }
 }

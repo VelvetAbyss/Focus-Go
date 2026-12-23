@@ -81,6 +81,8 @@ const syncProjectPeopleBackfill = async () => {
 }
 
 export const peopleRepo = {
+  // Opening a picker must not backfill contacts or queue sync changes.
+  listForPicker: () => dbService.lifePeople.list(),
   async list() {
     await syncProjectPeopleBackfill()
     cache = null
