@@ -1,6 +1,6 @@
 import CrmTaskLink from '../crm/CrmTaskLink'
 import { playInteractionSound, playTaskStatusSound } from '../../shared/sound/interactionSounds'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, Check, Clock3, ExternalLink, Flag, Link2, LoaderCircle, MoreHorizontal, Pin, Play, Plus, Repeat, RotateCcw, Send, Target, Trash2, X } from 'lucide-react'
@@ -217,6 +217,10 @@ const TaskDrawerSession = ({
   const [tags, setTags] = useState<string[]>([])
   const [attachments, setAttachments] = useState<TaskItem['attachments']>([])
   const [tagOptions, setTagOptions] = useState<string[]>(defaultTagOptions)
+  const [waitingOnDraft, setWaitingOnDraft] = useState('')
+  const [dropReasonDraft, setDropReasonDraft] = useState('')
+  const [sourceDraft, setSourceDraft] = useState('')
+  const [editingSource, setEditingSource] = useState(false)
   const [tagDraft, setTagDraft] = useState('')
   const [tagPickerOpen, setTagPickerOpen] = useState(false)
   const tagListRef = useRef<HTMLDivElement>(null)
@@ -224,7 +228,11 @@ const TaskDrawerSession = ({
   const [subtasks, setSubtasks] = useState<TaskItem['subtasks']>([])
   const [subtaskFilter, setSubtaskFilter] = useState<SubtaskFilter>('todo')
   const [lastId, setLastId] = useState<string | null>(null)
-  const [isSaving, setIsSaving] = useState(false)
+  const [changingStatus, setChangingStatus] = useState(false)
+  const [draftState, setDraftState] = useState<'saved' | 'saving' | 'retrying' | 'failed' | 'invalid'>('saved')
+  const [offerDiscard, setOfferDiscard] = useState(false)
+  const retrying = draftState === 'retrying'
+  const isSaving = changingStatus || draftState === 'saving' || retrying
   const [noteState, setNoteState] = useState<NoteSaveState>('saved')
   const flushNotes = useRef<(() => Promise<boolean>) | null>(null)
   const toast = useToast()
@@ -258,27 +266,31 @@ const TaskDrawerSession = ({
   const baselineRef = useRef<TaskItem | null>(null)
   const lastDraftSource = useRef<TaskItem | null>(null)
   const directPatchRef = useRef<Partial<TaskItem>>({})
-  const pendingSaveRef = useRef(false)
   const queuedDraftRef = useRef<TaskItem | null>(null)
-  const isSavingRef = useRef(false)
+  const activeWrite = useRef<Promise<boolean> | null>(null)
+  const editingField = useRef<keyof TaskItem | null>(null)
+  const visit = useRef(0)
   const draftRef = useRef<TaskItem | null>(null)
 
   useEffect(() => {
-    isSavingRef.current = isSaving
-  }, [isSaving])
-
-  useEffect(() => {
-    if (open || isSavingRef.current) return
-    setLastId(null)
+    if (!open && !activeWrite.current) setLastId(null)
+    const current = visit.current
+    return () => { visit.current = current + 1 }
   }, [open])
 
   useEffect(() => {
     if (!open || !task || task.id === lastId) return
-    pendingSaveRef.current = false
+    editingField.current = null
     queuedDraftRef.current = null
     directPatchRef.current = {}
+    setDraftState('saved')
+    setOfferDiscard(false)
     setLastId(task.id)
     setTitle(task.title)
+    setWaitingOnDraft(task.waitingOn ?? '')
+    setDropReasonDraft(task.dropReason ?? '')
+    setSourceDraft(task.sourceUrl ?? '')
+    setEditingSource(false)
     setDescription(task.description ?? '')
     setPriority(task.priority ?? null)
     setIsToday(task.isToday === true)
@@ -327,85 +339,79 @@ const TaskDrawerSession = ({
     return base?.id === draft.id && Object.keys(draftChanges(draft, base)).length > 0
   }, [])
 
-  const saveDraft = useCallback(
-    async (draft: TaskItem) => {
-      if (isGated) return
-      const directPatch = directPatchRef.current
-      const nextDraft = { ...draft, ...directPatch }
-      if (nextDraft.startDate && nextDraft.endDate && nextDraft.endDate < nextDraft.startDate) {
-        toast.push({
-          variant: 'error',
-          title: t('tasks.drawer.invalidDateRange'),
-          message: t('tasks.drawer.endDateError'),
-        })
-        return
-      }
-
-      if (isSavingRef.current) {
-        pendingSaveRef.current = true
-        queuedDraftRef.current = nextDraft
-        return
-      }
-      isSavingRef.current = true
-      setIsSaving(true)
-      try {
+  // One promise covers the active write and any newer edits. Closing must
+  // await the last revision, including fields committed separately on blur.
+  const saveDraft = (draft: TaskItem): Promise<boolean> => {
+    if (isGated) return Promise.resolve(false)
+    queuedDraftRef.current = draft
+    if (activeWrite.current) return activeWrite.current
+    const drain = async () => {
+      while (queuedDraftRef.current) {
+        const nextDraft = queuedDraftRef.current
+        queuedDraftRef.current = null
         const base = baselineRef.current
-        if (base?.id !== draft.id) return
-        const changes = { ...draftChanges(draft, base), ...directPatch }
-        const next = await tasksRepo.updateFields(draft.id, changes)
-        const latest = baselineRef.current
-        if (latest?.id !== draft.id) return
-        const remainingPatch = { ...directPatchRef.current }
-        for (const key of Object.keys(directPatch) as Array<keyof TaskItem>) {
-          if (remainingPatch[key] === directPatch[key]) delete remainingPatch[key]
+        if (base?.id !== draft.id || nextDraft.id !== draft.id) return false
+        const directPatch = directPatchRef.current
+        const changes = { ...draftChanges(nextDraft, base), ...directPatch }
+        if (!Object.keys(changes).length) break
+        if (nextDraft.startDate && nextDraft.endDate && nextDraft.endDate < nextDraft.startDate) {
+          setDraftState('invalid')
+          return false
         }
-        directPatchRef.current = remainingPatch
-        emitTasksChanged('task-drawer:update')
-        // A newer snapshot may already have reached the drawer while the
-        // write was pending. Acknowledge only our own fields in that case.
-        baselineRef.current = { ...latest, ...changes }
-        onUpdated(latest === base ? next : { ...next, ...latest, ...changes, updatedAt: Math.max(latest.updatedAt, next.updatedAt) })
-      } catch {
-        toast.push({
-          variant: 'error',
-          title: t('tasks.drawer.saveFailed'),
-          message: t('tasks.drawer.saveFailedHint'),
-        })
-      } finally {
-        isSavingRef.current = false
-        setIsSaving(false)
-        if (pendingSaveRef.current) {
-          pendingSaveRef.current = false
-          const queued = queuedDraftRef.current
-          queuedDraftRef.current = null
-          if (queued && (isDraftDirty(queued) || Object.keys(directPatchRef.current).length > 0)) void saveDraft(queued)
+
+        try {
+          const next = await tasksRepo.updateFields(draft.id, changes)
+          const latest = baselineRef.current
+          if (latest?.id !== draft.id) return false
+          const remainingPatch = { ...directPatchRef.current }
+          for (const key of Object.keys(directPatch) as Array<keyof TaskItem>) {
+            if (remainingPatch[key] === directPatch[key]) delete remainingPatch[key]
+          }
+          directPatchRef.current = remainingPatch
+          emitTasksChanged('task-drawer:update')
+          // A newer snapshot may have arrived. Acknowledge only our fields.
+          baselineRef.current = { ...latest, ...changes }
+          onUpdated(latest === base ? next : { ...next, ...latest, ...changes, updatedAt: Math.max(latest.updatedAt, next.updatedAt) })
+        } catch {
+          if (baselineRef.current?.id === draft.id) setDraftState('failed')
+          return false
         }
       }
-    },
-    [isDraftDirty, isGated, onUpdated, t, toast],
-  )
-
-  const flushSave = useCallback(() => {
-    const nextDraft = draftRef.current ?? buildDraft(task)
-    if (!task || task.id !== lastId || !nextDraft || !isDraftDirty(nextDraft)) return
-    if (isSavingRef.current) {
-      pendingSaveRef.current = true
-      queuedDraftRef.current = nextDraft
-      return
+      setDraftState('saved')
+      setOfferDiscard(false)
+      return true
     }
-    void saveDraft(nextDraft)
-  }, [buildDraft, isDraftDirty, lastId, saveDraft, task])
 
-  const scheduleSave = useCallback((nextDraft: TaskItem | null) => {
-    draftRef.current = nextDraft
-    if (!open || !task || task.id !== lastId || !nextDraft || !isDraftDirty(nextDraft)) return
-    if (isSavingRef.current) {
-      pendingSaveRef.current = true
-      queuedDraftRef.current = nextDraft
-      return
+    setDraftState(state => state === 'failed' ? 'retrying' : 'saving')
+    const pending = drain().finally(() => {
+      if (activeWrite.current === pending) activeWrite.current = null
+    })
+    activeWrite.current = pending
+    return pending
+  }
+
+  const flushSave = () => {
+    if (activeWrite.current) return activeWrite.current
+    const draft = draftRef.current
+    if (!task || task.id !== lastId || draft?.id !== task.id) return Promise.resolve(true)
+    if (!isDraftDirty(draft) && !Object.keys(directPatchRef.current).length) return Promise.resolve(true)
+    return saveDraft(draft)
+  }
+
+  // Only a change to the draft should trigger autosave. A failed write must
+  // not start a retry loop when the error UI or a parent callback changes.
+  const scheduleSave = useEffectEvent((draft: TaskItem | null) => {
+    draftRef.current = draft
+    if (!open || !task || task.id !== lastId || !draft) return
+    if (activeWrite.current) {
+      queuedDraftRef.current = draft
+    } else if (isDraftDirty(draft)) {
+      void saveDraft(draft)
+    } else if (!Object.keys(directPatchRef.current).length) {
+      setDraftState('saved')
+      setOfferDiscard(false)
     }
-    void saveDraft(nextDraft)
-  }, [isDraftDirty, lastId, open, saveDraft, task])
+  })
 
   useEffect(() => {
     let draft: TaskItem | null = buildDraft(task)
@@ -432,14 +438,12 @@ const TaskDrawerSession = ({
         setReminderDate(parts.reminderDate)
         setReminderTime(parts.reminderTime)
       }
-      if (pendingSaveRef.current) queuedDraftRef.current = draft
     }
     scheduleSave(draft)
-  }, [buildDraft, lastId, scheduleSave, task])
+  }, [buildDraft, lastId, task])
 
-  const flushSaveRef = useRef(flushSave)
-  useEffect(() => { flushSaveRef.current = flushSave }, [flushSave])
-  useEffect(() => () => flushSaveRef.current(), [])
+  const saveOnUnmount = useEffectEvent(() => { void flushSave() })
+  useEffect(() => () => saveOnUnmount(), [])
 
   useEffect(() => {
     if (!open) return
@@ -553,13 +557,27 @@ const TaskDrawerSession = ({
   }
 
   const beforeLeave = async () => {
+    const started = visit.current
+    const focused = document.activeElement
+    if (focused instanceof HTMLInputElement && panelRef.current?.contains(focused)) focused.blur()
     if (flushNotes.current && !await flushNotes.current()) return false
-    flushSave()
-    return true
+    if (started !== visit.current) return false
+    return await flushSave() && started === visit.current
   }
 
   const requestClose = async () => {
-    if (!await beforeLeave()) return
+    const started = visit.current
+    if (await beforeLeave()) onClose()
+    else if (started === visit.current) setOfferDiscard(true)
+  }
+
+  const discardAndClose = async () => {
+    const started = visit.current
+    if (activeWrite.current || (flushNotes.current && !await flushNotes.current())) return
+    if (activeWrite.current || visit.current !== started) return
+    directPatchRef.current = {}
+    queuedDraftRef.current = null
+    draftRef.current = null
     onClose()
   }
 
@@ -574,7 +592,7 @@ const TaskDrawerSession = ({
     if (!currentTask) return
     const taskId = currentTask.id
     const previousStatus = currentTask.status
-    setIsSaving(true)
+    setChangingStatus(true)
     try {
       const updated = await tasksRepo.updateStatus(taskId, status)
       if (updated) {
@@ -603,7 +621,7 @@ const TaskDrawerSession = ({
     } catch {
       toast.push({ variant: 'error', title: t('tasks.drawer.updateFailed'), message: t('tasks.drawer.retryHint') })
     } finally {
-      setIsSaving(false)
+      setChangingStatus(false)
     }
   }
 
@@ -614,7 +632,7 @@ const TaskDrawerSession = ({
     const taskId = currentTask.id
     const previousStatus = currentTask.status
     const nextDue = buildNextOccurrence(currentTask)?.dueDate
-    setIsSaving(true)
+    setChangingStatus(true)
     try {
       const dropped = await tasksRepo.updateStatus(taskId, 'dropped')
       if (!dropped) return
@@ -637,7 +655,7 @@ const TaskDrawerSession = ({
     } catch {
       toast.push({ variant: 'error', title: t('tasks.drawer.updateFailed'), message: t('tasks.drawer.retryHint') })
     } finally {
-      setIsSaving(false)
+      setChangingStatus(false)
     }
   }
 
@@ -648,30 +666,32 @@ const TaskDrawerSession = ({
     const base = draftRef.current ?? buildDraft(task)
     if (!base) return
     directPatchRef.current = { ...directPatchRef.current, ...patch }
-    void saveDraft({ ...base, ...directPatchRef.current })
+    return saveDraft(base)
   }
 
-  const [waitingOnDraft, setWaitingOnDraft] = useState('')
-  const [dropReasonDraft, setDropReasonDraft] = useState('')
   const [statusMenuOpen, setStatusMenuOpen] = useState(false)
   const statusTrigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    setWaitingOnDraft(currentTask?.waitingOn ?? '')
+    if (editingField.current !== 'waitingOn' && !('waitingOn' in directPatchRef.current)) setWaitingOnDraft(currentTask?.waitingOn ?? '')
   }, [currentTask?.id, currentTask?.waitingOn])
   useEffect(() => {
-    setDropReasonDraft(currentTask?.dropReason ?? '')
+    if (editingField.current !== 'dropReason' && !('dropReason' in directPatchRef.current)) setDropReasonDraft(currentTask?.dropReason ?? '')
   }, [currentTask?.id, currentTask?.dropReason])
   const commitWaitingOn = () => {
+    editingField.current = null
     const next = waitingOnDraft.trim()
-    if (next !== (currentTask?.waitingOn ?? '')) commitDirect({ waitingOn: next || undefined })
+    const current = 'waitingOn' in directPatchRef.current ? directPatchRef.current.waitingOn : currentTask?.waitingOn
+    if (next !== (current ?? '')) commitDirect({ waitingOn: next || undefined })
   }
   const commitDropReason = () => {
+    editingField.current = null
     const next = dropReasonDraft.trim()
-    if (next !== (currentTask?.dropReason ?? '')) commitDirect({ dropReason: next || undefined })
+    const current = 'dropReason' in directPatchRef.current ? directPatchRef.current.dropReason : currentTask?.dropReason
+    if (next !== (current ?? '')) commitDirect({ dropReason: next || undefined })
   }
 
   // A follow-up went out: logged in the progress history, the chase date moved three workdays on.
-  const handleChase = () => {
+  const handleChase = async () => {
     if (!currentTask) return
     const chased = withChase(currentTask, t('tasks.chase.logEntry', { date: formatTaskDate(new Date().toLocaleDateString('en-CA')) ?? '' }), Date.now(), workStartMinutes())
     // The date and reminder fields are editor state; move them too, or the next autosave puts the old ones back.
@@ -679,27 +699,30 @@ const TaskDrawerSession = ({
     const reminderParts = getReminderDateParts(chased.reminderAt)
     setReminderDate(reminderParts.reminderDate)
     setReminderTime(reminderParts.reminderTime)
-    commitDirect({ chasedAt: chased.chasedAt, dueDate: chased.dueDate, reminderAt: chased.reminderAt, reminderFiredAt: undefined, reminderSnoozedUntil: undefined, progressHistory: chased.progressHistory })
-    toast.push({ message: t('tasks.chase.toast', { date: formatTaskDate(chased.dueDate!) ?? chased.dueDate! }) })
+    const saved = await commitDirect({ chasedAt: chased.chasedAt, dueDate: chased.dueDate, reminderAt: chased.reminderAt, reminderFiredAt: undefined, reminderSnoozedUntil: undefined, progressHistory: chased.progressHistory })
+    if (saved) toast.push({ message: t('tasks.chase.toast', { date: formatTaskDate(chased.dueDate!) ?? chased.dueDate! }) })
   }
 
-  const [sourceDraft, setSourceDraft] = useState('')
-  const [editingSource, setEditingSource] = useState(false)
   useEffect(() => {
+    if (editingField.current === 'sourceUrl' || 'sourceUrl' in directPatchRef.current) return
     setSourceDraft(currentTask?.sourceUrl ?? '')
     setEditingSource(false)
   }, [currentTask?.id, currentTask?.sourceUrl])
   const commitSource = () => {
+    editingField.current = null
     setEditingSource(false)
     const next = sourceDraft.trim()
-    if (next === (currentTask?.sourceUrl ?? '')) return
+    const current = 'sourceUrl' in directPatchRef.current ? directPatchRef.current.sourceUrl : currentTask?.sourceUrl
+    if (next === (current ?? '')) return
     const safe = safeSourceUrl(next)
     if (next && !safe) {
       toast.push({ variant: 'error', message: t('tasks.source.invalid') })
-      setSourceDraft(currentTask?.sourceUrl ?? '')
+      setSourceDraft(current ?? '')
       return
     }
-    commitDirect({ sourceUrl: safe })
+    void commitDirect({ sourceUrl: safe })?.then(saved => {
+      if (!saved && !editingField.current) setEditingSource(true)
+    })
   }
 
   const handleRecurrenceChange = (value: string) => {
@@ -727,7 +750,7 @@ const TaskDrawerSession = ({
   }
 
   const handleDelete = async () => {
-    if (!currentTask || (flushNotes.current && !await flushNotes.current())) return
+    if (!currentTask || !await beforeLeave()) return
     if (onRequestDelete) {
       onRequestDelete(currentTask)
       onClose()
@@ -848,9 +871,9 @@ const TaskDrawerSession = ({
                   priority === 'low' ? 'ring-rule-strong' : 'ring-transparent',
                 )}
               />
-              <span className="inline-flex items-center gap-1 text-meta font-medium text-[color:var(--text-secondary)]">
-                {noteState === 'failed' ? <span className="text-tone-urgent">{t('tasks.drawer.saveFailed')}</span> : isSaving || noteState === 'saving'
-                  ? <><LoaderCircle className="h-3 w-3 animate-spin" />{t('modules.note.saveState.saving')}</>
+              <span role="status" className="inline-flex items-center gap-1 text-meta font-medium text-[color:var(--text-secondary)]">
+                {draftState === 'failed' || draftState === 'invalid' || noteState === 'failed' ? <span className="text-tone-urgent">{t('tasks.drawer.saveFailed')}</span> : isSaving || noteState === 'saving'
+                  ? <>{!retrying && <LoaderCircle className="h-3 w-3 animate-spin" />}{t('modules.note.saveState.saving')}</>
                   : <><Check className="h-3 w-3 text-tone-done" />{t('tasks.status.saved')}</>}
               </span>
             </div>
@@ -964,6 +987,26 @@ const TaskDrawerSession = ({
             </div>
           </div>
 
+          {(draftState === 'failed' || retrying || draftState === 'invalid') && (
+            <div className="task-detail-save-error flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2 text-meta" role="alert">
+              <span className="min-w-0 flex-auto">
+                {draftState === 'invalid' ? t('tasks.drawer.endDateError') : t('tasks.drawer.saveFailedHint')}
+              </span>
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                {offerDiscard && (
+                  <Button variant="ghost" size="sm" disabled={retrying} onClick={() => void discardAndClose()}>
+                    {language === 'zh' ? '不保存并关闭' : 'Close without saving'}
+                  </Button>
+                )}
+                {draftState !== 'invalid' && (
+                  <Button size="sm" aria-busy={retrying} aria-disabled={retrying} onClick={() => {
+                    if (!retrying) void flushSave()
+                  }}>{t('tasks.flow.retry')}</Button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* ─── SPLIT LAYOUT ─── */}
           <div
             className="task-detail-layout grid min-h-0 flex-1"
@@ -1059,7 +1102,7 @@ const TaskDrawerSession = ({
                           <span className="shrink-0 font-semibold text-[color:var(--text-secondary)]">{t('tasks.drawer.waitingOn')}</span>
                           <Input
                             value={waitingOnDraft}
-                            onChange={(event) => setWaitingOnDraft(event.target.value)}
+                            onChange={(event) => { editingField.current = 'waitingOn'; setWaitingOnDraft(event.target.value) }}
                             onBlur={commitWaitingOn}
                             onKeyDown={(event) => {
                               if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
@@ -1096,7 +1139,7 @@ const TaskDrawerSession = ({
                           <Input
                             autoFocus
                             value={sourceDraft}
-                            onChange={(event) => setSourceDraft(event.target.value)}
+                            onChange={(event) => { editingField.current = 'sourceUrl'; setSourceDraft(event.target.value) }}
                             onBlur={commitSource}
                             onKeyDown={(event) => {
                               if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
@@ -1139,7 +1182,7 @@ const TaskDrawerSession = ({
                         <span className="shrink-0 font-semibold text-[color:var(--text-secondary)]">{t('tasks.drawer.dropReason')}</span>
                         <Input
                           value={dropReasonDraft}
-                          onChange={(event) => setDropReasonDraft(event.target.value)}
+                          onChange={(event) => { editingField.current = 'dropReason'; setDropReasonDraft(event.target.value) }}
                           onBlur={commitDropReason}
                           onKeyDown={(event) => {
                             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return

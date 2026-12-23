@@ -201,6 +201,114 @@ describe('DiaryPage', () => {
     expect(document.querySelector('.diary-page__timeline-node + *')).toHaveTextContent('5 w')
   })
 
+  it('hides stale edit and delete targets across a failed period read and a successful retry', async () => {
+    const today = await diaryRepoMock.add({ dateKey: todayKey, entryAt: now, contentMd: 'On the platform', tags: [] })
+    const d = new Date(now)
+    d.setDate(d.getDate() - 1)
+    const yesterday = { ...today, id: 'yesterday', dateKey: toDateKey(d), contentMd: 'At the station' }
+    let rejectRead!: (error: Error) => void
+    diaryRepoMock.listByRange.mockResolvedValueOnce([today])
+      .mockImplementationOnce(() => new Promise<DiaryEntry[]>((_, reject) => { rejectRead = reject }))
+      .mockResolvedValueOnce([yesterday])
+    renderPage()
+    await screen.findByText('On the platform')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous period' }))
+    expect(screen.queryByText('On the platform')).toBeNull()
+    expect(document.querySelector('.diary-page__entry-card')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading entries')
+    rejectRead(new Error('Read unavailable'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load entries')
+    expect(screen.queryByText('On the platform')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(await screen.findByText('At the station'))
+    expect(await screen.findByTestId('diary-editor')).toHaveValue('At the station')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(diaryRepoMock.softDeleteById).not.toHaveBeenCalled()
+  })
+
+  it('does not pass a single day off as a week while retrying a failed read', async () => {
+    const today = await diaryRepoMock.add({ dateKey: todayKey, entryAt: now, contentMd: 'One day only', tags: [] })
+    let finishRead!: (entries: DiaryEntry[]) => void
+    diaryRepoMock.listByRange.mockResolvedValueOnce([today])
+      .mockRejectedValueOnce(new Error('Week read failed'))
+      .mockImplementationOnce(() => new Promise<DiaryEntry[]>(resolve => { finishRead = resolve }))
+    renderPage()
+    await screen.findByText('One day only')
+    fireEvent.click(screen.getByRole('tab', { name: 'Week' }))
+    await screen.findByRole('alert')
+    expect(screen.queryByText('One day only')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Loading entries')
+    expect(screen.queryByText('One day only')).toBeNull()
+    finishRead([today])
+    expect(await screen.findByText('One day only')).toBeVisible()
+  })
+
+  it('keeps backdated entries under one heading per day, newest day and time first', async () => {
+    const month = todayKey.slice(0, 7)
+    const first = await diaryRepoMock.add({ dateKey: month + '-01', entryAt: now, contentMd: 'First morning', tags: [] })
+    const second = { ...first, id: 'second', dateKey: month + '-02', entryAt: now + 1, contentMd: 'Second day' }
+    const backfill = { ...first, id: 'backfill', entryAt: now + 2, contentMd: 'First evening' }
+    diaryRepoMock.listByRange.mockResolvedValueOnce([]).mockResolvedValueOnce([first, second, backfill])
+    const { container } = renderPage()
+    await screen.findByText(/No entries/i)
+    fireEvent.click(screen.getByRole('tab', { name: 'Month' }))
+    await screen.findByText('First evening')
+    expect(container.querySelectorAll('.diary-period-day')).toHaveLength(2)
+    expect(Array.from(container.querySelectorAll('.diary-page__timeline-preview'), el => el.textContent))
+      .toEqual(['Second day', 'First evening', 'First morning'])
+  })
+
+  it('clears a failed day when switching away and back before the week loads', async () => {
+    let finishRead!: (entries: DiaryEntry[]) => void
+    let finishWeek!: (entries: DiaryEntry[]) => void
+    diaryRepoMock.listByRange.mockRejectedValueOnce(new Error('Day unavailable'))
+      .mockImplementationOnce(() => new Promise<DiaryEntry[]>(resolve => { finishWeek = resolve }))
+      .mockImplementationOnce(() => new Promise<DiaryEntry[]>(resolve => { finishRead = resolve }))
+    renderPage()
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('tab', { name: 'Week' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Day' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading entries')
+    finishWeek([])
+    finishRead([])
+    await screen.findByText(/No entries/i)
+  })
+
+  it('keeps the new period selected if creating a blank daily entry finishes late', async () => {
+    let finish!: () => void
+    diaryRepoMock.add.mockImplementationOnce(data => new Promise<DiaryEntry>(resolve => {
+      finish = () => resolve({ ...data, id: 'late', createdAt: now, updatedAt: now })
+    }))
+    renderPage()
+    await screen.findByText(/No entries/i)
+    fireEvent.click(screen.getByRole('button', { name: /New entry/i }))
+    await waitFor(() => expect(diaryRepoMock.add).toHaveBeenCalledOnce())
+    const week = screen.getByRole('tab', { name: 'Week' })
+    fireEvent.click(week)
+    finish()
+    await waitFor(() => expect(diaryRepoMock.discardIfBlank).toHaveBeenCalledOnce())
+    expect(diaryRepoMock.discardIfBlank.mock.calls[0]).toContain('late')
+    expect(week).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByTestId('diary-editor')).toBeNull()
+  })
+
+  it('ignores a late read failure after navigating back to the current day', async () => {
+    const today = await diaryRepoMock.add({ dateKey: todayKey, entryAt: now, contentMd: 'Train tickets', tags: [] })
+    let rejectRead!: (error: Error) => void
+    diaryRepoMock.listByRange.mockResolvedValueOnce([today])
+      .mockImplementationOnce(() => new Promise<DiaryEntry[]>((_, reject) => { rejectRead = reject }))
+    renderPage()
+    await screen.findByText('Train tickets')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous period' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next period' }))
+    rejectRead(new Error('Late read'))
+    await screen.findByText('Train tickets')
+    await waitFor(() => expect(diaryRepoMock.listByRange).toHaveBeenCalledTimes(3))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('shows entries in timeline after loading', async () => {
     diaryRepoMock.listByRange.mockResolvedValueOnce([
       {

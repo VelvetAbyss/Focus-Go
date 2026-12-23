@@ -853,7 +853,7 @@ export const enMessages: TranslationMessages = {
   'tasks.drawer.invalidDateRange': 'Invalid date range',
   'tasks.drawer.endDateError': 'End date must be on or after start date.',
   'tasks.drawer.saveFailed': 'Save failed',
-  'tasks.drawer.saveFailedHint': 'Changes are kept and will retry on the next edit.',
+  'tasks.drawer.saveFailedHint': 'Unsaved changes are only in this window.',
   'tasks.drawer.updateFailed': 'Update failed',
   'tasks.drawer.retryHint': 'Try again.',
   'tasks.drawer.createTask': 'Create task',

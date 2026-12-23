@@ -190,7 +190,11 @@ const DiaryPage = () => {
     const date = new URLSearchParams(window.location.search).get('date')
     return validDateKey(date) ? date : today
   })
-  const [entries, setEntries] = useState<DiaryEntry[]>([])
+  const [rows, setRows] = useState<DiaryEntry[]>([])
+  const [from, to] = getRangeForView(selectedDateKey, view)
+  const [rangeResult, setRangeResult] = useState<{ from: string; to: string; failed: boolean } | null>(null)
+  const rangeReady = rangeResult?.from === from && rangeResult.to === to
+  const rangeFailed = rangeReady && rangeResult.failed
   const [allEntries, setAllEntries] = useState<DiaryEntry[]>([])
   const [rangeRevision, setRangeRevision] = useState(0)
   const rangeRequestRef = useRef(0)
@@ -198,6 +202,14 @@ const DiaryPage = () => {
   const allEntriesRef = useRef<DiaryEntry[]>([])
   allEntriesRef.current = allEntries
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // A previous day may be part of the newly selected week. Do not expose
+  // a partial list as the whole period. Keep any active draft editable.
+  // A backdated entry has today's creation time. Group by diary date first.
+  const entries = useMemo(() => rows.filter(entry =>
+    entry.dateKey >= from && entry.dateKey <= to &&
+    ((rangeReady && !rangeFailed) || entry.id === selectedId),
+  ).sort((a, b) => b.dateKey.localeCompare(a.dateKey) || b.entryAt - a.entryAt),
+  [rows, from, to, rangeReady, rangeFailed, selectedId])
   const [editorValue, setEditorValue] = useState<DiaryEditorValue>({ contentMd: '', contentJson: null })
   const [saveError, setSaveError] = useState<'backup' | 'failed' | null>(null)
   const [owner] = useState(diaryOwner)
@@ -258,7 +270,7 @@ const DiaryPage = () => {
         }
         if (inflightWrites.current.has(previousId) || !await diaryRepo.discardIfBlank(previousId, owner)) return
         allEntriesRevisionRef.current += 1
-        setEntries((prev) => prev.filter((entry) => entry.id !== previousId))
+        setRows((prev) => prev.filter((entry) => entry.id !== previousId))
         setAllEntries((prev) => prev.filter((entry) => entry.id !== previousId))
       })().catch(() => setSaveError('failed'))
     }, 0)
@@ -268,13 +280,16 @@ const DiaryPage = () => {
   useEffect(() => {
     if (!entriesReady) return
     const request = ++rangeRequestRef.current
-    const [from, to] = getRangeForView(selectedDateKey, view)
-    diaryRepo.listByRange(from, to).then((rows) => {
+    setRangeResult(prev => prev?.from === from && prev.to === to ? prev : null)
+    diaryRepo.listByRange(from, to).then((items) => {
       if (request !== rangeRequestRef.current) return
-      setEntries(rows.filter((e) => !e.deletedAt).sort((a, b) => b.entryAt - a.entryAt))
+      setRows(items.filter((e) => !e.deletedAt))
+      setRangeResult({ from, to, failed: false })
+    }).catch(() => {
+      if (request === rangeRequestRef.current) setRangeResult({ from, to, failed: true })
     })
     return () => { rangeRequestRef.current += 1 }
-  }, [entriesReady, rangeRevision, selectedDateKey, view])
+  }, [entriesReady, rangeRevision, from, to])
 
   // Resolve crash recovery before the timeline can expose an older copy.
   useEffect(() => {
@@ -462,7 +477,7 @@ const DiaryPage = () => {
         blankDraftIdsRef.current.delete(entryId)
         setRecovered(updated)
         const replace = (rows: DiaryEntry[]) => [updated, ...rows.filter(row => row.id !== entryId && row.id !== updated.id)]
-        setEntries(replace)
+        setRows(replace)
         setAllEntries(replace)
         setRangeRevision(value => value + 1)
         const revision = allEntriesRevisionRef.current
@@ -471,7 +486,7 @@ const DiaryPage = () => {
         }).catch(() => setSaveError('failed'))
       } else {
         const replace = (rows: DiaryEntry[]) => rows.map(row => row.id === updated.id ? updated : row)
-        setEntries(replace)
+        setRows(replace)
         setAllEntries(replace)
       }
       if (!inflightWrites.current.size && !unsavedDiaryEdits.list().length) setSaveError(null)
@@ -527,30 +542,45 @@ const DiaryPage = () => {
   }
 
   const handleNewEntry = useCallback(async () => {
-    await flushSave(true)
-    const now = Date.now()
-    const weatherSnapshot = captureWeatherSnapshot()
-    const newEntry = await diaryRepo.add({
-      dateKey: selectedDateKey,
-      entryAt: now,
-      contentMd: '',
-      contentJson: null,
-      tags: [],
-      weatherSnapshot,
-      deletedAt: null,
-      expiredAt: null,
-    })
-    allEntriesRevisionRef.current += 1
-    setEntries((prev) => [newEntry, ...prev])
-    setAllEntries((prev) => [newEntry, ...prev])
-    setRangeRevision((current) => current + 1)
-    blankDraftIdsRef.current.add(newEntry.id)
-    selectedEntryRef.current = newEntry
-    setSelectedId(newEntry.id)
-    writeDiaryUrl(newEntry.id, view, selectedDateKey)
-    setFocusEntryId(newEntry.id)
-    setEditorValue({ contentMd: '', contentJson: null })
-  }, [selectedDateKey, flushSave, view, writeDiaryUrl])
+    const request = ++selectionRequestRef.current
+    try {
+      await flushSave(true)
+      if (!mounted.current || request !== selectionRequestRef.current) return
+      const now = Date.now()
+      const weatherSnapshot = captureWeatherSnapshot()
+      const newEntry = await diaryRepo.add({
+        dateKey: selectedDateKey,
+        entryAt: now,
+        contentMd: '',
+        contentJson: null,
+        tags: [],
+        weatherSnapshot,
+        deletedAt: null,
+        expiredAt: null,
+      })
+      if (!mounted.current || request !== selectionRequestRef.current) {
+        // Navigation won the race. The repository also checks owner and content.
+        if (await diaryRepo.discardIfBlank(newEntry.id, owner) && mounted.current) {
+          allEntriesRevisionRef.current += 1
+          setAllEntries(prev => prev.filter(entry => entry.id !== newEntry.id))
+          setRangeRevision(value => value + 1)
+        }
+        return
+      }
+      allEntriesRevisionRef.current += 1
+      setRows((prev) => [newEntry, ...prev.filter(entry => entry.id !== newEntry.id)])
+      setAllEntries((prev) => [newEntry, ...prev.filter(entry => entry.id !== newEntry.id)])
+      setRangeRevision((current) => current + 1)
+      blankDraftIdsRef.current.add(newEntry.id)
+      selectedEntryRef.current = newEntry
+      setSelectedId(newEntry.id)
+      writeDiaryUrl(newEntry.id, view, selectedDateKey)
+      setFocusEntryId(newEntry.id)
+      setEditorValue({ contentMd: '', contentJson: null })
+    } catch {
+      if (mounted.current) setSaveError('failed')
+    }
+  }, [selectedDateKey, flushSave, owner, view, writeDiaryUrl])
 
   const handleDeleteEntry = useCallback(async (id: string) => {
     const wasSelected = id === selectedIdRef.current
@@ -570,7 +600,7 @@ const DiaryPage = () => {
     await diaryRepo.softDeleteById(id)
     setRecovered(entry => entry?.id === id ? null : entry)
     allEntriesRevisionRef.current += 1
-    setEntries((prev) => prev.filter((e) => e.id !== id))
+    setRows((prev) => prev.filter((e) => e.id !== id))
     setAllEntries((prev) => prev.filter((e) => e.id !== id))
     setRangeRevision((current) => current + 1)
   }, [flushSave, selectedDateKey, view, writeDiaryUrl])
@@ -657,7 +687,7 @@ const DiaryPage = () => {
     }
     return new Date(`${selectedDateKey}T12:00:00`).toLocaleDateString(region, { year: 'numeric', month: 'long' })
   }
-  const periodSummary = view === 'day' ? null : (
+  const periodSummary = view === 'day' || !rangeReady || rangeFailed ? null : (
     <section className="diary-period-overview">
       <h3>{periodTitle()}</h3>
       <p>{language === 'zh' ? `${entries.length} 篇日记 · 记录了 ${periodDays.size} 天`
@@ -712,6 +742,15 @@ const DiaryPage = () => {
           <X size={15} aria-hidden="true" />
         </button>
       </div>}
+      {rangeFailed && (
+        <div role="alert" className="diary-page__recovery">
+          <span>{language === 'zh' ? '这个时段的日记没能加载。' : 'Could not load entries for this period.'}</span>
+          <button type="button" onClick={() => {
+            setRangeResult(null)
+            setRangeRevision(value => value + 1)
+          }}>{t('error.retry')}</button>
+        </div>
+      )}
       {/* Header */}
       <header className="diary-page__header z-10 shrink-0 bg-transparent px-4 py-5 md:px-6 md:py-6">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
@@ -811,12 +850,15 @@ const DiaryPage = () => {
           {/* Timeline */}
           <div className="flex-1 overflow-y-auto px-3 py-4 md:px-4">
             {periodSummary && <div className="diary-period-mobile">{periodSummary}</div>}
-            {entries.length === 0 ? (
-              // The workspace beside it carries the one action; the rail just says so.
-              <div className="px-2 py-6 text-left">
-                <p className="text-ui text-ink-3">{t('diary.noEntriesPeriod')}</p>
-              </div>
-            ) : (
+            {!rangeReady && (
+              <p role="status" className="px-2 py-6 text-ui text-ink-3">
+                {language === 'zh' ? '正在加载日记…' : 'Loading entries…'}
+              </p>
+            )}
+            {rangeReady && !rangeFailed && !entries.length && (
+              <p className="px-2 py-6 text-ui text-ink-3">{t('diary.noEntriesPeriod')}</p>
+            )}
+            {entries.length > 0 && (
               <div className="relative">
                 {entries.map((entry, idx) => {
                   const isSelected = entry.id === selectedId
@@ -1029,7 +1071,7 @@ const DiaryPage = () => {
                 onClick={handleNewEntry}
               >
                 <Plus size={14} />
-                {entries.length === 0 ? t('diary.writeFirstEntry') : t('diary.newEntry')}
+                {rangeReady && !rangeFailed && entries.length === 0 ? t('diary.writeFirstEntry') : t('diary.newEntry')}
               </button>
             </div>
           )}
