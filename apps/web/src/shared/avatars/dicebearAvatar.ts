@@ -15,6 +15,11 @@ const BACKGROUND_COLORS = [
   '4a6b8a', // steel blue
 ]
 
+// DiceBear derives both initials and color from the same string. Rotate its
+// palette only for explicitly regenerated avatars so existing pictures stay put.
+const paletteOffset = (seed: string) => Number(/^palette:(\d+)$/.exec(seed)?.[1] ?? 0) % BACKGROUND_COLORS.length
+export const nextAvatarSeed = (seed: string) => `palette:${(paletteOffset(seed) + 1) % BACKGROUND_COLORS.length}`
+
 export type DiceBearOptions = {
   seed: string
   /** Two-letter display override (defaults to derived from seed). */
@@ -30,9 +35,10 @@ export const generateDicebearAvatar = ({ seed, initialsText }: DiceBearOptions):
   const cacheKey = initialsText ? `${seed}::${initialsText}` : seed
   const cached = cache.get(cacheKey)
   if (cached) return cached
+  const offset = paletteOffset(seed)
   const avatar = createAvatar(initials, {
     seed: initialsText ?? seed,
-    backgroundColor: BACKGROUND_COLORS,
+    backgroundColor: [...BACKGROUND_COLORS.slice(offset), ...BACKGROUND_COLORS.slice(0, offset)],
     fontFamily: ['Inter', 'system-ui', 'sans-serif'],
     fontWeight: 600,
     fontSize: 42,

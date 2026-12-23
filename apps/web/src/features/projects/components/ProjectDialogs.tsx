@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useStat
 import type { KeyboardEvent } from 'react'
 import { Calendar, Check, ChevronDown, Flag, ImagePlus, Palette, RefreshCcw, Search, Tag, Trash2, User } from 'lucide-react'
 import Avatar from '../../../shared/ui/Avatar'
+import { nextAvatarSeed } from '../../../shared/avatars/dicebearAvatar'
 import { uploadAvatar } from '../../../shared/avatars/avatarStorage'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -34,8 +35,8 @@ type ProjectFormDialogProps = {
   | { project?: never; onAutoSave?: never; onSubmit: (payload: ProjectFormPayload) => Promise<void> }
 )
 
-type PersonFormDialogProps = {
-  open: boolean
+type PersonFormProps = {
+  saving: boolean
   person?: ProjectPerson | null
   onClose: () => void
   onSubmit: (payload: {
@@ -44,7 +45,7 @@ type PersonFormDialogProps = {
     phone?: string
     email?: string
     note?: string
-    avatarBlobHash?: string | null
+    avatarBlobHash?: string
     avatarSeed?: string
   }) => Promise<void> | void
 }
@@ -780,34 +781,45 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
   )
 }
 
-export const PersonFormDialog = ({ open, person, onClose, onSubmit }: PersonFormDialogProps) => {
+// Mount a fresh draft per edit. A late contact lookup or avatar upload must
+// never replace another member's draft.
+export const PersonForm = ({ saving, person, onClose, onSubmit }: PersonFormProps) => {
   const i18n = useProjectsI18n()
-  const [name, setName] = useState('')
-  const [roleType, setRoleType] = useState<ProjectPerson['roleType']>('collaborator')
-  const [phone, setPhone] = useState('')
-  const [email, setEmail] = useState('')
-  const [note, setNote] = useState('')
-  const [avatarBlobHash, setAvatarBlobHash] = useState<string | null>(null)
-  const [avatarSeed, setAvatarSeed] = useState<string>('')
+  const [name, setName] = useState(person?.name ?? '')
+  const [roleType, setRoleType] = useState<ProjectPerson['roleType']>(person?.roleType ?? 'collaborator')
+  const [phone, setPhone] = useState(person?.phone ?? '')
+  const [email, setEmail] = useState(person?.email ?? '')
+  const [note, setNote] = useState(person?.note ?? '')
+  const [avatarBlobHash, setAvatarBlobHash] = useState(person?.avatarBlobHash)
+  const [avatarSeed, setAvatarSeed] = useState(person?.avatarSeed ?? person?.id ?? '')
   const [avatarUploading, setAvatarUploading] = useState(false)
-  const avatarInputRef = useRef<HTMLInputElement | null>(null)
-
+  const [avatarError, setAvatarError] = useState(false)
+  const [saveError, setSaveError] = useState(false)
+  const submitting = useRef(false)
+  const avatarInputRef = useRef<HTMLInputElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
   const [contacts, setContacts] = useState<LifePerson[]>([])
   const [contactQuery, setContactQuery] = useState('')
-  const [selectedContactId, setSelectedContactId] = useState<string | null>(null)
+  const [picking, setPicking] = useState(false)
+  const pickerRef = useRef<HTMLButtonElement>(null)
+  const saveRef = useRef<HTMLButtonElement>(null)
+  const photoHintId = useId()
 
   useEffect(() => {
-    if (!open) return
-    setName(person?.name ?? '')
-    setRoleType(person?.roleType ?? 'collaborator')
-    setPhone(person?.phone ?? '')
-    setEmail(person?.email ?? '')
-    setNote(person?.note ?? '')
-    setAvatarBlobHash(person?.avatarBlobHash ?? null)
-    setAvatarSeed(person?.avatarSeed ?? person?.id ?? '')
-    setContactQuery('')
-    setSelectedContactId(null)
-  }, [open, person])
+    if (saveError && !saving) saveRef.current?.focus()
+  }, [saveError, saving])
+
+  const submit = async () => {
+    if (!name.trim() || avatarUploading || submitting.current) return
+    submitting.current = true
+    setSaveError(false)
+    try {
+      await onSubmit({ name: name.trim(), roleType, phone, email, note, avatarBlobHash, avatarSeed: avatarSeed || undefined })
+    } catch {
+      submitting.current = false
+      setSaveError(true)
+    }
+  }
 
   const handlePickAvatar = () => avatarInputRef.current?.click()
 
@@ -815,29 +827,32 @@ export const PersonFormDialog = ({ open, person, onClose, onSubmit }: PersonForm
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
+    setAvatarError(false)
     setAvatarUploading(true)
     try {
       const result = await uploadAvatar(file)
       if (result.ok) setAvatarBlobHash(result.hash)
+      else setAvatarError(true)
     } finally {
       setAvatarUploading(false)
     }
   }
 
   const handleRegenerateAvatar = () => {
-    setAvatarBlobHash(null)
-    setAvatarSeed(`${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+    setAvatarError(false)
+    setAvatarBlobHash(undefined)
+    setAvatarSeed(nextAvatarSeed)
   }
 
   const handleRemoveAvatar = () => {
-    setAvatarBlobHash(null)
-    setAvatarSeed(person?.id ?? avatarSeed)
+    setAvatarError(false)
+    setAvatarBlobHash(undefined)
   }
 
   useEffect(() => {
-    if (!open || person) return
-    void peopleRepo.list().then(setContacts)
-  }, [open, person])
+    if (person) return
+    void peopleRepo.listForPicker().then(setContacts).catch(() => setContacts([]))
+  }, [person])
 
   const filteredContacts = useMemo(() => {
     const q = contactQuery.trim().toLowerCase()
@@ -846,6 +861,7 @@ export const PersonFormDialog = ({ open, person, onClose, onSubmit }: PersonForm
           (c) =>
             c.name.toLowerCase().includes(q) ||
             c.email?.toLowerCase().includes(q) ||
+            c.phone?.includes(q) ||
             c.role?.toLowerCase().includes(q)
         )
       : contacts
@@ -853,194 +869,193 @@ export const PersonFormDialog = ({ open, person, onClose, onSubmit }: PersonForm
   }, [contacts, contactQuery])
 
   const handleSelectContact = (contact: LifePerson) => {
-    if (selectedContactId === contact.id) {
-      setSelectedContactId(null)
-      setName('')
-      setPhone('')
-      setEmail('')
-      setNote('')
-    } else {
-      setSelectedContactId(contact.id)
-      setName(contact.name)
-      setPhone(contact.phone ?? '')
-      setEmail(contact.email ?? '')
-      setNote(contact.notes ?? '')
-    }
+    setName(contact.name)
+    setPhone(contact.phone ?? '')
+    setEmail(contact.email ?? '')
+    setNote(contact.notes ?? '')
+    setPicking(false)
+    nameRef.current?.focus()
   }
 
-  const dialogTitle = useMemo(() => (person ? i18n.dialog.editPerson : i18n.dialog.addPerson), [person, i18n])
-
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      panelClassName="w-[min(560px,calc(100vw-32px))] rounded-[var(--radius-lg)] border border-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] bg-[var(--bg-elevated)]"
-      contentClassName="p-0"
+    <div className="project-dialog pd-member-form" aria-busy={saving}
+      onKeyDown={event => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault()
+          void submit()
+        }
+      }}
     >
-      <div className="project-dialog">
-        <div className="project-dialog__header">
-          <div>
-            <p className="project-dialog__eyebrow">{i18n.dialog.peopleEyebrow}</p>
-            <h2 className="project-dialog__title">{dialogTitle}</h2>
-          </div>
-        </div>
-        <div className="project-dialog__body">
-          {!person && contacts.length > 0 ? (
-            <div className="pd-contact-picker">
-              <p className="pd-contact-picker__label">{i18n.dialog.fromContacts}</p>
-              <div className="pd-contact-picker__search-wrap">
-                <Search className="pd-contact-picker__search-icon" size={14} />
-                <input
-                  className="pd-contact-picker__search"
-                  placeholder={i18n.dialog.searchContacts}
-                  value={contactQuery}
-                  onChange={(e) => setContactQuery(e.target.value)}
-                />
-              </div>
-              <div className="pd-contact-picker__list">
-                {filteredContacts.length === 0 ? (
-                  <p className="pd-contact-picker__empty">{i18n.dialog.noContactsMatch}</p>
-                ) : (
-                  filteredContacts.map((contact) => {
-                    const isSelected = selectedContactId === contact.id
-                    const color = GROUP_COLORS[contact.group] ?? '#9ca3af'
-                    return (
-                      <button
-                        key={contact.id}
-                        type="button"
-                        className={`pd-contact-item${isSelected ? ' is-selected' : ''}`}
-                        onClick={() => handleSelectContact(contact)}
-                      >
-                        <span
-                          className="pd-contact-item__avatar"
-                          style={{ background: color + '22', color }}
-                        >
-                          {contact.avatarInitials || contact.name.slice(0, 2).toUpperCase()}
-                        </span>
-                        <span className="pd-contact-item__info">
-                          <span className="pd-contact-item__name">{contact.name}</span>
-                          {contact.role || contact.group ? (
-                            <span className="pd-contact-item__meta">{contact.role || contact.group}</span>
-                          ) : null}
-                        </span>
-                        {isSelected ? (
-                          <Check className="pd-contact-item__check" size={14} />
-                        ) : null}
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-              <div className="pd-contact-picker__divider">
-                <span>{i18n.dialog.orFillManually}</span>
-              </div>
-            </div>
-          ) : null}
-          {/* Avatar uploader */}
-          <div className="pd-avatar-uploader">
-            <Avatar
-              name={name || person?.name || '?'}
-              blobHash={avatarBlobHash}
-              seed={avatarSeed || person?.id || name}
-              size={72}
-            />
-            <div className="pd-avatar-uploader__actions">
-              <button
-                type="button"
-                className="pd-avatar-uploader__btn"
-                onClick={handlePickAvatar}
-                disabled={avatarUploading}
-              >
-                <ImagePlus size={13} />
-                {avatarUploading ? '…' : i18n.dialog.avatarUpload}
-              </button>
-              <button
-                type="button"
-                className="pd-avatar-uploader__btn"
-                onClick={handleRegenerateAvatar}
-                disabled={avatarUploading}
-              >
-                <RefreshCcw size={13} />
-                {i18n.dialog.avatarRegenerate}
-              </button>
-              {avatarBlobHash ? (
-                <button
-                  type="button"
-                  className="pd-avatar-uploader__btn pd-avatar-uploader__btn--danger"
-                  onClick={handleRemoveAvatar}
-                >
-                  <Trash2 size={13} />
-                  {i18n.dialog.avatarRemove}
-                </button>
-              ) : null}
-            </div>
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(event) => { void handleAvatarChange(event) }}
-            />
-          </div>
-
-          <div className="project-dialog__grid project-dialog__grid--single">
-            <label className="project-dialog__field">
-              <span>{i18n.dialog.fieldName}</span>
-              <Input value={name} onChange={(event) => setName(event.target.value)} className={inputClassName} placeholder={i18n.dialog.namePlaceholder} />
-            </label>
-          </div>
-          <div className="project-dialog__grid">
-            <label className="project-dialog__field">
-              <span>{i18n.dialog.fieldRole}</span>
-              <Select value={roleType} onValueChange={(value: ProjectPerson['roleType']) => setRoleType(value)}>
-                <SelectTrigger className={inputClassName}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="owner">{i18n.dialog.roleOwner}</SelectItem>
-                  <SelectItem value="collaborator">{i18n.dialog.roleCollaborator}</SelectItem>
-                  <SelectItem value="reviewer">{i18n.dialog.roleReviewer}</SelectItem>
-                  <SelectItem value="external">{i18n.dialog.roleExternal}</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="project-dialog__field">
-              <span>{i18n.dialog.fieldPhone}</span>
-              <Input value={phone} onChange={(event) => setPhone(event.target.value)} className={inputClassName} placeholder={i18n.dialog.phonePlaceholder} />
-            </label>
-          </div>
-          <div className="project-dialog__grid">
-            <label className="project-dialog__field">
-              <span>{i18n.dialog.fieldEmail}</span>
-              <Input value={email} onChange={(event) => setEmail(event.target.value)} className={inputClassName} placeholder={i18n.dialog.emailPlaceholder} />
-            </label>
-            <label className="project-dialog__field">
-              <span>{i18n.dialog.fieldNote}</span>
-              <Input value={note} onChange={(event) => setNote(event.target.value)} className={inputClassName} placeholder={i18n.dialog.notePlaceholder} />
-            </label>
-          </div>
-        </div>
-        <div className="project-dialog__footer">
-          <Button type="button" variant="outline" className="project-button project-button--secondary" onClick={onClose}>
-            {i18n.dialog.cancel}
-          </Button>
-          <Button
-            type="button"
-            className="project-button project-button--primary"
-            disabled={name.trim().length === 0}
-            onClick={() => void onSubmit({
-              name,
-              roleType,
-              phone: phone || undefined,
-              email: email || undefined,
-              note: note || undefined,
-              avatarBlobHash: avatarBlobHash ?? null,
-              avatarSeed: avatarSeed || undefined,
-            })}
-          >
-            {person ? i18n.dialog.savePerson : i18n.dialog.addPerson}
-          </Button>
+      <div className="project-dialog__header">
+        <div>
+          <p className="project-dialog__eyebrow">{i18n.dialog.peopleEyebrow}</p>
+          <DialogTitle className="project-dialog__title">{person ? i18n.dialog.editPerson : i18n.dialog.addPerson}</DialogTitle>
         </div>
       </div>
-    </Dialog>
+      <div className="project-dialog__body" inert={saving}>
+        {!person && contacts.length > 0 ? (
+          <div className="pd-contact-picker">
+            <button ref={pickerRef} type="button" className="pd-contact-picker__label"
+              aria-expanded={picking} onClick={() => setPicking(!picking)}>
+              <User size={14} /> {i18n.dialog.fromContacts} <ChevronDown size={14} />
+            </button>
+            {picking && (
+              <>
+                <div className="pd-contact-picker__search-wrap">
+                  <Search className="pd-contact-picker__search-icon" size={14} />
+                  <input
+                    autoFocus
+                    className="pd-contact-picker__search"
+                    aria-label={i18n.dialog.searchContacts}
+                    onKeyDown={event => {
+                      if (event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return
+                      if (event.key === 'Escape') {
+                        event.preventDefault()
+                        setPicking(false)
+                        pickerRef.current?.focus()
+                      } else if (event.key === 'Enter' && filteredContacts.length === 1) {
+                        event.preventDefault()
+                        handleSelectContact(filteredContacts[0])
+                      }
+                    }}
+                    placeholder={i18n.dialog.searchContacts}
+                    value={contactQuery}
+                    onChange={(e) => setContactQuery(e.target.value)}
+                  />
+                </div>
+                <div className="pd-contact-picker__list">
+                  {filteredContacts.length === 0 ? (
+                    <p className="pd-contact-picker__empty">{i18n.dialog.noContactsMatch}</p>
+                  ) : (
+                    filteredContacts.map((contact) => {
+                      const color = GROUP_COLORS[contact.group] ?? '#9ca3af'
+                      return (
+                        <button
+                          key={contact.id}
+                          type="button"
+                          className="pd-contact-item"
+                          onClick={() => handleSelectContact(contact)}
+                        >
+                          <span
+                            className="pd-contact-item__avatar"
+                            style={{ background: color + '22', color }}
+                          >
+                            {contact.avatarInitials || contact.name.slice(0, 2).toUpperCase()}
+                          </span>
+                          <span className="pd-contact-item__info">
+                            <span className="pd-contact-item__name">{contact.name}</span>
+                            {contact.role || contact.group ? (
+                              <span className="pd-contact-item__meta">{contact.role || contact.group}</span>
+                            ) : null}
+                          </span>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
+        {/* Avatar uploader */}
+        <div className="pd-avatar-uploader">
+          <Avatar
+            alt=""
+            name={name || person?.name || '?'}
+            blobHash={avatarBlobHash}
+            seed={avatarSeed || person?.id || name}
+            size={72}
+          />
+          <div className="pd-avatar-uploader__actions">
+            <button
+              type="button"
+              className="pd-avatar-uploader__btn"
+              aria-describedby={photoHintId}
+              onClick={handlePickAvatar}
+              disabled={avatarUploading}
+            >
+              <ImagePlus size={13} />
+              {avatarUploading ? '…' : i18n.dialog.avatarUpload}
+            </button>
+            <button
+              type="button"
+              className="pd-avatar-uploader__btn"
+              onClick={handleRegenerateAvatar}
+              disabled={avatarUploading}
+            >
+              <RefreshCcw size={13} />
+              {i18n.dialog.avatarRegenerate}
+            </button>
+            {avatarBlobHash ? (
+              <button
+                type="button"
+                className="pd-avatar-uploader__btn pd-avatar-uploader__btn--danger"
+                onClick={handleRemoveAvatar}
+                disabled={avatarUploading}
+              >
+                <Trash2 size={13} />
+                {i18n.dialog.avatarRemove}
+              </button>
+            ) : null}
+            <span id={photoHintId} className="pd-avatar-uploader__hint">{i18n.dialog.avatarLocal}</span>
+          </div>
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(event) => { void handleAvatarChange(event) }}
+          />
+        </div>
+
+        {avatarError && <p role="alert" className="pd-member-error">{i18n.dialog.avatarFailed}</p>}
+        <div className="project-dialog__grid project-dialog__grid--single">
+          <label className="project-dialog__field">
+            <span>{i18n.dialog.fieldName}</span>
+            <Input ref={nameRef} autoFocus aria-required="true" value={name} onChange={(event) => setName(event.target.value)} className={inputClassName} placeholder={i18n.dialog.namePlaceholder} />
+          </label>
+        </div>
+        <div className="project-dialog__grid">
+          <label className="project-dialog__field">
+            <span>{i18n.dialog.fieldRole}</span>
+            <Select value={roleType} onValueChange={(value: ProjectPerson['roleType']) => setRoleType(value)}>
+              <SelectTrigger className={inputClassName}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="owner">{i18n.roles.owner}</SelectItem>
+                <SelectItem value="collaborator">{i18n.roles.collaborator}</SelectItem>
+                <SelectItem value="reviewer">{i18n.roles.reviewer}</SelectItem>
+                <SelectItem value="external">{i18n.roles.external}</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="project-dialog__field">
+            <span>{i18n.dialog.fieldPhone}</span>
+            <Input inputMode="tel" value={phone} onChange={(event) => setPhone(event.target.value)} className={inputClassName} placeholder={i18n.dialog.phonePlaceholder} />
+          </label>
+        </div>
+        <div className="project-dialog__grid">
+          <label className="project-dialog__field">
+            <span>{i18n.dialog.fieldEmail}</span>
+            <Input inputMode="email" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClassName} placeholder={i18n.dialog.emailPlaceholder} />
+          </label>
+          <label className="project-dialog__field">
+            <span>{i18n.dialog.fieldNote}</span>
+            <Input value={note} onChange={(event) => setNote(event.target.value)} className={inputClassName} placeholder={i18n.dialog.notePlaceholder} />
+          </label>
+        </div>
+      </div>
+      {saveError && <p role="alert" className="pd-member-error">{i18n.dialog.saveFailed}</p>}
+      <div className="project-dialog__footer">
+        <Button type="button" variant="outline" className="project-button project-button--secondary" disabled={saving} onClick={onClose}>
+          {i18n.dialog.cancel}
+        </Button>
+        <Button ref={saveRef} type="button" className="project-button project-button--primary"
+          disabled={!name.trim() || avatarUploading || saving} onClick={() => void submit()}>
+          {saving ? '…' : person ? i18n.dialog.savePerson : i18n.dialog.addPerson}
+        </Button>
+      </div>
+    </div>
   )
 }
 
