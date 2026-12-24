@@ -13,7 +13,8 @@ html .dashboard.dashboard--fixed { position: relative; display: flex; flex-direc
 .dashboard--fixed .dashboard-widgets { flex: none; max-height: 30%; overflow: auto; margin: 8px 12px; }
 .dashboard-layout-editor { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .dashboard-overview { flex: 1 1 0; min-height: 0; padding: 12px 16px 16px; }
-.dashboard-overview__canvas { width: 100%; height: 100%; position: relative; }
+/* Keep widget controls below pinned paper, even where their hit areas overlap. */
+.dashboard-overview__canvas { width: 100%; height: 100%; position: relative; isolation: isolate; }
 .adaptive-widget { position: absolute; min-width: 0; min-height: 0; border-radius: 16px; }
 .adaptive-widget__inline, .adaptive-widget__host { width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .adaptive-widget__inline[hidden] { display: none; }

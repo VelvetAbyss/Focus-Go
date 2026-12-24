@@ -44,8 +44,8 @@ export const RouteFallback = () => (
 
 const AppRoutes = () => {
   const requested = useLocation()
-  // Keep the original editor and Y.Doc mounted while pasted files are read
-  // and saved, even on browser back/forward or a switch to another module.
+  // Keep the original editor and Y.Doc mounted until a local edit is
+  // backed up or saved, even on back/forward or a switch to another module.
   const [savingNote, setSavingNote] = useState<typeof requested | null>(null)
   const location = savingNote ?? requested
   useEffect(() => {
@@ -72,7 +72,7 @@ const AppRoutes = () => {
         <Route path={ROUTES.TASKS} element={<Suspense fallback={<RouteFallback />}><TasksPage /></Suspense>} />
         <Route path={ROUTES.NOTE} element={<Suspense fallback={<RouteFallback />}><NotePage
           requestedKey={requested.pathname !== location.pathname || requested.search !== location.search ? requested.key : undefined}
-          onImageSaving={busy => setSavingNote(busy ? location : null)}
+          onSaving={busy => setSavingNote(busy ? location : null)}
         /></Suspense>} />
         <Route path={ROUTES.CALENDAR} element={<Suspense fallback={<RouteFallback />}><CalendarPage /></Suspense>} />
         <Route path={ROUTES.TRIPS} element={<Suspense fallback={<RouteFallback />}><TripsPage /></Suspense>} />

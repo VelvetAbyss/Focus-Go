@@ -88,6 +88,7 @@ type NoteEditorProps = {
   onReturn?: () => void
   returnLabel?: string
   onChange: (next: NoteEditorValue, displayed: Pick<NoteEditorValue, 'title' | 'contentMd' | 'contentJson'>) => void
+  onPendingChange?: () => void
   flushRef?: RefObject<(() => void) | null>
   onImagePaste?: (done: Promise<boolean>) => void
   isFullscreen?: boolean
@@ -156,6 +157,7 @@ const NoteEditor = ({
   onReturn,
   returnLabel,
   onChange,
+  onPendingChange,
   flushRef,
   onImagePaste,
   noteId,
@@ -238,11 +240,11 @@ const NoteEditor = ({
   // Props may arrive while the focused editor still shows an older body.
   // Only advance this baseline after actually applying the incoming text.
   const displayedRef = useRef(value)
-  const changeMetaRef = useRef({ onChange, onImagePaste, value, language })
+  const changeMetaRef = useRef({ onChange, onPendingChange, onImagePaste, value, language })
 
   useEffect(() => {
-    changeMetaRef.current = { onChange, onImagePaste, value, language }
-  }, [onChange, onImagePaste, value, language])
+    changeMetaRef.current = { onChange, onPendingChange, onImagePaste, value, language }
+  }, [onChange, onPendingChange, onImagePaste, value, language])
 
   const flushEmitChange = useCallback(() => {
     if (pendingDocRef.current === undefined) return
@@ -279,6 +281,7 @@ const NoteEditor = ({
 
   const scheduleEmitChange = useCallback(
     (doc: JSONContent | null | undefined) => {
+      if (pendingDocRef.current === undefined) changeMetaRef.current.onPendingChange?.()
       pendingDocRef.current = doc
       if (emitTimerRef.current) window.clearTimeout(emitTimerRef.current)
       emitTimerRef.current = window.setTimeout(() => {

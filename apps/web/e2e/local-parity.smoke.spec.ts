@@ -123,6 +123,24 @@ test.describe('hanging note close animation', () => {
       await pinned.click({ force: true })
       const motion = await expectNoteToCloseInPlace(page)
       expect(Math.abs(motion.from.x - motion.target.x)).toBeGreaterThan(20)
+
+      // The daily quote changes the initial pin position. Deliberately overlap
+      // an expand control so this hit test works regardless of today's text.
+      await pinned.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      const edge = (await pinned.boundingBox())!
+      const expand = page.locator('[data-widget="widget-todos"] > .adaptive-widget__expand')
+      const button = (await expand.boundingBox())!
+      const x = button.x + button.width / 2
+      const y = button.y + button.height / 2
+      await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(x, y, { steps: 12 })
+      await page.mouse.up()
+      await pinned.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      expect(await pinned.evaluate((el, point) => el.contains(document.elementFromPoint(point.x, point.y)), { x, y })).toBe(true)
+      await page.mouse.click(x, y)
+      await expect(page.locator('#fg-notes-note-detail')).toBeVisible()
+      await expect(page.locator('.widget-detail')).toBeHidden()
     })
   }
 })
