@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import { buildNoteDetailRoute } from '../../../app/routes/routes'
+import { Button } from '../../../components/ui/button'
+import { AppNumber } from '../../../shared/ui/AppNumber'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useSyncDataRefresh, useSyncStatus } from '../../../data/sync/service'
 import { useIsLoggedIn } from '../../../store/auth'
@@ -144,15 +148,21 @@ const buildNoteTextForStats = (contentMd: string) => contentMd
 
 type NotePageProps = {
   requestedKey?: string
-  onImageSaving?: (busy: boolean) => void
+  onSaving?: (busy: boolean) => void
 }
 
-export default function NotePage({ requestedKey, onImageSaving }: NotePageProps) {
+export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   const { t, language } = useI18n()
   const toast = useToast()
   const location = useLocation()
   const imageSaveRef = useRef<Promise<boolean> | null>(null)
-  const recoveringImage = useRef(false)
+  const holdingEditor = useRef(false)
+  const pendingInput = useRef(false)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const navigationRef = useRef(0)
   const externalNavigation = useRef(false)
   useEffect(() => {
@@ -209,6 +219,10 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     untagged: t('modules.note.collection.untagged'),
     trash: t('modules.note.collection.trash'),
   }
+  const [failedSaves, setFailedSaves] = useState<Pick<EditorSave, 'id' | 'backedUp'>[]>([])
+  const [replayFailed, setReplayFailed] = useState(false)
+  const [recoveredIds, setRecoveredIds] = useState<string[]>([])
+  const [recoveryBusy, setRecoveryBusy] = useState<'retry' | 'open' | null>(null)
   const pendingSaveRef = useRef<EditorSave | null>(null)
   const localDrafts = useRef(new Map<string, EditorSave>())
   const flushEditorRef = useRef<(() => void) | null>(null)
@@ -299,22 +313,29 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
   useEffect(() => {
     viewing.current = selectedNoteId
     notifyRecoveredCopy.current = (id, open) => {
-      const openCopy = () => writeNoteUrl(id, allNotesScope, Boolean(open))
-      if (open) openCopy()
-      toast.push({
-        variant: 'info', message: t('tasks.notes.savedCopy'), replaceKey: 'note-copy-' + id,
-        actionLabel: open ? undefined : t('settings.data.sync.conflicts.openCopy'),
-        onAction: open ? undefined : openCopy,
-      })
+      if (!mounted.current || externalNavigation.current) {
+        toast.push({
+          variant: 'info', message: t('tasks.notes.savedCopy'), replaceKey: 'note-copy-' + id,
+          actionLabel: t('settings.data.sync.conflicts.openCopy'), onAction: () => navigate(buildNoteDetailRoute(id)),
+        })
+        return
+      }
+      if (!open) {
+        setRecoveredIds(ids => ids.includes(id) ? ids : [...ids, id])
+        return
+      }
+      writeNoteUrl(id, allNotesScope, true)
+      toast.push({ variant: 'info', message: t('tasks.notes.savedCopy'), replaceKey: 'note-copy-' + id })
     }
     return () => { viewing.current = null }
-  }, [selectedNoteId, toast, t, writeNoteUrl])
+  }, [selectedNoteId, toast, t, writeNoteUrl, navigate])
   const activeRefresh = useRef<symbol | null>(null)
   const refresh = useCallback(async () => {
     const request = Symbol()
     activeRefresh.current = request
     try {
       // Replay local recovery copies before reading the visible note list.
+      let failed = false
       const unsavedEdits = unsavedNoteEdits.list()
       if (unsavedEdits.length > 0) {
         const localNotes = await notesRepo.list()
@@ -327,11 +348,15 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
             if (!target && !unsaved.patch.linkedBase) continue
             const draft = target ? recoveryDraft(unsaved, target) : unsaved.patch
             const restored = await notesRepo.update(unsaved.id, draft)
-            if (restored) {
+            if (!restored) {
+              // A missing target or a changed copy cannot be acknowledged.
+              failed = true
+            } else {
               unsavedNoteEdits.acknowledge(unsaved)
               if (restored.id !== unsaved.id) notifyRecoveredCopy.current(restored.id)
             }
           } catch (error) {
+            failed = true
             console.error(`[notes] recovery failed for ${unsaved.id}; local copy retained`, error)
           }
         }
@@ -421,6 +446,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
 
       setTags(recomputeTagCounts(resolvedTags, visibleNotes))
       setProjectTagLabels(new Map(projects.map((project) => [`project:${project.id}`, project.title] as const)))
+      setReplayFailed(failed)
       setNotes(visibleNotes)
       setTrash(trashedOnly)
 
@@ -432,13 +458,29 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     }
   }, [])
 
-  const flushPendingSave = async () => {
-    const pending = pendingSaveRef.current
-    if (!pending) return saveQueueRef.current.catch(() => undefined)
-    pendingSaveRef.current = null
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = null
+  const hasUnprotectedEdit = () => Array.from(localDrafts.current.values()).some(edit => !edit.backedUp)
+
+  const releaseEditorIfSafe = () => {
+    if (!holdingEditor.current || pendingInput.current || imageSaveRef.current || hasUnprotectedEdit()) return
+    holdingEditor.current = false
+    onSaving?.(false)
+  }
+
+  const flushPendingSave = async (pending = pendingSaveRef.current) => {
+    if (!pending) {
+      // The debounce may already have handed this edit to the write queue.
+      // Wait for its outcome before letting navigation replace the editor.
+      await saveQueueRef.current.catch(() => undefined)
+      if (hasUnprotectedEdit()) return false
+      return
+    }
+    // Retrying an older note must not cancel the current editor's debounce.
+    if (pending === pendingSaveRef.current) {
+      pendingSaveRef.current = null
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
     }
     const write = saveQueueRef.current.catch(() => undefined).then(async () => {
       if (localDrafts.current.get(pending.id) !== pending) return
@@ -462,6 +504,8 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       }
       unsavedNoteEdits.acknowledge(pending)
       localDrafts.current.delete(pending.id)
+      setFailedSaves(items => items.some(item => item.id === pending.id)
+        ? items.filter(item => item.id !== pending.id) : items)
       // Prevent a list read started before this commit from undoing the UI.
       if (activeRefresh.current) void refresh()
       if (copied) {
@@ -483,24 +527,25 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
       await write
     } catch (error) {
       console.error('[notes] save failed', error)
-      if (!pageHidingRef.current) {
-        toast.push({ variant: 'error', title: t(pending.backedUp ? 'notes.saveFailed' : 'notes.saveFailedNoBackup'), message: '' })
-      }
-      if (latestSaveAtRef.current.get(pending.id) === pending.at) {
+      if (localDrafts.current.get(pending.id) === pending) {
+        if ((!mounted.current || externalNavigation.current && pending.backedUp) && !pageHidingRef.current) {
+          toast.push({ variant: 'error', title: t(pending.backedUp ? 'notes.saveFailed' : 'notes.saveFailedNoBackup'), message: '' })
+        }
+        setFailedSaves(items => [
+          ...items.filter(item => item.id !== pending.id),
+          { id: pending.id, backedUp: pending.backedUp },
+        ])
         // A journal backup protects reloads, but a manual retry still needs
         // the failed draft in memory. Never replace a newer pending edit.
         if (!pendingSaveRef.current) pendingSaveRef.current = pending
         if (!pending.backedUp) return false
       }
     }
-    if (recoveringImage.current && !imageSaveRef.current && latestSaveAtRef.current.get(pending.id) === pending.at) {
-      recoveringImage.current = false
-      onImageSaving?.(false)
-    }
+    releaseEditorIfSafe()
   }
 
   const handleImagePaste = (inserted: Promise<boolean>) => {
-    onImageSaving?.(true)
+    onSaving?.(true)
     let restoreEditor = false
     const saving = inserted.then(async (ok) => {
       // NoteEditor has synchronously handed the new snapshot to scheduleSave.
@@ -516,11 +561,11 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     }).finally(() => {
       if (imageSaveRef.current === saving) {
         imageSaveRef.current = null
-        recoveringImage.current = restoreEditor
+        holdingEditor.current = true
         // History can change before React observes the requested route. Hold
         // the editor through the redirect and until a retry actually succeeds.
         if (restoreEditor) navigate(location, { replace: true, state: location.state })
-        else onImageSaving?.(false)
+        else releaseEditorIfSafe()
       }
     })
     imageSaveRef.current = saving
@@ -530,9 +575,10 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     const request = ++navigationRef.current
     do {
       if (imageSaveRef.current && !await imageSaveRef.current) return false
-      if (await flushPendingSave() === false) return false
+      flushEditorRef.current?.()
+      if (await flushPendingSave() === false || hasUnprotectedEdit()) return false
     } while (imageSaveRef.current)
-    return request === navigationRef.current
+    return !pendingInput.current && request === navigationRef.current
   }
 
   useSyncDataRefresh(refresh, ['notes', 'noteTags', 'noteAppearance'])
@@ -565,7 +611,8 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
   const flushPendingSaveRef = useRef(flushPendingSave)
   flushPendingSaveRef.current = flushPendingSave
   useEffect(() => {
-    if (!requestedKey || !recoveringImage.current || imageSaveRef.current) return
+    if (!requestedKey || !holdingEditor.current || imageSaveRef.current) return
+    flushEditorRef.current?.()
     void flushPendingSaveRef.current().then(saved => {
       if (saved === false) navigate(location, { replace: true, state: location.state })
     })
@@ -574,7 +621,7 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     if (imageSaveRef.current && !await imageSaveRef.current) throw new Error('Note image paste incomplete')
     // Editor listeners flush synchronously before the queued repository save is awaited.
     await Promise.resolve()
-    await flushPendingSaveRef.current()
+    if (await flushPendingSaveRef.current() === false) throw new Error('Unsaved note')
     await saveQueueRef.current
   }), [])
   useEffect(() => {
@@ -739,6 +786,8 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     if (pendingSaveRef.current && pendingSaveRef.current.id !== id) void flushPendingSave()
     pendingSaveRef.current = { id, patch, at, backedUp }
     localDrafts.current.set(id, pendingSaveRef.current)
+    pendingInput.current = false
+    releaseEditorIfSafe()
     if (pageHidingRef.current) {
       void flushPendingSave()
       return
@@ -1086,7 +1135,8 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
 
   const changeSearch = async (value: string) => {
     setPendingSearch({ key: location.key, value })
-    if (imageSaveRef.current && !await prepareNoteChange()) return
+    flushEditorRef.current?.()
+    if ((imageSaveRef.current || hasUnprotectedEdit()) && !await prepareNoteChange()) return
     const candidates = searchNotes(collectionNotes, value)
     const previousId = selectedNoteId ?? (!value.trim() ? rememberedScopes.current.get(scopeKey(scope))?.id : null)
     const id = candidates.find((note) => note.id === previousId)?.id ?? null
@@ -1317,6 +1367,52 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [isFullscreen, openPanel])
 
+  const failedSave = failedSaves.find(item => !item.backedUp) ?? failedSaves[0]
+  const recoveryError = failedSave ? t(failedSave.backedUp ? 'notes.saveFailed' : 'notes.saveFailedNoBackup')
+    : replayFailed ? t('notes.replayFailed') : null
+  const availableCopies = recoveredIds.filter(id => notes.some(note => note.id === id))
+  const copyId = availableCopies[0]
+  const failedPreview = failedSave && previews.get(failedSave.id)
+  const copyPreview = previews.get(copyId)
+  const restoreRecoveryFocus = () => {
+    const button = document.activeElement
+    if (!button?.closest('.note-recovery')) return
+    window.requestAnimationFrame(() => {
+      if (button.isConnected || document.activeElement !== document.body) return
+      const shell = editorSurfaceRef.current?.closest('.note-page-shell')
+      const target = shell?.querySelector<HTMLElement>('.note-recovery button')
+        ?? editorSurfaceRef.current?.querySelector<HTMLElement>('.ProseMirror')
+      target?.focus({ preventScroll: true })
+    })
+  }
+  const dismissCopy = () => {
+    restoreRecoveryFocus()
+    setRecoveredIds(ids => ids.filter(id => id !== copyId))
+  }
+  const handleRecovery = async (action: 'retry' | 'open') => {
+    if (recoveryBusy) return
+    setRecoveryBusy(action)
+    try {
+      if (action === 'open') {
+        if (!copyId || !await prepareNoteChange()) return
+        setOpenPanel(null)
+        setMobilePane('editor')
+        setFocusNoteId(copyId)
+        writeNoteUrl(copyId, allNotesScope)
+        dismissCopy()
+      } else if (failedSave) {
+        flushEditorRef.current?.()
+        const latest = localDrafts.current.get(failedSave.id)
+        if (latest) await flushPendingSave(latest)
+      } else if (replayFailed) {
+        await refresh().catch(error => console.error('[notes] recovery refresh failed', error))
+      }
+    } finally {
+      restoreRecoveryFocus()
+      setRecoveryBusy(null)
+    }
+  }
+
   return (
     <section className="note-page-shell flex h-full max-h-full min-h-0" data-note-theme={effectiveTheme} aria-busy={isInitialLoading}>
       {!isFullscreen && <nav className="note-mobile-navigation" aria-label={language === 'zh' ? '笔记视图' : 'Note views'}>
@@ -1326,6 +1422,28 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
           </button>
         ))}
       </nav>}
+      {!isInitialLoading && recoveryError && (
+        <div className="note-recovery">
+          <div className="note-recovery__message" role="alert">
+            <strong>{recoveryError}</strong>
+            {failedPreview && <span key={failedSave.id}>{failedPreview.title}</span>}
+          </div>
+          <Button type="button" size="sm" aria-busy={recoveryBusy === 'retry'} aria-disabled={!!recoveryBusy}
+            onClick={() => handleRecovery('retry')}>{t('error.retry')}</Button>
+        </div>
+      )}
+      {!isInitialLoading && copyPreview && (
+        <div className="note-recovery">
+          <div className="note-recovery__message" role="status" aria-atomic="true">
+            <strong>{t('notes.recovered')} · <AppNumber value={availableCopies.length} /></strong>
+            <span key={copyId}>{[copyPreview.title, copyPreview.excerpt].filter(Boolean).join(' · ')}</span>
+          </div>
+          <Button type="button" size="sm" aria-busy={recoveryBusy === 'open'} aria-disabled={!!recoveryBusy}
+            onClick={() => handleRecovery('open')}>{t('settings.data.sync.conflicts.openCopy')}</Button>
+          <Button type="button" size="icon" variant="ghost" aria-label={t('notes.dismissRecovery')}
+            onClick={dismissCopy} disabled={!!recoveryBusy}><X aria-hidden="true" /></Button>
+        </div>
+      )}
       <div className="note-page-shell__content note-page" data-hide-collections={collectionsHidden} data-mobile-pane={isFullscreen ? 'editor' : mobilePane} data-fullscreen={isFullscreen ? 'true' : 'false'}>
         {isInitialLoading ? (
           <div className="note-page__loading" data-testid="note-page-loader">
@@ -1398,6 +1516,11 @@ export default function NotePage({ requestedKey, onImageSaving }: NotePageProps)
                       onExport={() => setOpenPanel((current) => (current === 'export' ? null : 'export'))}
                       onCreateTask={activeCollection === 'trash' ? undefined : openTaskDraft}
                       taskDialogOpen={Boolean(taskDraft)}
+                      onPendingChange={() => {
+                        pendingInput.current = true
+                        holdingEditor.current = true
+                        onSaving?.(true)
+                      }}
                       onChange={handleUpdateNote}
                       flushRef={flushEditorRef}
                       onImagePaste={handleImagePaste}

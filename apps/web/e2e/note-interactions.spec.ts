@@ -403,3 +403,86 @@ test('creating a task during a conflicting edit links it to the copy that contai
     return (await taskNoteLinksRepo.listByTask(id!)).map(row => row.note.id)
   }, url.searchParams.get('task'))).toEqual([copyId])
 })
+
+test('an in-flight write without a backup keeps the editor available until a keyboard retry saves the latest text', async ({ page }) => {
+  const { noteId } = await createNote(page, 'First draft')
+  const url = page.url()
+  await page.evaluate(async () => {
+    const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+    const set = Storage.prototype.setItem
+    const update = notesRepo.update
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('focusgo.notes.unsavedEdit')) throw new DOMException('Test quota', 'QuotaExceededError')
+      return set.call(this, key, value)
+    }
+    notesRepo.update = async () => {
+      if (!document.body.dataset.writing) {
+        document.body.dataset.writing = 'true'
+        await new Promise<void>(resolve => window.addEventListener('reject-write', () => resolve(), { once: true }))
+      }
+      throw new Error('Simulated write failure')
+    }
+    window.addEventListener('resume-writes', () => { notesRepo.update = update }, { once: true })
+  })
+  const editor = page.locator('.note-editor .ProseMirror')
+  await editor.fill('Keep this revision')
+  await expect(page.locator('body')).toHaveAttribute('data-writing', 'true')
+  await page.locator('a[href="/calendar"]').first().click()
+  await expect(page).toHaveURL(/\/calendar/)
+  await page.evaluate(() => window.dispatchEvent(new Event('reject-write')))
+  await expect(page).toHaveURL(url)
+  await expect(editor).toHaveText('Keep this revision')
+  const retry = page.getByRole('button', { name: 'Try again' })
+  await expect(page.locator('.note-recovery [role=alert]')).toContainText('Keep this page open')
+  await retry.press('Enter')
+  await expect(retry).toBeFocused()
+  await editor.fill('Latest text')
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-writes')))
+  await retry.press('Enter')
+  await expect(retry).toHaveCount(0)
+  await expect(editor).toBeFocused()
+  await page.locator('a[href="/calendar"]').first().click()
+  await expect(page.locator('#calendar-day-panel')).toBeVisible()
+  await page.goto('/note?note=' + noteId)
+  await expect(editor).toHaveText('Latest text')
+})
+
+test('recovered notes remain individually accessible alongside an unresolved draft', async ({ page }) => {
+  const { noteId } = await createNote(page, 'Current version')
+  await page.evaluate(id => {
+    for (const [index, source] of [id, id, 'missing-source'].entries()) {
+      const draftId = 'local-' + index
+      localStorage.setItem('focusgo.notes.unsavedEdit:' + draftId, JSON.stringify({
+        id: source, at: Date.now(), patch: {
+          title: 'Same title', contentMd: 'Independent revision ' + index,
+          linkedBase: { title: 'Same title', contentMd: 'Earlier', draftId, copyId: 'copy-' + index, unverified: true },
+        },
+      }))
+    }
+  }, noteId)
+  await page.reload()
+  const retry = page.getByRole('button', { name: 'Try again' })
+  const open = page.getByRole('button', { name: 'Open recovered note' })
+  const editor = page.locator('.note-editor .ProseMirror')
+  await expect(editor).toHaveText('Current version')
+  await expect(retry).toBeVisible()
+  await retry.click()
+  await expect(retry).toHaveAttribute('aria-busy', 'false')
+  const visited = new Set<string>()
+  for (let n = 0; n < 2; n++) {
+    const preview = page.locator('.note-recovery [role=status]')
+    await expect(preview).toContainText('Independent revision')
+    const expected = (await preview.innerText()).match(/Independent revision [01]/)?.[0]
+    expect(expected).toBeTruthy()
+    await open.press('Enter')
+    await expect(editor).toHaveText(expected!)
+    visited.add(expected!)
+  }
+  expect(visited.size).toBe(2)
+  await expect(open).toHaveCount(0)
+  await expect(retry).toBeVisible()
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('focusgo.notes.unsavedEdit'))))
+    .toEqual(['focusgo.notes.unsavedEdit:local-2'])
+  await page.goto('/note?note=' + noteId)
+  await expect(editor).toHaveText('Current version')
+})

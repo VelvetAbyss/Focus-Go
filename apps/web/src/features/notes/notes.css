@@ -24,6 +24,52 @@
   border-radius: 0;
 }
 
+.note-recovery {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--note-workspace-bg);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-1);
+  font-size: var(--fs-label);
+}
+
+.note-recovery__message {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.note-recovery__message strong { font-weight: 600; }
+.note-recovery__message > span {
+  display: block;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-recovery + .note-page-shell__content { height: auto; min-height: 0; }
+
+@media (max-width: 540px) {
+  .note-recovery { padding: 8px 10px; flex-wrap: wrap; gap: 4px; }
+  .note-recovery__message { flex-basis: 100%; }
+  .note-recovery button { min-height: 40px; min-width: 40px; }
+  .note-recovery button:last-child:not(:only-of-type) { margin-left: auto; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .note-recovery__message > span {
+    animation: note-recovery-preview var(--motion-swap) var(--ease-emphasized);
+  }
+}
+
+@keyframes note-recovery-preview {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
 .note-page-shell__content {
   position: relative;
   flex: 1 1 auto;
