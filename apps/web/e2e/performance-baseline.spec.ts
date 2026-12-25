@@ -119,6 +119,22 @@ test('fixed personal-workflow dataset records search, view, editor and save late
     saveMs.push(Date.now() - start)
   }
 
+  // A faster write must still reopen the complete note and keep scrolling
+  // inside the editor. Keep this check outside the latency samples.
+  await page.reload()
+  await expect(editor).toContainText('Saved performance marker 9')
+  await expect.poll(() => editor.evaluate(el =>
+    el.textContent?.match(/Performance sample paragraph\./g)?.length,
+  )).toBe(400)
+  const surface = page.locator('.note-editor__surface')
+  await expect.poll(() => surface.evaluate(el =>
+    el.clientHeight > 0 && el.scrollHeight > el.clientHeight && document.documentElement.scrollHeight <= innerHeight + 1,
+  )).toBe(true)
+
+  await surface.hover()
+  await page.mouse.wheel(0, await surface.evaluate(el => el.scrollHeight))
+  await expect(editor.getByText('Performance sample paragraph.', { exact: true }).last()).toBeInViewport()
+
   const report = {
     kind: 'local automation baseline; includes Playwright protocol overhead',
     build: process.env.PERF_PREVIEW === '1' ? 'production preview' : 'development server',

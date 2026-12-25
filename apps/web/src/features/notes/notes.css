@@ -96,6 +96,8 @@
   --note-browser-width: 298px;
   display: grid;
   grid-template-columns: var(--note-sidebar-width) var(--note-browser-width) minmax(0, 1fr);
+  /* The panes scroll independently. Keep edits from resizing the shared row. */
+  grid-template-rows: minmax(0, 1fr);
   flex: 1 1 auto;
   height: 100%;
   min-height: 100%;
@@ -1691,7 +1693,17 @@ html[data-theme='dark'] .note-page-shell[data-note-theme='paper'] {
   }
 }
 
+/* Avoid creating transitions for every inserted block under the global
+   reduced-motion duration override. */
+html[data-motion='reduce'] .note-page :is(.note-editor__body, .note-editor__body *) {
+  transition-property: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .note-page :is(.note-editor__body, .note-editor__body *) {
+    transition-property: none !important;
+  }
+
   .note-page-column--sidebar,
   .note-page-column--browser,
   .note-page-column--editor,
