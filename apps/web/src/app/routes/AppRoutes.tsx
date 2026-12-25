@@ -44,19 +44,24 @@ export const RouteFallback = () => (
 
 const AppRoutes = () => {
   const requested = useLocation()
-  // Keep the original editor and Y.Doc mounted until a local edit is
+  // Keep the original editor mounted until a local edit or image paste is
   // backed up or saved, even on back/forward or a switch to another module.
-  const [savingNote, setSavingNote] = useState<typeof requested | null>(null)
-  const location = savingNote ?? requested
+  const [savingEditor, setSavingEditor] = useState<typeof requested | null>(null)
+  const location = savingEditor ?? requested
   useEffect(() => {
-    if (!savingNote) return
+    if (!savingEditor) return
     const confirmLeave = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = true
     }
     window.addEventListener('beforeunload', confirmLeave)
     return () => window.removeEventListener('beforeunload', confirmLeave)
-  }, [savingNote])
+  }, [savingEditor])
+  const pendingRoute = requested.pathname !== location.pathname || requested.search !== location.search
+  const savingProps = {
+    requestedKey: pendingRoute ? requested.key : undefined,
+    onSaving: (busy: boolean) => setSavingEditor(busy ? location : null),
+  }
   // The legal documents are panels of the same settings picker. Keep its focus and scroll.
   const routeKey = location.pathname.startsWith(ROUTES.SETTINGS + '/') ? ROUTES.SETTINGS : location.pathname
 
@@ -70,16 +75,13 @@ const AppRoutes = () => {
         <Route path={ROUTES.PROJECTS} element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
         <Route path={ROUTES.PROJECT_DETAIL} element={<Suspense fallback={<RouteFallback />}><ProjectDetailPage /></Suspense>} />
         <Route path={ROUTES.TASKS} element={<Suspense fallback={<RouteFallback />}><TasksPage /></Suspense>} />
-        <Route path={ROUTES.NOTE} element={<Suspense fallback={<RouteFallback />}><NotePage
-          requestedKey={requested.pathname !== location.pathname || requested.search !== location.search ? requested.key : undefined}
-          onSaving={busy => setSavingNote(busy ? location : null)}
-        /></Suspense>} />
+        <Route path={ROUTES.NOTE} element={<Suspense fallback={<RouteFallback />}><NotePage {...savingProps} /></Suspense>} />
         <Route path={ROUTES.CALENDAR} element={<Suspense fallback={<RouteFallback />}><CalendarPage /></Suspense>} />
         <Route path={ROUTES.TRIPS} element={<Suspense fallback={<RouteFallback />}><TripsPage /></Suspense>} />
         <Route path={ROUTES.TRIP_DETAIL} element={<Suspense fallback={<RouteFallback />}><TripDetailPage /></Suspense>} />
         <Route path={ROUTES.FOCUS} element={<Suspense fallback={<RouteFallback />}><FocusPage /></Suspense>} />
         <Route path={ROUTES.REVIEW} element={<Navigate to={ROUTES.DIARY} replace />} />
-        <Route path={ROUTES.DIARY} element={<Suspense fallback={<RouteFallback />}><DiaryPage /></Suspense>} />
+        <Route path={ROUTES.DIARY} element={<Suspense fallback={<RouteFallback />}><DiaryPage {...savingProps} /></Suspense>} />
         <Route path={`${ROUTES.SETTINGS}/*`} element={<Suspense fallback={<RouteFallback />}><SettingsRoute /></Suspense>} />
         <Route path={ROUTES.BAZI} element={<InstalledSymbolicRoute feature="bazi"><BaziPage /></InstalledSymbolicRoute>} />
         <Route path={ROUTES.ASTROLOGY} element={<InstalledSymbolicRoute feature="astrology"><AstrologyPage /></InstalledSymbolicRoute>} />

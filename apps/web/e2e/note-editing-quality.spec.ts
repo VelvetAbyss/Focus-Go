@@ -431,11 +431,146 @@ const pasteDelayedImage = async (page: Page) => {
     clipboardData.items.add(new File([Uint8Array.from(data, char => char.charCodeAt(0))], 'delayed.png', { type: 'image/png' }))
     node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
   })
-  await expect(page.locator('.note-editor__paste-status')).toBeVisible()
+  await expect(page.locator('.note-editor__paste-status, .diary-editor__paste[role="status"]')).toBeVisible()
   return (result: 'load' | 'fail' = 'load') => page.evaluate(detail => {
     window.dispatchEvent(new CustomEvent('release-test-image', { detail }))
   }, result)
 }
+
+test('paste: a photo-only diary entry survives mobile back and reload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/diary')
+  await page.locator('.diary-page__new').click()
+  const editor = page.locator('.diary-editor .ProseMirror')
+  const visiblePrompt = () => editor.locator('[data-placeholder]').evaluateAll(nodes =>
+    nodes.some(node => getComputedStyle(node, '::before').display !== 'none' && node.getAttribute('data-placeholder')))
+  await expect.poll(visiblePrompt).toBe(true)
+  const release = await pasteDelayedImage(page)
+  const id = new URL(page.url()).searchParams.get('entry')
+  await expect(page.locator('.diary-editor__paste')).toHaveCSS('animation-name', 'none')
+  await page.locator('.diary-page__back').click()
+  await expect(editor).toBeVisible()
+  await release()
+  await expect(editor).toHaveCount(0)
+  await page.locator(`.diary-page__rail [data-entry-id="${id}"]`).click()
+  await expect(editor.locator('img')).toHaveCount(1)
+  await page.reload()
+  await expect(editor.locator('img')).toHaveCount(1)
+  await expect.poll(visiblePrompt).toBe(false)
+})
+
+test('paste: diary undo cancels the read and a failed read cancels pending navigation', async ({ page }) => {
+  await page.goto('/diary')
+  await page.locator('.diary-page__new').click()
+  const editor = page.locator('.diary-editor .ProseMirror')
+  await editor.fill('Keep writing')
+  const url = page.url()
+  const cancelled = await pasteDelayedImage(page)
+  await page.locator('.diary-editor [aria-label="Undo"]').click()
+  await cancelled()
+  await expect(page.locator('.diary-editor__paste')).toHaveCount(0)
+  await expect(editor).toHaveText('Keep writing')
+  const failed = await pasteDelayedImage(page)
+  await page.locator('a[href="/calendar"]').first().click()
+  await expect(page).toHaveURL(/\/calendar/)
+  await failed('fail')
+  await expect(page).toHaveURL(url)
+  await page.locator('.diary-editor__paste[role="alert"] button').click()
+  await expect(editor.locator('img')).toHaveCount(0)
+  const retry = await pasteDelayedImage(page)
+  await retry()
+  await expect(editor.locator('img')).toHaveCount(1)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(editor.locator('img')).toHaveCount(0)
+  await expect(editor).toHaveText('Keep writing')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect(editor.locator('img')).toHaveCount(1)
+})
+
+test('paste: diary stays open until an image with no backup can be saved', async ({ page }) => {
+  await page.goto('/diary')
+  await page.locator('.diary-page__new').click()
+  const release = await pasteDelayedImage(page)
+  const url = page.url()
+  await page.evaluate(async () => {
+    const { diaryRepo } = await import('/src/data/repositories/diaryRepo.ts')
+    const update = diaryRepo.update
+    const set = Storage.prototype.setItem
+    diaryRepo.update = async () => { throw new Error('Simulated write failure') }
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('focusgo.diary.unsavedEdit')) throw new DOMException('Full', 'QuotaExceededError')
+      return set.call(this, key, value)
+    }
+    window.addEventListener('restore-test-storage', () => {
+      diaryRepo.update = update
+      Storage.prototype.setItem = set
+    }, { once: true })
+  })
+  const calendar = page.locator('a[href="/calendar"]').first()
+  await calendar.click()
+  await expect(page).toHaveURL(/\/calendar/)
+  await release()
+  const retry = page.locator('.diary-page > [role="alert"] button')
+  await expect(retry).toBeVisible()
+  await expect(page).toHaveURL(url)
+  await page.locator('.diary-page__new').click()
+  await expect(page.locator('.diary-editor img')).toHaveCount(1)
+  await calendar.click()
+  await expect(page).toHaveURL(url)
+  await page.evaluate(() => window.dispatchEvent(new Event('restore-test-storage')))
+  await retry.click()
+  await expect(retry).toHaveCount(0)
+  await calendar.click()
+  await expect(page.locator('#calendar-day-panel')).toBeVisible()
+  await page.goto(url)
+  await expect(page.locator('.diary-editor img')).toHaveCount(1)
+})
+
+test('paste: a conflict discovered mid-read keeps the image on the local diary copy', async ({ page, context }) => {
+  await page.goto('/diary')
+  await page.locator('.diary-page__new').click()
+  const editor = page.locator('.diary-editor .ProseMirror')
+  const timeline = page.locator('.diary-page__timeline-preview')
+  await editor.fill('Seed')
+  await expect(timeline.first()).toHaveText('Seed')
+  const peer = await context.newPage()
+  await peer.goto(page.url())
+  const other = peer.locator('.diary-editor .ProseMirror')
+  await expect(other).toHaveText('Seed')
+  await other.fill('From another tab')
+  await expect(peer.locator('.diary-page__timeline-preview').first()).toHaveText('From another tab')
+
+  // Hold only the acknowledgement. The repository really creates the copy.
+  await page.bringToFront()
+  await page.evaluate(async () => {
+    const { diaryRepo } = await import('/src/data/repositories/diaryRepo.ts')
+    const update = diaryRepo.update
+    diaryRepo.update = async (...args: Parameters<typeof update>) => {
+      diaryRepo.update = update
+      const saved = await update(...args)
+      await new Promise(resolve => {
+        window.addEventListener('acknowledge-diary-copy', resolve, { once: true })
+        document.body.dataset.copy = saved.id
+      })
+      return saved
+    }
+  })
+  await editor.fill('My photo')
+  await expect(page.locator('body')).toHaveAttribute('data-copy', /^diary-copy-/)
+  const release = await pasteDelayedImage(page)
+  await page.evaluate(() => window.dispatchEvent(new Event('acknowledge-diary-copy')))
+  await expect(page.locator('.diary-editor__paste')).toBeVisible()
+  await release()
+  await expect(page).toHaveURL(/entry=diary-copy-/)
+  await page.reload()
+  await expect(editor).toHaveText('My photo')
+  await expect(editor.locator('img')).toHaveCount(1)
+  await expect(timeline).toHaveCount(2)
+  await peer.reload()
+  await expect(other).toHaveText('From another tab')
+  await expect(other.locator('img')).toHaveCount(0)
+})
 
 test('paste: saves to the original note before switching to the last requested note', async ({ page }) => {
   const editor = await setup(page)
