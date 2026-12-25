@@ -1,6 +1,7 @@
+import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { WidgetExpandedContext, useWidgetSummary } from '../dashboard/widgetPresentation'
 import { useContext, useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeftRight, Copy, Maximize2, X } from 'lucide-react'
+import { ArrowLeftRight, Check, Copy, Maximize2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ROUTES } from '../../app/routes/routes'
 import Card from '../../shared/ui/Card'
@@ -58,10 +59,12 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
   const [error, setError] = useState('')
   const [ready, setReady] = useState<string[]>([])
   const [expanded, setExpanded] = useState(false)
+  const [turns, setTurns] = useState(0)
   const [copied, setCopied] = useState(false)
   const [connected, setConnected] = useState(navigator.onLine)
   const controller = useRef<AbortController | null>(null)
   const request = useRef(0)
+  const copyRequest = useRef(0)
   const id = useId()
   const sourceRef = useRef<HTMLTextAreaElement>(null)
   const dashboardExpanded = useContext(WidgetExpandedContext)
@@ -94,6 +97,7 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
   }, [choice])
 
   const cancel = () => {
+    copyRequest.current++
     request.current++
     controller.current?.abort()
     controller.current = null
@@ -114,6 +118,7 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
     const current = ++request.current
     const aborter = new AbortController()
     controller.current = aborter
+    copyRequest.current++
     setBusy('translate'); setError(''); setResult(''); setResultMode(null); setCopied(false); setAdjusted(false)
     setProgress(label('准备翻译…', 'Preparing…'))
     try {
@@ -154,7 +159,8 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
   const editor = (
     <div className="translation-editor" data-testid="translation-editor">
       <div className="translation-toolbar">
-        <div className="translation-mode" role="group" aria-label={label('翻译方式', 'Translation mode')}>
+        <div className="translation-mode fg-underline" role="group" aria-label={label('翻译方式', 'Translation mode')}>
+          <ActiveIndicator />
           {(['online', 'offline'] as const).map(value => (
             <button key={value} type="button" aria-pressed={mode === value} onClick={() => { if (mode !== value) changeChoice({ mode: value }) }}>
               {value === 'online' ? label('在线', 'Online') : label('离线', 'Offline')}
@@ -174,10 +180,11 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
         </label>
         <button type="button" className="translation-icon" title={label('交换语言', 'Swap languages')} aria-label={label('交换语言', 'Swap languages')}
           onClick={() => {
+            setTurns(value => value + 1)
             const previous = actualSource
             const next = result || input
             invalidate(); setChoice(current => ({ ...current, source: target, target: previous })); setInput(next)
-          }}><ArrowLeftRight size={16} /></button>
+          }}><ArrowLeftRight className="fg-turn" style={{ rotate: turns * 180 + 'deg' }} size={16} /></button>
         <label>
           <span className="sr-only">{label('译文语言', 'Target language')}</span>
           <select aria-label={label('译文语言', 'Target language')} value={target} onChange={event => changeChoice({ target: event.target.value as Language })}>
@@ -208,19 +215,26 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
           <div className="translation-pane-foot"><div className="translation-limits"><span>{label('单次输入', 'Input')} {input.length.toLocaleString()} / 20,000</span>{mode === 'online' && <span>{label('每日在线上限 5,000 字符', 'Online limit 5,000 characters/day')}</span>}</div><button type="button" onClick={() => { invalidate(); setInput('') }} disabled={!input}>{label('清空', 'Clear')}</button></div>
         </div>
       <div className="translation-submit">
-        {busy ? <button type="button" onClick={cancel}><X size={14} />{label('取消', 'Cancel')}</button>
+        {busy ? <button type="button" className="fg-action" aria-busy="true" onClick={cancel}><X size={14} />{label('取消', 'Cancel')}</button>
           : <button type="button" className="translation-primary" disabled={!canTranslate} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => void translate()}>{label('翻译', 'Translate')}<span aria-hidden="true">Ctrl / ⌘ ↵</span></button>}
         <span role="status" aria-live="polite" className="translation-meta">{progress || (!input.trim() ? label('输入原文后即可翻译', 'Enter text to translate') : route.length > 1 && mode === 'offline' ? label('经英语中转，可能损失部分准确度', 'Via English; some accuracy may be lost') : '')}</span>
       </div>
         <div className="translation-pane translation-pane--result" data-empty={!result}>
           <label htmlFor={`${id}-result`}>{label('译文', 'Translation')}</label>
-          <textarea id={`${id}-result`} value={result} readOnly placeholder={label('译文显示在这里', 'Your translation appears here')} dir="auto" />
+          <textarea className={result ? 'fg-reveal' : undefined} id={`${id}-result`} value={result} readOnly placeholder={label('译文显示在这里', 'Your translation appears here')} dir="auto" />
           <div className="translation-pane-foot">
             <span>{resultMode === 'online' ? 'MyMemory' : resultMode === 'offline' ? 'OPUS-MT · ' + label('本机', 'On device') : resultMode === 'template' ? label('预设表达', 'Template') : ''}{adjusted ? label(' · 已调整表达', ' · Style adjusted') : ''}</span>
             <button type="button" disabled={!result} onClick={async () => {
-              try { await navigator.clipboard.writeText(result); setCopied(true) }
-              catch { setError(label('复制失败，请选中译文手动复制。', 'Copy failed. Select and copy the translation manually.')) }
-            }}><Copy size={13} />{copied ? label('已复制', 'Copied') : label('复制', 'Copy')}</button>
+              const current = ++copyRequest.current
+              try {
+                await navigator.clipboard.writeText(result)
+                if (current === copyRequest.current) { setCopied(true); setError('') }
+              } catch {
+                if (current !== copyRequest.current) return
+                setCopied(false)
+                setError(label('复制失败，请选中译文手动复制。', 'Copy failed. Select and copy the translation manually.'))
+              }
+            }}>{copied ? <Check className="fg-check" size={13} /> : <Copy size={13} />}{copied ? label('已复制', 'Copied') : label('复制', 'Copy')}</button>
           </div>
         </div>
       </div>
@@ -230,7 +244,7 @@ export default function TranslationCard({ fullPage = false }: { fullPage?: boole
         <p className="translation-notice">{label('使用本机规则提供措辞建议，逐条预览后采用。仅处理部分英文表达，请自行核对语境。', 'Local rules offer wording suggestions for review. Limited English patterns; check the context before applying.')}</p>
         <div className="translation-style">{businessSuggestions(result).length ? businessSuggestions(result).map(suggestion => <div key={suggestion.before}>
           <span>{suggestion.reason[zh ? 0 : 1]}</span><del>{suggestion.before}</del><p>{suggestion.after}</p>
-          <button type="button" onClick={() => { setResult(current => current.replace(suggestion.before, suggestion.after)); setAdjusted(true); setCopied(false) }}>{label('采用', 'Apply')}</button>
+          <button type="button" onClick={() => { copyRequest.current++; setResult(current => current.replace(suggestion.before, suggestion.after)); setAdjusted(true); setCopied(false) }}>{label('采用', 'Apply')}</button>
         </div>) : <p className="translation-notice">{label('暂无匹配的措辞建议。', 'No matching style suggestions.')}</p>}</div>
       </details>}
       <details className="translation-details">

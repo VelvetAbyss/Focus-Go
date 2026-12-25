@@ -206,8 +206,12 @@ export const syncAccountProfile = (id: string): Promise<void> => {
     try {
       setSaveState(id, 'saving')
       for (let retry = 0; retry < 3; retry++) {
-        const { account } = await requestAccount<{ account?: AccountProfile }>('/profile')
-        if (!account || account.id !== id) throw new Error('profile_service_unavailable')
+        // The top-level ID owns the workspace. The nested ID identifies the login
+        // and is the only ID echoed by a successful profile PATCH.
+        const { id: ownerId, account } = await requestAccount<{ id: string | number; account?: AccountProfile }>('/profile')
+        if (!account?.id || (typeof ownerId !== 'number' && typeof ownerId !== 'string') || String(ownerId) !== id) {
+          throw new Error('profile_service_unavailable')
+        }
         let cached = readAccounts()[id]
         if (!cached) {
           // Adopt legacy local metadata only when this account has no cloud
@@ -229,6 +233,7 @@ export const syncAccountProfile = (id: string): Promise<void> => {
           if ((error as { status?: number }).status === 409) continue
           throw error
         }
+        if (confirmed?.id !== account.id) throw new Error('profile_account_changed')
         const latest = readAccounts()[id] ?? cached
         const dirty = latest.sequence === sequence ? {} : { ...latest.dirty }
         for (const key of Object.keys(sent) as (keyof ProfilePatch)[]) if (dirty[key] === sent[key]) delete dirty[key]

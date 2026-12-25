@@ -1,3 +1,4 @@
+import { AppNumber } from '../../shared/ui/AppNumber'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
@@ -592,7 +593,7 @@ const TripEditor = ({ tripId }: { tripId?: string }) => {
               <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.duration')}</p><p style={{ ...tx(28, 600), lineHeight: 1 }}>{t('life.trips.daysCount', { count: duration })}</p></Card>
               <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.travelersLabel')}</p><p style={{ ...tx(28, 600), lineHeight: 1 }}>{trip.travelers}</p></Card>
               <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.detail.planned')}</p><p style={{ ...tx(22, 600), lineHeight: 1 }}>{hasLimit ? money.format(trip.budgetPlanned) : '—'}</p><p style={{ ...tx(10, 400, muted), marginTop: 8 }}>{t('life.trips.detail.estimated')} {money.format(estimated)}</p></Card>
-              <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.checklist')}</p><p style={{ ...tx(22, 600), lineHeight: 1 }}>{progress.done}<span style={{ ...tx(14, 400, muted) }}>/ {progress.total}</span></p><div style={{ marginTop: 10, height: 4, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}><div style={{ height: '100%', width: `${percent}%`, background: 'var(--text-primary)' }} /></div></Card>
+              <Card style={{ padding: '18px 20px' }}><p style={{ ...tx(10, 600, muted), letterSpacing: 'var(--tracking-caps)', textTransform: 'uppercase', marginBottom: 8 }}>{t('life.trips.checklist')}</p><p style={{ ...tx(22, 600), lineHeight: 1 }}><AppNumber value={progress.done} /><span style={{ ...tx(14, 400, muted) }}>/ <AppNumber value={progress.total} /></span></p><div style={{ marginTop: 10, height: 4, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}><div className="trip-packed-progress" style={{ scale: String(percent / 100) + ' 1' }} /></div></Card>
             </div>
 
             <Card style={{ padding: '20px 22px', display: 'grid', gap: 16 }}>
@@ -862,9 +863,14 @@ const TripEditor = ({ tripId }: { tripId?: string }) => {
               <div style={{ flex: 1, display: 'grid', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
                   <p style={tx(12, 400, muted)}>{t('life.trips.detail.overallProgress')}</p>
-                  <p style={tx(12, 600)}>{t('life.trips.detail.packedCount', { done: progress.done, total: progress.total })}</p>
+                  <p style={tx(12, 600)} aria-live="polite">
+                    <span className="sr-only">{t('life.trips.detail.packedCount', { done: progress.done, total: progress.total })}</span>
+                    <span aria-hidden="true">
+                      {local('', '已打包 ')}<AppNumber value={progress.done} />{local(' of ', '/')}<AppNumber value={progress.total} />{local(' packed', '')}
+                    </span>
+                  </p>
                 </div>
-                <div style={{ height: 6, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}><div style={{ width: `${percent}%`, height: '100%', background: percent === 100 ? 'var(--tone-done)' : 'var(--text-primary)', transition: 'width 0.4s ease' }} /></div>
+                <div style={{ height: 6, borderRadius: 999, overflow: 'hidden', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}><div className="trip-packed-progress" style={{ scale: String(percent / 100) + ' 1', background: percent === 100 ? 'var(--tone-done)' : undefined }} /></div>
               </div>
             </Card>
             {trip.checklist.map((group) => {
@@ -875,7 +881,7 @@ const TripEditor = ({ tripId }: { tripId?: string }) => {
                   <div className="trip-checklist-head">
                     <input value={group.emoji} onChange={(e) => patchG({ emoji: e.target.value })} style={inputStyle} />
                     <input value={group.label} onChange={(e) => patchG({ label: e.target.value })} style={inputStyle} />
-                    <span style={{ ...tx(10, 500, groupDone === group.items.length ? 'var(--tone-done)' : muted), background: groupDone === group.items.length ? 'var(--tone-done-wash)' : 'color-mix(in srgb, var(--text-primary) 6%, transparent)', borderRadius: 999, padding: '4px 8px' }}>{groupDone}/{group.items.length}</span>
+                    <span style={{ ...tx(10, 500, groupDone === group.items.length ? 'var(--tone-done)' : muted), background: groupDone === group.items.length ? 'var(--tone-done-wash)' : 'color-mix(in srgb, var(--text-primary) 6%, transparent)', borderRadius: 999, padding: '4px 8px' }}><AppNumber value={groupDone} />/<AppNumber value={group.items.length} /></span>
                     <ActionButton danger onClick={() => updateChecklist(removeFrom(trip.checklist, group.id))}><Trash2 size={14} /> {t('life.trips.detail.remove')}</ActionButton>
                   </div>
                   {group.items.map((item) => (

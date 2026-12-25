@@ -23,7 +23,7 @@ export function DiscoveryHint({ region }: Props) {
   return (
     <div className="discovery-hint" role="status" aria-live="polite">
       <Lightbulb className="discovery-hint__icon" aria-hidden="true" size={15} />
-      <span className="discovery-hint__text">{t(hint.i18nKey)}</span>
+      <span key={activeHintId} className="discovery-hint__text fg-reveal">{t(hint.i18nKey)}</span>
       <button
         className="discovery-hint__dismiss"
         onClick={() => dismiss(activeHintId as HintId)}

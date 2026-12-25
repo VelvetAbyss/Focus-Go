@@ -21,6 +21,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
   const [selectedColor, setSelectedColor] = useState<string>(HABIT_COLORS[0])
   const [selectedIcon, setSelectedIcon] = useState<string>(HABIT_ICONS[0])
   const [error, setError] = useState('')
+  const [saveFailed, setSaveFailed] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -30,6 +31,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
     setSelectedColor(initialHabit?.color ?? HABIT_COLORS[0])
     setSelectedIcon(initialHabit?.icon ?? HABIT_ICONS[0])
     setError('')
+    setSaveFailed(false)
   }, [initialHabit, open])
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -40,6 +42,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
       setError(i18n.formValidationName)
       return
     }
+    setSaveFailed(false)
     setSaving(true)
     try {
       await onSubmit({
@@ -52,6 +55,8 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
         target: initialHabit?.target,
       })
       onOpenChange(false)
+    } catch {
+      setSaveFailed(true)
     } finally {
       setSaving(false)
     }
@@ -95,7 +100,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
             </div>
             <div className="habit-dialog__field">
               <label className="habit-dialog__label" htmlFor="habit-name-input">{i18n.formName}</label>
-              <input
+              <input disabled={saving}
                 ref={nameInput}
                 id="habit-name-input"
                 aria-invalid={!!error}
@@ -113,7 +118,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
             </div>
             <div className="habit-dialog__field">
               <label className="habit-dialog__label" htmlFor="habit-description-input">{i18n.formDescription}</label>
-              <textarea
+              <textarea disabled={saving}
                 id="habit-description-input"
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
@@ -126,7 +131,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
               <label className="habit-dialog__label">{i18n.formIcon}</label>
               <div className="habit-dialog__icon-grid">
                 {HABIT_ICONS.slice(0, more ? undefined : 8).map((icon) => (
-                  <button
+                  <button disabled={saving}
                     key={icon}
                     aria-pressed={selectedIcon === icon}
                     type="button"
@@ -142,7 +147,7 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
               <label className="habit-dialog__label">{i18n.formColor}</label>
               <div className="habit-dialog__color-grid">
                 {HABIT_COLORS.slice(0, more ? undefined : 6).map((color, index) => (
-                  <button
+                  <button disabled={saving}
                     key={color}
                     aria-label={`${i18n.formColor} ${index + 1} · ${color}`}
                     aria-pressed={selectedColor === color}
@@ -155,11 +160,12 @@ export const HabitFormDialog = ({ open, onOpenChange, onSubmit, initialHabit }: 
               </div>
             </div>
             <button className="habit-extra" aria-expanded={more} type="button" onClick={() => setMore(value => !value)}>{i18n.formIcon} · {i18n.formColor} {more ? '−' : '+'}</button>
+            {saveFailed && <p className="habit-dialog__error fg-reveal" role="alert">{i18n.formSaveFailed}</p>}
             <div className="habit-dialog__actions">
               <button type="button" disabled={saving} onClick={() => onOpenChange(false)} className="habit-dialog__button habit-dialog__button--secondary">
                 {i18n.formCancel}
               </button>
-              <button type="submit" className="habit-dialog__button habit-dialog__button--primary" disabled={saving}>
+              <button type="submit" className="habit-dialog__button habit-dialog__button--primary fg-action" disabled={saving} aria-busy={saving}>
                 {initialHabit ? i18n.formSubmitSave : i18n.formSubmitCreate}
               </button>
             </div>

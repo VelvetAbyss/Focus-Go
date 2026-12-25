@@ -1,3 +1,4 @@
+import ActiveIndicator from '../../../shared/motion/ActiveIndicator'
 import { navigateTabs } from '../../../shared/ui/tabNavigation'
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown, ChevronUp, Clock, GripVertical, MapPin, Plus, Trash2, AlertTriangle, ArrowRight } from 'lucide-react'
@@ -628,7 +629,8 @@ export const ItinerarySection = ({ trip, t, target, onEdit, onAddActivity, colla
 }
 
 const ViewToggle = ({ value, onChange, t }: { value: ViewMode; onChange: (v: ViewMode) => void; t: ItineraryT }) => (
-  <div style={{ display: 'inline-flex', border: `1px solid ${subtleBorder}`, borderRadius: 999, padding: 2, background: 'var(--bg-elevated)' }} role="tablist" onKeyDown={navigateTabs} aria-label={t('life.trips.detail.itinerary')}>
+  <div style={{ display: 'inline-flex', border: `1px solid ${subtleBorder}`, borderRadius: 999, padding: 2, background: 'var(--bg-elevated)' }} className="trip-view-toggle" role="tablist" onKeyDown={navigateTabs} aria-label={t('life.trips.detail.itinerary')}>
+    <ActiveIndicator />
     {(['list', 'timeline', 'map'] as const).map((mode) => {
       const active = mode === value
       return (
@@ -642,7 +644,7 @@ const ViewToggle = ({ value, onChange, t }: { value: ViewMode; onChange: (v: Vie
           style={{
             ...tx(11, 600, active ? ink : muted),
             border: 'none',
-            background: active ? 'color-mix(in srgb, var(--text-primary) 8%, transparent)' : 'transparent',
+            background: 'transparent',
             padding: '6px 12px',
             borderRadius: 999,
             cursor: 'pointer',

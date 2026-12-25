@@ -41,14 +41,14 @@ export function BirthForm({ owner, initial, onSaved, onCancel, onDraftStarted, p
   const [advanced,setAdvanced] = useState(false)
   const change = <K extends keyof BirthInput>(key: K,value: BirthInput[K]) => setInput(prev=>({...prev,[key]:value}))
   const submit = async (event: FormEvent) => {
-    event.preventDefault();if(placeNeedsReview)return;setBusy(true);setError('')
+    event.preventDefault();if(busy||placeNeedsReview)return;setBusy(true);setError('')
     try { await saveBirthProfile(owner,input,baseVersion,initial?.id??null);onSaved() } catch (e) {
       const errors: Record<string,[string,string]> = { date:['请输入有效日期，格式为 YYYY-MM-DD。','Enter a valid YYYY-MM-DD date.'],range:['首版支持 1901—2100 年。','Supported years: 1901–2100.'],lunar:['该农历日期或闰月不存在，请核对。','This lunar date or leap month does not exist.'],time:['请输入有效的 24 小时时刻。','Enter a valid 24-hour time.'],zone:['请填写有效的 IANA 时区或 UTC 偏移。','Enter a valid IANA zone or UTC offset.'],coordinates:['纬度范围 −90 至 90，经度范围 −180 至 180。','Latitude must be −90 to 90; longitude −180 to 180.'],ambiguous:['该时刻受夏令时切换影响，不存在或重复。核对后用当时明确的 UTC 偏移（例如 −04:00）。','This time is missing or repeated due to a clock change. Verify and enter its exact UTC offset (e.g. −04:00).'] }
       const copy=e instanceof BirthInputError?errors[e.code]:null
       setError(e instanceof Error && e.message === 'Profile changed in another tab' ? text('另一页面已更新档案。你的草稿仍在，请先复制需要的内容，再关闭编辑核对最新版本。','Another page updated this profile. Your draft is retained. Copy anything you need, then close the editor to review the latest version.') : copy?text(...copy):text('保存失败。请检查存储权限或账户是否已切换，再重试。','Save failed. Check storage permissions or account changes and retry.'))
     } finally {setBusy(false)}
   }
-  return <form id="birth-form" className="symbolic-form" onFocus={onDraftStarted} onSubmit={event=>void submit(event)}>
+  return <form id="birth-form" className="symbolic-form fg-reveal" onFocus={onDraftStarted} onSubmit={event=>void submit(event)}>
     {(!personalChart || initial || onCancel) && <div className="symbolic-section-head"><div><span className="symbolic-eyebrow">01 / {text('建立档案','YOUR DETAILS')}</span><h2>{initial ? text('编辑出生档案','Edit birth profile') : text('从你的出生时刻开始','Begin with your birth details')}</h2></div>{onCancel && <button type="button" className="symbolic-icon-button" aria-label={text('关闭编辑','Close editor')} onClick={onCancel}><X size={18}/></button>}</div>}
     <div className="symbolic-form-grid">
       <label>{text('历法','Calendar')}<select className="birth-calendar" value={input.calendar} onChange={e=>change('calendar',e.target.value as BirthInput['calendar'])}><option value="solar">{text('公历','Gregorian')}</option><option value="lunar">{text('中国农历','Chinese lunar')}</option></select></label>
@@ -85,7 +85,7 @@ export function BirthForm({ owner, initial, onSaved, onCancel, onDraftStarted, p
     <p className="symbolic-note">{text('不知道时刻可以留空：不推定时柱、上升或宫位。八字以北京标准时间排盘；星座以出生地时区换算。','Leave unknown time blank: no hour pillar, ascendant or houses will be inferred. BaZi uses Beijing standard time; astrology converts your birthplace time zone.')}</p>
     <p className="symbolic-note">{text('八字与星座共用此档案。登录并开启云同步后，档案随账号同步。每次修改保留旧版本。城市选项使用市中心近似坐标，可在上方修正为实际出生地点。','Shared by BaZi and Astrology. Profiles sync with your account when cloud sync is enabled. Edits retain previous versions. City presets use approximate city-center coordinates; adjust them to the actual birthplace above.')}</p>
     {error && <p className="symbolic-error" role="alert">{error}</p>}
-    <button className="symbolic-button symbolic-button--primary" disabled={busy||placeNeedsReview}>{busy?text('正在保存…','Saving…'):text('保存并排盘','Save and calculate')}</button>
+    <button className="symbolic-button symbolic-button--primary fg-action" aria-busy={busy} disabled={busy||placeNeedsReview}>{text('保存并排盘','Save and calculate')}</button>
   </form>
 }
 

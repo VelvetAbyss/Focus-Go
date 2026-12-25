@@ -48,3 +48,11 @@ html[data-motion='reduce'] .ui-active-indicator {
 @media (prefers-reduced-motion: reduce) {
   .ui-active-indicator { transition: none; }
 }
+
+/* Underline tabs share the same measured position as a filled segment. */
+.fg-underline {
+  --indicator-bg: linear-gradient(var(--accent) 0 0) bottom / 100% 2px no-repeat;
+  --indicator-radius: 0;
+}
+
+.fg-underline > .ui-active-indicator { border: 0; }

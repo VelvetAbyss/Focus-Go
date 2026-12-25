@@ -96,6 +96,8 @@ export const AttachmentStrip = ({ tripId, attachmentIds, onChange, label }: Atta
         type="button"
         onClick={() => fileInputRef.current?.click()}
         disabled={busy}
+        className="fg-action"
+        aria-busy={busy}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -104,14 +106,15 @@ export const AttachmentStrip = ({ tripId, attachmentIds, onChange, label }: Atta
           border: `1px dashed ${subtleBorder}`,
           background: 'transparent',
           padding: '6px 12px',
-          cursor: busy ? 'default' : 'pointer',
+          cursor: busy ? 'progress' : 'pointer',
           opacity: busy ? 0.6 : 1,
           ...tx(12, 500, muted),
         }}
       >
         <Paperclip size={13} />
-        {busy ? t('life.trips.attachment.uploading') : label ?? t('life.trips.attachment.add')}
+        {label ?? t('life.trips.attachment.add')}
       </button>
+      <span role="status" className="sr-only">{busy ? t('life.trips.attachment.uploading') : ''}</span>
 
       {previews.map((preview) => (
         <div

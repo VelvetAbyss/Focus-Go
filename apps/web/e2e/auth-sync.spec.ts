@@ -277,7 +277,16 @@ test('Chinese narrow dark conflict recovery works with keyboard and reduced moti
     await expect.poll(async () => page.evaluate(async () =>
       (await import('/src/store/auth.ts')).getAuth()?.user?.id ?? null,
     )).not.toBeNull()
-    await page.evaluate(async () => {
+    await page.getByRole('button', { name: '全部', exact: true }).press('Enter')
+    await page.getByRole('tab', { name: /数据/ }).click()
+    await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveAttribute('aria-expanded', 'false')
+    const cloud = page.getByRole('switch', { name: '切换云同步' })
+    if (await cloud.isChecked()) await cloud.click()
+    await expect(cloud).not.toBeChecked()
+    const peer = await context.newPage()
+    await peer.goto('/workspace/settings?section=data')
+    await expect(peer.getByRole('switch', { name: '切换云同步' })).toBeVisible()
+    await peer.evaluate(async () => {
       const accountId = (await import('/src/store/auth.ts')).getAuth()!.user!.id
       await (await import('/src/data/sync/conflicts.ts')).recordSyncConflict(
         accountId,
@@ -286,10 +295,8 @@ test('Chinese narrow dark conflict recovery works with keyboard and reduced moti
         { id: 'mobile-conflict', title: '窄屏笔记', contentMd: '云端当前段落', tags: ['草稿'], deletedAt: 200, updatedAt: 200 },
       )
     })
-    await page.reload()
-    await page.getByRole('button', { name: '全部', exact: true }).press('Enter')
-    await page.getByRole('tab', { name: /数据/ }).click()
-    await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveAttribute('aria-expanded', 'false')
+    // A local write in another tab must appear without reloading or syncing.
+    await page.bringToFront()
     await expect(page.getByText('冲突时的云端版本 · 已移入回收站')).toBeVisible()
     const compare = page.getByText('对照两份内容', { exact: true })
     await compare.focus()
@@ -300,6 +307,12 @@ test('Chinese narrow dark conflict recovery works with keyboard and reduced moti
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
     expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(true)
     await page.screenshot({ path: test.info().outputPath('conflict-390-zh-dark.png'), fullPage: true })
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: '下载两份内容' }).click()
+    expect((await download).suggestedFilename()).toMatch(/^focusgo-conflict-.*[.]json$/)
+    await page.getByRole('button', { name: '标记已查看' }).click()
+    await expect(peer.getByText(/· 已查看$/)).toBeVisible()
+    await peer.close()
     const restore = page.getByRole('button', { name: '将本机版本另存为新笔记' })
     await restore.focus()
     await restore.press('Enter')

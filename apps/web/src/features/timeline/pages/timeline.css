@@ -554,3 +554,6 @@
   .timeline-page__stats { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
   .timeline-page__stats > div { flex-direction: column; padding: 10px 4px; gap: 4px; text-align: center; }
 }
+
+.timeline-burst__toggle { display: inline-flex; align-items: center; gap: 4px; }
+:is(.timeline-burst__toggle, .timeline-page__recap-toggle)[aria-expanded='true'] > .fg-turn { rotate: 90deg; }

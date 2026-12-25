@@ -121,7 +121,7 @@ html[data-motion='reduce'] *::after {
     animation: fg-pending var(--motion-spin-duration) ease-in-out 150ms infinite alternate both;
   }
 
-  html:not([data-motion='reduce']) :is(.toast--success .toast__icon, .focus-arrival) path {
+  html:not([data-motion='reduce']) :is(.toast--success .toast__icon, .focus-arrival, .fg-check) path {
     animation: fg-draw-check var(--motion-glide) var(--ease-emphasized) both;
     stroke-dasharray: 32;
   }
@@ -136,4 +136,19 @@ html[data-motion='reduce'] *::after {
 @keyframes fg-draw-check {
   from { stroke-dashoffset: 32; }
   to { stroke-dashoffset: 0; }
+}
+
+/* Reveal inline details without remounting their controls on every edit. */
+@keyframes fg-reveal {
+  from { opacity: .55; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .fg-reveal {
+    animation: fg-reveal var(--motion-swap) var(--ease-emphasized);
+  }
+  html:not([data-motion='reduce']) .fg-turn {
+    transition: rotate var(--motion-glide) var(--ease-emphasized);
+  }
 }

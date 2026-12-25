@@ -1,3 +1,4 @@
+import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { useMemo, useState } from 'react'
 import { Temporal } from '@js-temporal/polyfill'
 import { BirthWorkspace, ProfileVersions } from '../symbolic/BirthWorkspace'
@@ -44,7 +45,7 @@ function BaziReading({profile,versions}:{profile:BirthProfile;versions:BirthProf
       </>}
       {tab==='cycles'&&<section className="bazi-stage-context">
         <div className="symbolic-section-head"><h2>{text('大运时间轴','Luck-cycle timeline')}</h2><span className="symbolic-note">{result.chart.forward===null?'':result.chart.forward?text('顺行','Forward'):text('逆行','Reverse')}</span></div>
-        {result.chart.periods.length?<div className="bazi-luck-picker">{result.chart.periods.map(p=>{
+        {result.chart.periods.length?<div className="bazi-luck-picker"><ActiveIndicator />{result.chart.periods.map(p=>{
           const active=dateAtNoon(date,'+08:00').getTime()>=Date.parse(p.startInstant)&&dateAtNoon(date,'+08:00').getTime()<Date.parse(p.endInstant)
           const openDate=Temporal.PlainDate.from(p.startDate).add({days:1}).toString(),supported=openDate<='2100-12-31'&&openDate>='1901-01-01'
           return <button type="button" key={p.startInstant} disabled={!supported} aria-pressed={active} onClick={()=>{if(supported){setStage('decade');setSelectedDate(openDate)}}}><small>{p.startDate} → {p.endDate}</small><strong>{p.value}</strong><span>{supported?`${p.age} ${text('岁起 · 传统岁序','traditional age')}`:text('超出1901—2100支持范围','Outside the 1901–2100 range')}</span></button>

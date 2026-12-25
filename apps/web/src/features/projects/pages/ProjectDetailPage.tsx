@@ -1,3 +1,4 @@
+import { AppNumber } from '../../../shared/ui/AppNumber'
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import {
@@ -555,20 +556,20 @@ const ProjectDetailPage = () => {
             />
             <div className="pd-hero__quickstats">
               <div className="pd-qstat">
-                <strong>{tasks.length}</strong>
+                <strong><AppNumber value={tasks.length} /></strong>
                 <span>{i18n.detail.statTotal}</span>
               </div>
               <div className="pd-qstat pd-qstat--green">
-                <strong>{completedCount}</strong>
+                <strong><AppNumber value={completedCount} /></strong>
                 <span>{i18n.detail.statDone}</span>
               </div>
               <div className="pd-qstat pd-qstat--blue">
-                <strong>{activeCount}</strong>
+                <strong><AppNumber value={activeCount} /></strong>
                 <span>{i18n.detail.statActive}</span>
               </div>
               {overdueCount > 0 ? (
                 <div className="pd-qstat pd-qstat--red">
-                  <strong>{overdueCount}</strong>
+                  <strong><AppNumber value={overdueCount} /></strong>
                   <span>{i18n.detail.statOverdue}</span>
                 </div>
               ) : null}
@@ -769,7 +770,7 @@ const ProjectDetailPage = () => {
           {tab === 'people' ? (
             <motion.div key="people" {...tabMotion}>
               <div className="pd-section-header">
-                <h2 className="pd-section-title">{i18n.detail.team} <span className="pd-count">{people.length}</span></h2>
+                <h2 className="pd-section-title">{i18n.detail.team} <span className="pd-count"><AppNumber aria-label={String(people.length)} value={people.length} /></span></h2>
                 <button
                   type="button"
                   hidden={people.length === 0}
@@ -837,7 +838,7 @@ const ProjectDetailPage = () => {
             <motion.div key="notes" {...tabMotion}>
               <div className="pd-section-header pd-notes-header">
                 <h2 className="pd-section-title">
-                  {i18n.detail.notes} <span className="pd-count">{visibleNotes.length}</span>
+                  {i18n.detail.notes} <span className="pd-count"><AppNumber aria-label={String(visibleNotes.length)} value={visibleNotes.length} /></span>
                 </h2>
                 <div className="pd-notes-toolbar">
                   <div className="pd-search">

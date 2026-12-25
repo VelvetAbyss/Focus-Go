@@ -7,6 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import CurrencyExchangePage from './CurrencyExchangePage'
 
 let installed = true
+// jsdom has no Web Animations API. The browser suite checks the real rolling digits.
+vi.mock('../../shared/ui/AppNumber', () => ({
+  AppNumber: ({ value }: { value: number }) => <span>{value}</span>,
+}))
 vi.mock('../labs/LabsContext', () => ({ useLabs: () => ({ ready: true, catalog: [{ featureKey: 'currency-exchange', state: installed ? 'installed' : 'available' }] }) }))
 vi.mock('../../shared/i18n/useI18n', () => ({ useI18n: () => ({ language: 'zh' }) }))
 vi.mock('recharts', () => ({ ResponsiveContainer: () => <div>chart</div>, LineChart: () => null, Line: () => null, CartesianGrid: () => null, Tooltip: () => null, XAxis: () => null, YAxis: () => null }))

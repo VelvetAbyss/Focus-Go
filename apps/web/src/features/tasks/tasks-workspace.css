@@ -245,7 +245,7 @@ html body .task-detail-workspace .task-detail-divider[role='separator']:focus-vi
 .task-filter-toggle[aria-expanded=true] svg { rotate:180deg; }
 .task-inline-help { font-size:12px; color:var(--ink-2); margin:5px 2px 0; }
 .task-inline-help summary { cursor:pointer; width:fit-content; }
-.task-inline-help[open]:not(:has(> :nth-child(2))) { display:none; }
+.task-inline-help:not(:has(> .discovery-hint)) { display:none; }
 .tasks-page .task-card-shell .task-card__project-chip { margin-left:0; }
 .tasks-page .task-card-shell .task-card__foot-rest { justify-content:flex-start; }
 @media(min-width:761px) {

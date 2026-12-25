@@ -37,7 +37,8 @@ export default function SyncConflictCard({ item, onChange }: {
   const navigate = useNavigate()
   const headingId = useId()
   const summaryRef = useRef<HTMLElement>(null)
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<'copy' | 'review' | null>(null)
+  const busy = pending !== null
   const [savedCopy, setSavedCopy] = useState<string>()
   const [missingCopy, setMissingCopy] = useState<string>()
   const { accountId, entityType, localDocument, remoteDocument, restoredEntityId } = item
@@ -111,7 +112,7 @@ export default function SyncConflictCard({ item, onChange }: {
 
   const resolve = async (saveCopy: boolean) => {
     if (!current() || busy) return
-    setBusy(true)
+    setPending(saveCopy ? 'copy' : 'review')
     try {
       if (!saveCopy) {
         if (await markSyncConflictReviewed(accountId, item.id) && current()) onChange({ ...item, resolvedAt: Date.now() })
@@ -129,7 +130,7 @@ export default function SyncConflictCard({ item, onChange }: {
       console.error('[sync] conflict recovery failed', error)
       if (current()) toast.push({ variant: 'error', message: t('settings.data.sync.conflicts.restoreFailed') })
     } finally {
-      setBusy(false)
+      setPending(null)
     }
   }
 
@@ -171,13 +172,13 @@ export default function SyncConflictCard({ item, onChange }: {
           {t('settings.data.sync.conflicts.download')}
         </Button>
         {canOpen || canSave ? (
-          <Button className={actionClass} variant="outline" size="sm" aria-disabled={busy}
+          <Button className={actionClass} variant="outline" size="sm" aria-busy={pending === 'copy'} aria-disabled={busy}
             onClick={() => { if (!busy) void (canOpen ? openCopy() : resolve(true)) }}>
             {canOpen ? t(diary ? 'settings.data.sync.conflicts.openDiary' : 'settings.data.sync.conflicts.openCopy') : saveLabel}
           </Button>
         ) : null}
         {!item.resolvedAt ? (
-          <Button className={actionClass} variant="outline" size="sm" disabled={busy} onClick={(event) => {
+          <Button className={actionClass} variant="outline" size="sm" aria-busy={pending === 'review'} disabled={busy} onClick={(event) => {
             if (!event.detail) summaryRef.current?.focus()
             void resolve(false)
           }}>

@@ -133,7 +133,8 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
   const { title, goal, description, color, status, priority, ownerId, startDate, dueDate, nextAction, riskSummary } = draft
   const [dirty, setDirty] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
-  const [closing, setClosing] = useState(false)
+  const [closingAction, setClosingAction] = useState<'save' | 'discard' | null>(null)
+  const closing = closingAction !== null
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [titleError, setTitleError] = useState(false)
   const [ownerQuery, setOwnerQuery] = useState('')
@@ -158,7 +159,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
 
   useEffect(() => {
     if (!open) {
-      setClosing(false)
+      setClosingAction(null)
       return
     }
     const initial = projectDraft(project)
@@ -166,7 +167,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
     closingRef.current = false
     setDraft(initial)
     setDirty(false)
-    setClosing(false)
+    setClosingAction(null)
     setSaveFailed(false)
     setTitleError(false)
     setComposing(false)
@@ -271,7 +272,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
       return
     }
     closingRef.current = true
-    setClosing(true)
+    setClosingAction(discard ? 'discard' : 'save')
     try {
       if (discard) await saving.current.settle()
       else if (onAutoSave) await saving.current.save(draft, onAutoSave)
@@ -280,7 +281,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
     } catch {
       setSaveFailed(true)
       closingRef.current = false
-      setClosing(false)
+      setClosingAction(null)
     }
   }
 
@@ -752,11 +753,11 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
               {isEditMode ? (
                 <>
                   {(saveFailed || titleError || invalidDates) && (
-                    <Button type="button" variant="outline" disabled={closing} onClick={() => void finish(true)}>
+                    <Button type="button" variant="outline" aria-busy={closingAction === 'discard'} disabled={closing} onClick={() => void finish(true)}>
                       {i18n.dialog.discardDraft}
                     </Button>
                   )}
-                  <Button type="button" ref={submitRef} className="project-button project-button--primary" disabled={closing} onClick={() => void finish()}>
+                  <Button type="button" ref={submitRef} aria-busy={closingAction === 'save'} className="project-button project-button--primary" disabled={closing} onClick={() => void finish()}>
                     {submitLabel}
                   </Button>
                 </>
@@ -767,7 +768,7 @@ export const ProjectFormDialog = ({ open, project, people, onClose, onAutoSave, 
                   </Button>
                   <Button
                     type="button"
-                    ref={submitRef} className="project-button project-button--primary"
+                    ref={submitRef} aria-busy={closingAction === 'save'} className="project-button project-button--primary"
                     disabled={closing}
                     onClick={() => void finish()}
                   >
@@ -1079,9 +1080,9 @@ export const PersonForm = ({ saving, person, onClose, onSubmit }: PersonFormProp
         <Button type="button" variant="outline" className="project-button project-button--secondary" disabled={saving} onClick={onClose}>
           {i18n.dialog.cancel}
         </Button>
-        <Button ref={saveRef} type="button" className="project-button project-button--primary"
+        <Button ref={saveRef} aria-busy={saving} type="button" className="project-button project-button--primary"
           disabled={!name.trim() || avatarUploading || saving} onClick={() => void submit()}>
-          {saving ? '…' : person ? i18n.dialog.savePerson : i18n.dialog.addPerson}
+          {person ? i18n.dialog.savePerson : i18n.dialog.addPerson}
         </Button>
       </div>
     </div>

@@ -31,12 +31,12 @@
 .crm-header h1 { margin: 0; color: var(--crm-cover-ink); }
 .crm-header p { color: color-mix(in srgb, var(--crm-cover-ink) 88%, var(--crm-cover)); margin: 8px 0 0; font-size: .875rem; line-height: 1.5; }
 .crm-header-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
-.crm-segmented { padding: 4px; background: color-mix(in srgb, var(--paper-raised) 55%, transparent); display: flex; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 10%, transparent); }
+.crm-segmented { --indicator-radius: 7px; --indicator-bg: var(--paper-raised); padding: 4px; background: color-mix(in srgb, var(--paper-raised) 55%, transparent); display: flex; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 10%, transparent); }
 .crm-segmented button { font-size: .8125rem; padding: 8px 11px; border-radius: 7px; white-space: nowrap; }
-.crm-segmented button[aria-pressed="true"] { background: var(--paper-raised); color: var(--accent); box-shadow: 0 1px 4px color-mix(in srgb, var(--ink-1) 10%, transparent); font-weight: 600; }
+.crm-segmented button[aria-pressed="true"] { background: transparent; color: var(--accent); font-weight: 600; }
 .crm-header .crm-segmented { background: color-mix(in srgb, var(--crm-cover-ink) 8%, transparent); border-color: color-mix(in srgb, var(--crm-cover-ink) 16%, transparent); }
 .crm-header .crm-segmented button { color: color-mix(in srgb, var(--crm-cover-ink) 82%, var(--crm-cover)); }
-.crm-header .crm-segmented button[aria-pressed="true"], .crm-header .crm-segmented button:hover { background: color-mix(in srgb, var(--crm-cover-ink) 18%, var(--crm-cover)); color: var(--crm-cover-ink); box-shadow: none; }
+.crm-header .crm-segmented button:hover:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--crm-cover-ink) 18%, var(--crm-cover)); color: var(--crm-cover-ink); box-shadow: none; }
 .crm-header button.crm-primary { background: var(--crm-cover-ink); border-color: var(--crm-cover-ink); color: var(--crm-cover); }
 .crm-header button.crm-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--crm-cover-ink) 90%, var(--crm-cover)); color: var(--crm-cover); }
 .dark .crm-page { --crm-cover: color-mix(in srgb, var(--accent) 14%, var(--paper-raised)); --crm-cover-ink: var(--ink-1); }
@@ -59,7 +59,7 @@
 .crm-summary .crm-summary-money { font-size: 1.375rem; overflow-wrap: anywhere; color: var(--tone-done); }
 .crm-view-nav { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--rule); margin-bottom: 18px; }
 .crm-view-nav > button { border-radius: 7px 7px 0 0; padding: 12px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
-.crm-view-nav > button[aria-current] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.crm-view-nav > button[aria-current] { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .crm-view-nav > button span { color: var(--ink-3); background: var(--paper-sunken); padding: 1px 6px; border-radius: 5px; font-size: .6875rem; min-width: 20px; }
 .crm-view-nav > button[aria-current] span { background: var(--crm-green); color: var(--accent); }
 .crm-nav-end { margin-left: auto; }
@@ -137,9 +137,9 @@
 .crm-page :is(textarea, .crm-field input, .crm-field select) { width: 100%; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-raised); color: var(--ink-1); padding: 10px 12px; font-size: .875rem; min-width: 0; }
 .crm-page textarea { resize: vertical; line-height: 1.65; }
 .crm-page input::placeholder, .crm-page textarea::placeholder { color: var(--ink-3); }
-.crm-activity-types { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 12px; }
+.crm-activity-types { --indicator-bg: var(--crm-green); --indicator-radius: 6px; display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 12px; }
 .crm-activity-types button { font-size: .75rem; padding: 6px 10px; border-radius: 6px; }
-.crm-activity-types button[aria-pressed="true"] { color: var(--accent); background: var(--crm-green); font-weight: 600; }
+.crm-activity-types button[aria-pressed="true"] { color: var(--accent); background: transparent; font-weight: 600; }
 .crm-next-input { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 11px 12px; border: 1px solid var(--rule); border-radius: 8px; font-size: .8125rem; background: var(--paper-raised); }
 .crm-next-input > span { display: flex; align-items: center; gap: 5px; color: var(--accent); flex-shrink: 0; }
 .crm-next-input input { background: transparent; width: 100%; min-width: 0; border: 0; color: var(--ink-1); }
@@ -150,6 +150,7 @@
 .crm-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .crm-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: .8125rem; color: var(--ink-2); }
 .crm-field--wide { grid-column: 1 / -1; }
+.crm-page fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .crm-editor { padding: 28px; }
 .crm-editor > .crm-section-head { margin: -28px -28px 14px; padding: 24px 28px; background: var(--crm-green); border-bottom: 1px solid var(--rule); }
 .crm-editor > p { margin: 0 0 24px; }
@@ -360,8 +361,8 @@ html[data-motion="reduce"] .crm-page button.crm-deal-card:hover { transform: non
 .crm-page.is-header-collapsed .crm-header-actions { gap: 8px; max-width: none; }
 .crm-header .crm-segmented { padding: 3px; background: var(--paper-sunken); border-color: var(--rule); }
 .crm-header .crm-segmented button { color: var(--ink-2); padding: 6px 9px; }
-.crm-header .crm-segmented button[aria-pressed="true"],
-.crm-header .crm-segmented button:hover { color: var(--accent); background: var(--paper-raised); }
+.crm-header .crm-segmented button[aria-pressed="true"] { color: var(--accent); background: transparent; }
+.crm-header .crm-segmented button:hover:not([aria-pressed="true"]) { color: var(--accent); background: var(--paper-raised); }
 .crm-header button.crm-primary { padding: 8px 12px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .crm-header button.crm-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink-1)); color: var(--accent-ink); }
 .crm-header button.crm-collapse-header { color: var(--ink-3); padding: 7px 8px; }

@@ -1,7 +1,8 @@
+import { liveQuery } from 'dexie'
 import AnonymousCountsSetting from '../../shared/metrics/AnonymousCountsSetting'
 import { useSyncAuthRequired } from '../../data/sync/auth'
 import { LEGAL_DOCUMENTS, policyUrl, type LegalDocument, type LegalDocumentKey } from '../../shared/legal/policies'
-import { Suspense, lazy, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -94,7 +95,7 @@ import { clearLocalUserData, recoverAfterInterruptedReset } from '../../data/syn
 import { resetRxdbSyncDatabase } from '../../data/sync/rxdb'
 import { wipeServerData } from '../../data/sync/wipeServerData'
 import { listSyncConflicts, type SyncConflictRecord } from '../../data/sync/conflicts'
-import { getAuth, useCloudSyncQuota, useIsLoggedIn } from '../../store/auth'
+import { getAuth, subscribeAuth, useCloudSyncQuota, useIsLoggedIn } from '../../store/auth'
 import SyncConflictCard from './SyncConflictCard'
 import { ROUTES } from './routes'
 import { useDiscoveryReset } from '../../shared/discovery/useDiscoveryHint'
@@ -674,6 +675,7 @@ const SettingsRoute = () => {
   const cloudSyncQuota = useCloudSyncQuota()
   const toast = useToast()
   const syncState = useSyncStatus()
+  const accountId = useSyncExternalStore(subscribeAuth, () => getAuth()?.user?.id, () => undefined)
   const [syncConflicts, setSyncConflicts] = useState<SyncConflictRecord[]>([])
   const { enabled: cloudSyncEnabled, setEnabled: setCloudSyncEnabled, syncNow, retryAt = 0 } = useSyncActions()
   const waitingForSync = cloudSyncEnabled && !syncAuthRequired && retryAt > Date.now()
@@ -702,6 +704,11 @@ const SettingsRoute = () => {
   } | null>(null)
   const [importStep, setImportStep] = useState<'saving' | 'restoring' | null>(null)
   const [discoveryResetDone, setDiscoveryResetDone] = useState(false)
+  useEffect(() => {
+    if (!discoveryResetDone) return
+    const reset = window.setTimeout(() => setDiscoveryResetDone(false), 3000)
+    return () => window.clearTimeout(reset)
+  }, [discoveryResetDone])
   const discoveryReset = useDiscoveryReset()
   const importInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -764,17 +771,17 @@ const SettingsRoute = () => {
   }, [])
 
   useEffect(() => {
-    const accountId = getAuth()?.user?.id
-    if (!isLoggedIn || typeof accountId !== 'string') {
+    if (typeof accountId !== 'string') {
       setSyncConflicts([])
       return
     }
-    let active = true
-    void listSyncConflicts(accountId).then((items) => {
-      if (active) setSyncConflicts(items)
+    // Reviews and restored copies can change in another tab while cloud sync is off.
+    const subscription = liveQuery(() => listSyncConflicts(accountId)).subscribe({
+      next: items => setSyncConflicts(items),
+      error: error => console.error('[sync] Could not read conflict list', error),
     })
-    return () => { active = false }
-  }, [isLoggedIn, syncState?.updatedAt])
+    return () => subscription.unsubscribe()
+  }, [accountId])
 
   useEffect(() => {
     dashboardRepo.get().then((stored) => {
@@ -1444,7 +1451,9 @@ const SettingsRoute = () => {
                           <SettingRow
                             icon={Lightbulb}
                             title={t('settings.discovery.title')}
-                            description={discoveryResetDone ? t('settings.discovery.resetDone') : t('settings.discovery.description')}
+                            description={discoveryResetDone
+                              ? <span className="fg-reveal inline-block" role="status">{t('settings.discovery.resetDone')}</span>
+                              : t('settings.discovery.description')}
                           >
                             <Button
                               variant="outline"
@@ -1452,7 +1461,6 @@ const SettingsRoute = () => {
                               onClick={() => {
                                 discoveryReset()
                                 setDiscoveryResetDone(true)
-                                setTimeout(() => setDiscoveryResetDone(false), 3000)
                               }}
                             >
                               {t('settings.discovery.reset')}
@@ -1754,9 +1762,9 @@ const SettingsRoute = () => {
                               <div className="text-sm text-muted-foreground">{syncAuthRequired ? t('settings.data.sync.authStatus') : waitingForSync ? syncRetryMessage(retryAt, language === 'zh') : syncStatusLabel}</div>
                               <div className="text-xs text-muted-foreground">{lastSyncedLabel}</div>
                               {cloudSyncQuota ? <div className="text-xs text-muted-foreground">{t('settings.data.sync.quota', { used: (cloudSyncQuota.usedBytes / 1024 / 1024).toFixed(1), limit: (cloudSyncQuota.limitBytes / 1024 / 1024).toFixed(0) })}</div> : null}
-                              {cloudSyncEnabled && syncState?.status === 'blocked' && syncConflicts.some((item) => item.accountId === getAuth()?.user?.id && !item.resolvedAt) ? (
+                              {cloudSyncEnabled && syncState?.status === 'blocked' && syncConflicts.some((item) => item.accountId === accountId && !item.resolvedAt) ? (
                                 <div className="max-w-[360px] text-right text-xs text-destructive">
-                                  {t('settings.data.sync.conflicts.attention', { count: String(syncConflicts.filter((item) => item.accountId === getAuth()?.user?.id && !item.resolvedAt).length) })}
+                                  {t('settings.data.sync.conflicts.attention', { count: String(syncConflicts.filter((item) => item.accountId === accountId && !item.resolvedAt).length) })}
                                 </div>
                               ) : cloudSyncEnabled && !waitingForSync && syncState?.status === 'error' && syncState.lastError ? (
                                 <div className="max-w-[360px] text-right text-xs text-destructive">
@@ -1765,6 +1773,7 @@ const SettingsRoute = () => {
                               ) : null}
                               <Button
                                 variant="outline"
+                                aria-busy={!syncAuthRequired && cloudSyncEnabled && syncState?.status === 'syncing'}
                                 disabled={!syncAuthRequired && (!cloudSyncEnabled || waitingForSync || syncState?.status === 'syncing')}
                                 onClick={() => { if (syncAuthRequired) setShowLoginModal(true); else void syncNow() }}
                               >
@@ -1774,7 +1783,7 @@ const SettingsRoute = () => {
                             )}
                           </SettingRow>
 
-                          {isLoggedIn && syncConflicts.some((item) => item.accountId === getAuth()?.user?.id) ? (
+                          {isLoggedIn && syncConflicts.some((item) => item.accountId === accountId) ? (
                             <SettingRow
                               icon={AlertTriangle}
                               stacked
@@ -1782,7 +1791,7 @@ const SettingsRoute = () => {
                               description={t('settings.data.sync.conflicts.description')}
                             >
                               <div className="flex w-full flex-col gap-3">
-                                {syncConflicts.filter((item) => item.accountId === getAuth()?.user?.id).map((item) => (
+                                {syncConflicts.filter((item) => item.accountId === accountId).map((item) => (
                                   <SyncConflictCard key={item.id} item={item} onChange={(updated) => {
                                     setSyncConflicts((items) => items.map(current => current.id === updated.id ? updated : current))
                                     void syncNow()
@@ -1798,7 +1807,7 @@ const SettingsRoute = () => {
                             description={t('settings.data.export.description')}
                           >
                             <div className="flex flex-wrap gap-2">
-                              <Button variant="outline" disabled={isExporting || isImporting || checkingBackup || isResetting} onClick={() => void exportBackup()}>
+                              <Button variant="outline" aria-busy={isExporting} disabled={isExporting || isImporting || checkingBackup || isResetting} onClick={() => void exportBackup()}>
                                 {t('settings.data.export.zip')}
                               </Button>
                             </div>
@@ -1934,7 +1943,7 @@ const SettingsRoute = () => {
                               )}
                               <AlertDialogFooter className="restore-dialog__actions">
                                 <AlertDialogCancel disabled={isImporting}>{t('settings.data.import.confirmCancel')}</AlertDialogCancel>
-                                <AlertDialogAction
+                                <AlertDialogAction className="fg-action" aria-busy={isImporting}
                                   disabled={isImporting}
                                   onClick={(event) => {
                                     // Stay open while saving and restoring; the page reloads when done.

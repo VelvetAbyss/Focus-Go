@@ -6,6 +6,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Habit } from '../../../data/models/types'
 import { HabitCard } from './HabitCard'
 
+vi.mock('../../../shared/prefs/usePreferences', () => ({
+  usePreferences: () => ({ language: 'en', uiAnimationsEnabled: true, numberAnimationsEnabled: true }),
+}))
+
 vi.mock('../habitsI18n', () => ({
   useHabitsI18n: () => ({
     title: 'Habit Tracker',

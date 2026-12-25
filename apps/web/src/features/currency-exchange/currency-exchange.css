@@ -50,3 +50,19 @@
   .currency-input input, .currency-input select { flex-basis: 100%; }
   .currency-input select { border-left: 0; border-top: 1px solid var(--rule); }
 }
+
+.currency-periods {
+  --indicator-bg: color-mix(in srgb, var(--accent) 14%, var(--paper-raised));
+  --indicator-radius: var(--radius-md);
+  background: var(--paper-sunken);
+  border-radius: var(--radius-md);
+  width: fit-content;
+}
+.currency-periods button, .currency-periods button.is-selected { background: transparent; }
+.currency-row-select strong svg { opacity: 0; }
+.currency-row-select[aria-pressed="true"] strong svg { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .currency-row-select strong svg {
+    transition: opacity var(--motion-swap) var(--ease-standard);
+  }
+}
