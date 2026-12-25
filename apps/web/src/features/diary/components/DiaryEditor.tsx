@@ -19,6 +19,7 @@ import '@/components/tiptap-node/blockquote-node/blockquote-node.scss'
 import '@/components/tiptap-node/code-block-node/code-block-node.scss'
 import '@/components/tiptap-node/horizontal-rule-node/horizontal-rule-node.scss'
 import '@/components/tiptap-node/list-node/list-node.scss'
+import '@/components/tiptap-node/image-node/image-node.scss'
 import '@/components/tiptap-node/paragraph-node/paragraph-node.scss'
 import { BlockquoteButton } from '@/components/tiptap-ui/blockquote-button'
 import { CodeBlockButton } from '@/components/tiptap-ui/code-block-button'
@@ -138,7 +139,7 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocu
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       TextStyle,
       Color,
-      ResizableImage,
+      ResizableImage.configure({ maxInlineBytes: MAX_PASTED_IMAGE_SIZE }),
       Typography,
       Superscript,
       Subscript,
@@ -146,9 +147,21 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocu
     ],
     editorProps: {
       attributes: { class: 'note-editor__body simple-editor' },
-      handlePaste: (_view, event) => {
+      handlePaste: (_view, event, slice) => {
         const imageFiles = getPastedImageFiles(event)
         if (imageFiles.length === 0) return false
+        // A clipboard can provide the same image as both HTML and a file.
+        // Keep the complete parsed slice, including any surrounding table/text.
+        let keepRichPaste = false
+        slice.content.descendants(node => {
+          if (node.type.name === 'image') {
+            const { src, caption } = node.attrs
+            const mixed = slice.content.childCount > 1 || Boolean(caption)
+            if (/^data:image\//i.test(src) || (mixed && /^https?:\/\//i.test(src))) keepRichPaste = true
+          }
+          return !keepRichPaste
+        })
+        if (keepRichPaste) return false
 
         event.preventDefault()
         void Promise.all(imageFiles.map((file) => uploadImageAsDataUrl(file)))

@@ -1,9 +1,9 @@
-import { Image } from '@tiptap/extension-image'
+import { Image, type ImageOptions } from '@tiptap/extension-image'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { NodeViewProps } from '@tiptap/react'
 import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 
 const MIN_IMAGE_WIDTH = 120
 const MIN_IMAGE_WIDTH_PERCENT = 18
@@ -28,6 +28,8 @@ export const clampImageWidthPercent = (width: number) => Math.round(Math.max(MIN
 
 export const ResizableImageView = ({ node, selected, updateAttributes, editor }: Pick<NodeViewProps, 'node' | 'selected' | 'updateAttributes'> & Partial<Pick<NodeViewProps, 'editor'>>) => {
   const frameRef = useRef<HTMLDivElement | null>(null)
+  const finishResize = useRef<(() => void) | null>(null)
+  useEffect(() => () => finishResize.current?.(), [])
   const width = parseWidth(node.attrs.width)
   const widthUnit = node.attrs.widthUnit === 'percent' ? 'percent' : 'px'
   const caption = typeof node.attrs.caption === 'string' ? node.attrs.caption : ''
@@ -40,7 +42,9 @@ export const ResizableImageView = ({ node, selected, updateAttributes, editor }:
     event.stopPropagation()
 
     const frame = frameRef.current
-    if (!frame) return
+    if (!frame || finishResize.current) return
+    const { pointerId } = event
+    const { cursor, userSelect } = document.body.style
 
     const startX = event.clientX
     const startWidth = frame.getBoundingClientRect().width
@@ -49,21 +53,31 @@ export const ResizableImageView = ({ node, selected, updateAttributes, editor }:
     const direction = handle.includes('w') ? -1 : 1
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
       const nextWidth = clampImageWidth(startWidth + (moveEvent.clientX - startX) * direction, maxWidth)
       updateAttributes({ width: clampImageWidthPercent((nextWidth / maxWidth) * 100), widthUnit: 'percent' })
     }
 
-    const handlePointerUp = () => {
+    const finish = () => {
       window.removeEventListener('pointermove', handlePointerMove)
-      window.removeEventListener('pointerup', handlePointerUp)
-      document.body.style.removeProperty('cursor')
-      document.body.style.removeProperty('user-select')
+      window.removeEventListener('pointerup', handlePointerEnd)
+      window.removeEventListener('pointercancel', handlePointerEnd)
+      window.removeEventListener('blur', finish)
+      document.body.style.cursor = cursor
+      document.body.style.userSelect = userSelect
+      finishResize.current = null
+    }
+    const handlePointerEnd = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId === pointerId) finish()
     }
 
-    document.body.style.cursor = 'nwse-resize'
+    finishResize.current = finish
+    document.body.style.cursor = handle === 'nw' || handle === 'se' ? 'nwse-resize' : 'nesw-resize'
     document.body.style.userSelect = 'none'
     window.addEventListener('pointermove', handlePointerMove)
-    window.addEventListener('pointerup', handlePointerUp)
+    window.addEventListener('pointerup', handlePointerEnd)
+    window.addEventListener('pointercancel', handlePointerEnd)
+    window.addEventListener('blur', finish)
   }
 
   return (
@@ -110,7 +124,43 @@ export const ResizableImageView = ({ node, selected, updateAttributes, editor }:
   )
 }
 
-export const ResizableImage = Image.extend({
+export const ResizableImage = Image.extend<ImageOptions & { maxInlineBytes?: number }>({
+  parseHTML() {
+    const { maxInlineBytes } = this.options
+    // Only interactive editors opt in. Leave import and legacy decoding rules intact.
+    if (!maxInlineBytes) return this.parent?.() ?? []
+    const acceptsSource = (src: string) => {
+      if (!/^data:/i.test(src)) return Boolean(src)
+      const prefix = /^data:image\/(?:png|jpe?g|webp|gif|avif|bmp);base64,/i.exec(src)
+      if (!prefix) return false
+      const payload = src.slice(prefix[0].length)
+      const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0
+      const size = payload.length * 0.75 - padding
+      return size > 0 && size <= maxInlineBytes && /^[a-z0-9+/]+={0,2}$/i.test(payload)
+    }
+    return [
+      {
+        // Our captioned image serializes as one figure. Parsing its children
+        // independently would paste the caption a second time as a paragraph.
+        tag: 'figure',
+        getAttrs: element => {
+          const image = element.querySelector<HTMLImageElement>(':scope > img')
+          const caption = element.querySelector(':scope > figcaption')
+          if (!image || !caption || element.children.length !== 2) return false
+          if (element.textContent?.trim() !== caption.textContent?.trim() || caption.querySelector('img')) return false
+          const src = image.getAttribute('src')?.trim() ?? ''
+          if (!acceptsSource(src)) return false
+          const width = image.style.width || image.getAttribute('width')
+          return {
+            src, alt: image.getAttribute('alt'), title: image.getAttribute('title'),
+            width: parseWidth(width), widthUnit: width?.includes('%') ? 'percent' : null,
+          }
+        },
+      },
+      { tag: 'img[src]', getAttrs: element => acceptsSource(element.getAttribute('src')?.trim() ?? '') ? null : false },
+    ]
+  },
+
   addAttributes() {
     return {
       ...this.parent?.(),

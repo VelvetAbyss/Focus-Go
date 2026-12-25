@@ -54,6 +54,20 @@ describe('note clipboard flows', () => {
     expect(editor.getText()).toContain('After')
   })
 
+  it('only accepts bounded inline raster images in opted-in editors', () => {
+    const image = '<img src="data:image/png;base64,AA==">'
+    start('<p>Legacy</p>')
+    paste('', image)
+    expect(editor.getHTML()).not.toContain('<img')
+    editor.destroy()
+    const extensions = createRichTextExtensions().map(extension =>
+      extension.name === 'image' ? extension.configure({ maxInlineBytes: 1 }) : extension)
+    editor = new Editor({ element: mount, extensions, content: '<p></p>' })
+    paste('', image + '<img src="data:image/png;base64,AAAA"><img src="data:image/svg+xml;base64,AA=="><img src="data:text/html;base64,AA==">')
+    expect(editor.getHTML().match(/<img/g)).toHaveLength(1)
+    expect(editor.getHTML()).toContain('data:image/png;base64,AA==')
+  })
+
   it('pastes tabs as code inside a code block', () => {
     start('<pre><code></code></pre>')
     editor.commands.setTextSelection(1)

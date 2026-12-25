@@ -316,6 +316,44 @@ test('paste: spreadsheet replaces a range and stays separate from the next typed
   await expect(editor).not.toContainText('continued')
 })
 
+test('paste: retain one captioned image, its size and the table in notes and cold-start diaries', async ({ page }) => {
+  const editor = await setup(page, 'Replace me')
+  const src = await page.evaluate(() => document.createElement('canvas').toDataURL())
+  const html = '<p>Start</p><table><tr><th>Team</th><td>Three</td></tr></table>'
+    + `<figure><img alt="River" src="${src}" style="width: 58%"><figcaption>Walk</figcaption></figure><p>End</p>`
+  const check = async () => {
+    await expect(editor).toHaveText('StartTeamThreeEnd')
+    await expect(editor.locator('th')).toHaveText('Team')
+    await expect(editor.locator('img[alt="River"]')).toHaveCount(1)
+    await expect(editor.locator('.note-editor__image-frame')).toHaveAttribute('style', /width: 58%/)
+    await expect(editor.locator('.note-editor__image-caption')).toHaveValue('Walk')
+  }
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await paste(page, 'Start Team Three Walk End', html)
+  await check()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(editor).toHaveText('Replace me')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await check()
+
+  await page.goto('/diary')
+  await page.locator('.diary-page__new').click()
+  await editor.click()
+  await editor.evaluate((node, html) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/html', html)
+    clipboardData.items.add(new File(['image'], 'preview.png', { type: 'image/png' }))
+    node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  }, html)
+  await check()
+  await editor.locator('img[alt="River"]').click()
+  await expect(editor.getByRole('button', { name: 'Resize image se' })).toBeVisible()
+  await expect(page.locator('.diary-page__timeline-preview').first()).toContainText('Start')
+  await page.reload()
+  await check()
+})
+
 test('paste: rich HTML retains heading, table headers, inline formatting and adjacent text', async ({ page }) => {
   const editor = await setup(page)
   await selectFirst(page)
