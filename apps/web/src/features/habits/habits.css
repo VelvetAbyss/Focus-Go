@@ -1097,3 +1097,63 @@ html[data-theme='dark'] .habits-page-design__empty p {
  .habits-page-design .hb-stats__card:first-child { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
  .hb-stats__card:first-child svg { max-height:60px; max-width:60px; }
 }
+
+/* Each edge belongs to the later date. Only two edges change on a backfill. */
+.habit-card-design__week-col {
+  position: relative;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--radius-sm, 7px);
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.habit-card-design__week-col:not(:disabled):hover { background: var(--surface-hover); }
+.habit-card-design__week-col:focus-visible, .habit-calendar__day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.habit-card-design__week-col:disabled { cursor: progress; }
+.habit-card-design__week-col[aria-busy=true] .habit-card-design__week-dot { outline: 1px dashed var(--accent); outline-offset: 3px; }
+.habit-calendar__day { position: relative; }
+.habit-bridge {
+  position: absolute;
+  pointer-events: none;
+  right: calc(50% + 7px);
+  width: calc(100% + 5px - 14px);
+  height: 3px;
+  top: calc(50% + var(--fs-meta) * .5 + .5px);
+  background: var(--ink-2);
+  transform: scaleX(0);
+  transform-origin: 50% 50%;
+}
+.habit-calendar__day .habit-bridge {
+  top: calc(50% - 2px);
+  right: calc(100% - 1px);
+  width: 5px;
+  height: 4px;
+}
+.habit-bridge[data-joined=true] { transform:scaleX(1); }
+[aria-current=date] > .habit-bridge { background: linear-gradient(90deg,var(--ink-2),var(--accent)); }
+.habit-week-streak {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  border-left: 1px solid var(--rule);
+  padding-left: 9px;
+  margin-left: 3px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .habit-bridge { transition:transform 230ms cubic-bezier(.19,.78,.24,1); }
+  html:not([data-motion='reduce']) .habit-bridge[data-joined=true] { transition-duration: 380ms; transition-delay: 48ms; }
+  html:not([data-motion='reduce']) .habit-card-design__week-dot {
+    transition: background-color 155ms ease, box-shadow 155ms ease, transform 300ms cubic-bezier(.2,1.8,.34,1);
+  }
+  html:not([data-motion='reduce']) .habit-card-design__week-dot[data-state=missed] { transform: scale(.84); }
+}

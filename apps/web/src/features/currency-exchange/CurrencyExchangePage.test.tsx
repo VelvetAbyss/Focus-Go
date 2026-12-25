@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CurrencyExchangePage from './CurrencyExchangePage'
 
+vi.mock('../../shared/prefs/useMotionPreference', () => ({ useMotionPreference: () => ({ reduceMotion: false }) }))
 let installed = true
 // jsdom has no Web Animations API. The browser suite checks the real rolling digits.
 vi.mock('../../shared/ui/AppNumber', () => ({

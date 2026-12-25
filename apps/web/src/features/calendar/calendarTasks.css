@@ -1,0 +1,111 @@
+.calendar-month-grid {
+  user-select: none;
+}
+.calendar-month-grid [data-task-chip] {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  cursor: grab;
+  text-align: start;
+  touch-action: none;
+  pointer-events: auto;
+}
+.calendar-month-grid [data-task-chip]:is(:focus-visible, [aria-pressed='true'], .is-in-box),
+.calendar-month-grid .is-drop-date {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
+}
+.calendar-month-grid.is-scheduling * {
+  cursor: grabbing;
+}
+.cal-resize {
+  position: absolute;
+  inset-block: 0;
+  width: 7px;
+  cursor: ew-resize;
+  opacity: 0;
+  background: var(--accent);
+}
+.cal-resize--start {
+  left: 0;
+}
+.cal-resize--end {
+  right: 0;
+}
+[data-task-chip]:hover .cal-resize {
+  opacity: 0.52;
+}
+.calendar-drag-box {
+  position: fixed;
+  z-index: 10000;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+  border-radius: 6px;
+}
+.calendar-drag-box.is-caption,
+.calendar-selection {
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  padding: 6px 10px;
+  color: var(--text-primary);
+}
+.calendar-selection {
+  order: 3;
+  display: flex;
+  gap: 8px;
+  z-index: 90;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+@media (max-width: 1320px) {
+  .calendar-selection {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+.calendar-selection button,
+.calendar-task-ops button {
+  padding: 5px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.calendar-selection button:first-child,
+.calendar-task-ops button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.calendar-task-ops {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  align-items: center;
+}
+.calendar-task-ops button {
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+.calendar-grid-day {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  cursor: pointer;
+}
+.calendar-grid-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.calendar-month-grid__cell[data-calendar-date] {
+  position: relative;
+}
+.calendar-month-grid__cell[data-calendar-date] > :not(.calendar-grid-day) {
+  pointer-events: none;
+}
+.calendar-month-grid__cell[data-calendar-date] [data-task-chip] {
+  pointer-events: auto;
+}

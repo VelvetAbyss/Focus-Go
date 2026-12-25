@@ -8,6 +8,7 @@ import type { BookItem } from '../../../data/models/types'
 import type { LibraryPresentationModel } from '../cards/lifeDesignAdapters'
 import ProgressTrack from '../ProgressTrack'
 import { LifeCardLoader, LifePanelLoader, inter, playfair } from './lifeDesignPrimitives'
+import { LibraryBinding, ShelfArrival } from './LibraryBinding'
 import { useLifeI18n } from '../lifeI18n'
 
 type SearchBook = {
@@ -522,6 +523,7 @@ export const LibraryCardSurface = ({
                       onClick={() => onShelfChange(key)}
                     >
                       {label} <span>{count}</span>
+                      {key === 'finished' && <ShelfArrival selected={selectedBook} books={books} />}
                     </button>
                   ))}
                 </div>
@@ -543,9 +545,9 @@ export const LibraryCardSurface = ({
                     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', opacity: 0.07 }}>
                       {selectedBook.coverUrl ? <img src={selectedBook.coverUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(24px)', transform: 'scale(1.1)' }} /> : null}
                     </div>
-                    <div className="life-library-cover">
+                    <LibraryBinding book={selectedBook}>
                       <Cover title={selectedBook.title} src={selectedBook.coverUrl} large />
-                    </div>
+                    </LibraryBinding>
                     <div style={{ position: 'relative', display: 'flex', minWidth: 0, flex: 1, flexDirection: 'column', justifyContent: 'flex-end' }}>
                       <StatusPill status={selectedBook.status} />
                       <h2 style={{ ...playfair(22, 500), lineHeight: 'var(--type-ui-leading)', marginTop: 8, marginBottom: 4 }}>{selectedBook.title}</h2>

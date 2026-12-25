@@ -19,6 +19,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Check, ChevronLeft, ChevronRight, Eye, EyeOff, GripVertical, PanelLeftOpen, PanelRightOpen, Plus, RotateCcw, Trash2, X } from 'lucide-react'
+import { useCalendarTasks } from '../useCalendarTasks'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -48,7 +49,7 @@ import { useMediaQuery } from '../../../shared/hooks/useMediaQuery'
 import { peopleRepo } from '../../../data/repositories/peopleRepo'
 import { tripsRepo } from '../../../data/repositories/tripsRepo'
 import type { LifePerson, TripRecord } from '../../../data/models/types'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { readWorldClockItems } from '../../../shared/prefs/preferences'
 import { pickSecondZone, secondZoneLabel } from '../secondZone'
 import { buildTripDetailRoute } from '../../../app/routes/routes'
@@ -668,6 +669,19 @@ const CalendarPage = () => {
       calendarRef.current?.querySelector<HTMLButtonElement>(`.calendar-v2__${panel} .calendar-v2__drawer-close`)?.focus({ preventScroll: true })
     }
   }, [compact, panel])
+  const [calendarParams] = useSearchParams()
+  const linkedDay = calendarParams.get('date')
+  const appliedDay = useRef<string | null>(null)
+  useEffect(() => {
+    if (appliedDay.current === linkedDay) return
+    appliedDay.current = linkedDay
+    if (!linkedDay || !/^\d{4}-\d{2}-\d{2}$/.test(linkedDay)) return
+    const date = new Date(linkedDay+'T12:00:00')
+    if (!Number.isFinite(date.getTime()) || toDateKey(date) !== linkedDay) return
+    setAnchorDate(date)
+    setSelectedDateKey(linkedDay)
+    if (compact) setPanel('right')
+  }, [linkedDay, compact])
   const [pendingDeleteSubscriptionId, setPendingDeleteSubscriptionId] = useState<string | null>(null)
 
   const [createDateKey, setCreateDateKey] = useState<string | null>(null)
@@ -936,6 +950,7 @@ const CalendarPage = () => {
     return grouped
   }, [allTasks, monthGridDateKeys])
 
+  const schedule = useCalendarTasks(allTasks, setDrawerTask)
   const selectedDayTasks = useMemo(() => tasksByDate.get(selectedDateKey) ?? [], [tasksByDate, selectedDateKey])
 
   const resolveTaskChipColor = useCallback(
@@ -1291,7 +1306,7 @@ const CalendarPage = () => {
 
       <main className="calendar-v2__main" inert={compact && panel !== null} aria-label={t('calendar.monthlyCalendar')}>
         <header className="calendar-toolbar">
-          <div className="calendar-toolbar__left">
+          {!compact && schedule.selection ? schedule.selection : <div className="calendar-toolbar__left">
             <Select value="month" onValueChange={() => undefined}>
               <SelectTrigger aria-label={t('calendar.viewMode')} className="calendar-toolbar__select">
                 <SelectValue placeholder={t('calendar.month')} />
@@ -1303,7 +1318,7 @@ const CalendarPage = () => {
             <Button variant="ghost" className="calendar-toolbar__today-btn" onClick={jumpToToday}>
               {t('calendar.today')}
             </Button>
-          </div>
+          </div>}
           <div className="calendar-toolbar__compact-actions">
             <Button
               type="button"
@@ -1366,6 +1381,7 @@ const CalendarPage = () => {
                 id: `task-${task.id}`,
                 title: task.title.trim() || t('calendar.untitled'),
                 type: 'task' as const,
+                task,
                 status: task.status,
                 color: resolveTaskChipColor(task),
               })),
@@ -1391,13 +1407,13 @@ const CalendarPage = () => {
             const peekProps = cellNotes
               ? {
                   'data-note-tone': dayNoteTone(dateKey, todayDateKey),
-                  onMouseEnter: (event: React.MouseEvent<HTMLButtonElement>) =>
+                  onMouseEnter: (event: React.MouseEvent<HTMLDivElement>) =>
                     setNotePeek({ dateKey, cell: event.currentTarget }),
-                  onMouseLeave: (event: React.MouseEvent<HTMLButtonElement>) => {
+                  onMouseLeave: (event: React.MouseEvent<HTMLDivElement>) => {
                     if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.day-note-peek'))) setNotePeek(null)
                   },
                   // Keyboard focus only: a click selects the day, and the panel lists its notes.
-                  onFocus: (event: React.FocusEvent<HTMLButtonElement>) => {
+                  onFocus: (event: React.FocusEvent<HTMLDivElement>) => {
                     if (event.currentTarget.matches(':focus-visible'))
                       setNotePeek({ dateKey, cell: event.currentTarget })
                   },
@@ -1406,24 +1422,29 @@ const CalendarPage = () => {
               : {}
 
             return (
-              <button
+              <div
                 key={dateKey}
-                type="button"
+                role="gridcell"
+                data-calendar-date={dateKey}
+                aria-selected={isSelected}
+                onPointerDown={event => schedule.start(event)}
                 className={`calendar-month-grid__cell${isCurrentMonth ? '' : ' is-outside'}${isSelected ? ' is-selected' : ''}${isToday ? ' is-today' : ''}${cellNotes ? ' has-day-notes' : ''}`}
                 style={{ gridColumn: cellIndex % 7 + 1, gridRow: Math.floor(cellIndex / 7) + 2 }}
                 aria-label={narrow || ribbonIds ? [formatPanelDateKey(dateKey), ...dayItems.map((item) => item.title)].join(' · ') : undefined}
-                aria-pressed={isSelected}
                 onClick={(event) => {
+                  if (schedule.suppress.current) return
                   setSelectedDateKey(dateKey)
                   setNotePeek(null)
                   if (narrow) {
-                    opener.current = event.currentTarget
+                    opener.current = event.currentTarget.querySelector("button")
                     setPanel('right')
                   }
                 }}
                 onDoubleClick={() => openCreateEvent(dateKey)}
                 {...peekProps}
               >
+                <button className="calendar-grid-day" type="button" aria-pressed={isSelected}
+                  aria-label={[formatPanelDateKey(dateKey), ...dayItems.map(item=>item.title)].join(' · ')} />
                 <div className="calendar-month-grid__date">{date.getDate()}</div>
                 {cellNotes ? (
                   <span className="sr-only">
@@ -1448,15 +1469,7 @@ const CalendarPage = () => {
                         <span className="calendar-chip__text">{item.title}</span>
                       </span>
                     ) : item.type === 'task' ? (
-                      <Badge
-                        key={item.id}
-                        variant="secondary"
-                        className={`calendar-chip calendar-chip--task${item.status === 'done' ? ' calendar-chip--task-done' : isFuture ? ' calendar-chip--planned' : ''}`}
-                        // Neutral chip; the source color is a 2px bar (DESIGN.md › Color = state).
-                        style={item.status === 'done' ? undefined : { ['--chip-color' as string]: item.color }}
-                      >
-                        {item.title}
-                      </Badge>
+                      schedule.chip(item.task, dateKey, item.color, isFuture)
                     ) : (
                       <Badge
                         key={item.id}
@@ -1479,7 +1492,7 @@ const CalendarPage = () => {
                     {overflow > 99 ? '99+' : `+${overflow}`}
                   </span>
                 ) : null}
-              </button>
+              </div>
             )
           })}
           {tripRibbons.ribbons.map((ribbon) => (
@@ -1645,6 +1658,14 @@ const CalendarPage = () => {
                         </Button>
                       </div>
                     </div>
+                    <div className="calendar-task-ops">
+                      <button type="button" aria-label={taskTitle + ' · ' + (task.status === 'done' ? t('tasks.status.reopen') : t('tasks.action.done'))}
+                        disabled={schedule.busy || isDeleting} onClick={()=>schedule.complete(task)}>
+                        {task.status === 'done' ? t('tasks.status.reopen') : '✓ ' + t('tasks.action.done')}
+                      </button>
+                      <button type="button" onClick={()=>schedule.openPick(task,selectedDateKey)}>{language === 'zh' ? '改期 / 复制' : 'Move / copy'}</button>
+                      <button type="button" aria-pressed={schedule.selected.has(task.id)} onClick={()=>schedule.toggle(task.id)}>{language === 'zh' ? '多选' : 'Select'}</button>
+                    </div>
                     <div className="calendar-task-card__meta-lines">
                       <div className="calendar-task-card__meta-line">
                         <span className="calendar-task-card__meta-item">
@@ -1801,6 +1822,8 @@ const CalendarPage = () => {
         </DialogContent>
       </Dialog>
 
+      {compact && schedule.selection}
+      {schedule.panel}
       <TaskDrawer
         open={drawerTask !== null}
         task={drawerTask}

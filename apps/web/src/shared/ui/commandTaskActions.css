@@ -1,0 +1,55 @@
+.command-hit {
+  display: flex;
+  align-items: stretch;
+}
+.command-hit > [cmdk-item] {
+  flex: 1;
+  min-width: 0;
+}
+.command-hit > button {
+  width: 38px;
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.command-hit > button:is([aria-pressed='true'], :hover, :focus-visible) {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.command-task-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.command-task-ops > span {
+  flex: 1 1 112px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+.command-task-ops :is(input, button) {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: var(--ink-1);
+  cursor: pointer;
+}
+.command-task-ops button:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.command-task-ops button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (max-width: 520px) {
+  .command-task-ops > span {
+    flex-basis: 100%;
+  }
+}

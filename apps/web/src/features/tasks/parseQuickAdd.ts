@@ -54,6 +54,10 @@ const loadChrono = (): Promise<ChronoLike | null> => {
   return chronoPromise
 }
 
+// A day token has already been consumed. Only parse again for a clock,
+// not quantities or bare day parts such as “提3点建议” or “早上跑步”.
+const CLOCK_HINT = /(?:\d{1,2}[:：]\d{2}|(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)\s*[\d零〇一二三四五六七八九十两]+\s*[点时]|\d\s*(?:am|pm)\b|(?:^|\s)\d{1,2}点(?:半)?(?=\s|$))/i
+
 const FAST_DATE_TOKENS = new Set(['today', '今天', 'tomorrow', '明天'])
 
 // "等 Lowe's 回报价 周五", "wait for Ace samples friday". The space after 等 keeps 等待 / 等级 in titles.
@@ -206,13 +210,9 @@ export const parseQuickAdd = async (
       : repeat.rule
   }
 
-  const hasFastDateToken = rawTitle
-    .toLowerCase()
-    .split(/\s+/)
-    .some((t) => FAST_DATE_TOKENS.has(t))
-
   let reminderAt: number | undefined
-  if (!dueDate && !hasFastDateToken && titleText) {
+  let explicitClock = false
+  if (titleText && (!dueDate || CLOCK_HINT.test(titleText))) {
     const chrono = await loadChrono()
     const parser = chrono && CJK.test(titleText) ? chrono.zh?.hans ?? chrono : chrono
     if (parser) {
@@ -225,26 +225,34 @@ export const parseQuickAdd = async (
             (result.start.isCertain('day') || result.start.isCertain('weekday') || result.start.isCertain('hour')) &&
             !BARE_PART_OF_DAY.has(result.text.trim()),
         )
-      const match = results[0]
+      // With a day already set, accept one unambiguous clock only.
+      const first = results[0]
+      const oneClock = results.length === 1 && first.start.isCertain('hour') &&
+        !first.start.isCertain('day') && !first.start.isCertain('weekday')
+      const match = !dueDate || oneClock ? first : undefined
       if (match) {
         const date = match.start.date()
-        // "每周五 下午3点": the repeat names the day, the text only a time.
-        if (repeatStart && !match.start.isCertain('day') && !match.start.isCertain('weekday')) {
+        if (dueDate) {
+          // A clock parsed on its own may roll to tomorrow. Respect the typed day.
+          const [year, month, day] = dueDate.split('-').map(Number)
+          date.setFullYear(year, month - 1, day)
+        } else if (repeatStart && !match.start.isCertain('day') && !match.start.isCertain('weekday')) {
+          // "每周五 下午3点": the repeat names the day, the text only a time.
           date.setFullYear(repeatStart.getFullYear(), repeatStart.getMonth(), repeatStart.getDate())
         }
-        let hasTime = match.start.isCertain('hour')
+        explicitClock = match.start.isCertain('hour')
         // "周五前交报告 下午3点": the day and the time came as two phrases; join them.
-        const timeOnly = hasTime
+        const timeOnly = explicitClock
           ? undefined
           : results.find((result) => result !== match && result.start.isCertain('hour') && !result.start.isCertain('day') && !result.start.isCertain('weekday'))
         if (timeOnly) {
           const time = timeOnly.start.date()
           date.setHours(time.getHours(), time.getMinutes(), 0, 0)
-          hasTime = true
+          explicitClock = true
         }
         dueDate = toDateKey(date)
         if (dueDate === toDateKey(now)) isToday = true
-        if (hasTime && date.getTime() > now.getTime()) reminderAt = date.getTime()
+        if (explicitClock && date.getTime() > now.getTime()) reminderAt = date.getTime()
         // Cut the later phrase first so the earlier index stays valid.
         const cuts = [match, timeOnly].filter((cut): cut is NonNullable<typeof cut> => Boolean(cut)).sort((a, b) => b.index - a.index)
         for (const cut of cuts) titleText = removeDatePhrase(titleText, cut.index, cut.text.length)
@@ -256,7 +264,7 @@ export const parseQuickAdd = async (
 
   // Waiting on someone until a date: remind that morning, so the chase reaches you even with the
   // app closed (the push reminders only go out for tasks with a reminder time).
-  if (waiting && dueDate && !reminderAt) {
+  if (waiting && dueDate && !explicitClock) {
     const morning = morningOf(dueDate, workStartMinutes())
     if (morning > Date.now()) reminderAt = morning
   }

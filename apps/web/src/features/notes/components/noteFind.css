@@ -1,0 +1,46 @@
+.note-editor:has(> .note-find-bar) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.note-find-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+  font-size: 12px;
+  color: var(--ink-2);
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.note-find-bar input {
+  flex: 1;
+  min-width: 0;
+  max-width: 16em;
+  text-overflow: ellipsis;
+  background: transparent;
+  padding: 4px;
+  color: var(--ink-1);
+}
+.note-find-bar button {
+  display: grid;
+  place-content: center;
+  border-radius: 6px;
+  width: 29px;
+  height: 29px;
+  cursor: pointer;
+}
+.note-find-bar button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.note-find-bar button:disabled {
+  opacity: 0.45;
+}
+.note-hit {
+  background: color-mix(in srgb, #efa851 36%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+.note-editor .note-hit.is-current {
+  background: color-mix(in srgb, #e79043 60%, transparent);
+  outline: 1px solid var(--accent);
+  scroll-margin-block: 22px;
+}

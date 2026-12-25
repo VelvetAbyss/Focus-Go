@@ -7,6 +7,7 @@ import {
   Trash2, Users, Zap, CalendarDays, User,
 } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import ProjectInsights from '../components/ProjectInsights'
 import { useSyncDataRefresh } from '../../../data/sync/service'
 import { cn } from '@/lib/utils'
 import { Dialog as MemberDialog, DialogContent } from '@/components/ui/dialog'
@@ -115,6 +116,7 @@ const ProjectDetailPage = () => {
     if (activeProjectId) rememberCurrentUserRecentCommandTarget({ kind: 'project', id: activeProjectId })
   }, [activeProjectId])
   const [people, setPeople] = useState<ProjectPerson[]>([])
+  const [externalTasks, setExternalTasks] = useState<TaskItem[]>([])
   const [tasks, setTasks] = useState<TaskItem[]>([])
   const [notes, setNotes] = useState<Array<{ note: NoteItem }>>([])
   const [loading, setLoading] = useState(true)
@@ -203,6 +205,7 @@ const ProjectDetailPage = () => {
     ])
     setProject(nextProject)
     setPeople(nextPeople)
+    setExternalTasks(nextTasks.filter(t=>t.projectId!==projectId))
     setTasks(nextTasks.filter((t) => t.projectId === projectId))
     setNotes(nextNotes)
     setLoading(false)
@@ -210,9 +213,8 @@ const ProjectDetailPage = () => {
 
   useEffect(() => { void load() }, [load])
   useSyncDataRefresh(() => {
-    if (!projectId) return
-    void projectPeopleRepo.listByProject(projectId).then(setPeople)
-  }, ['projectPeople'])
+    if (projectId) void load()
+  }, ['projectPeople', 'tasks'])
 
   useEffect(() => {
     const strip = tabsRef.current
@@ -370,7 +372,7 @@ const ProjectDetailPage = () => {
     navigate(buildNoteRouteWithReturn(noteId, `${location.pathname}${location.search}`))
   }
 
-  if (loading && !editingProject) {
+  if (loading && project?.id !== projectId && !editingProject) {
     return (
       <section className="pd-page">
         <div className="pd-loading">
@@ -654,6 +656,8 @@ const ProjectDetailPage = () => {
                   </p>
                 </div>
               </motion.article>
+
+              <ProjectInsights tasks={tasks} external={externalTasks} people={people} open={setDrawerTask} />
 
               {/* Activity feed */}
               <motion.article

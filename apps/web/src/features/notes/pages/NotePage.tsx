@@ -197,7 +197,9 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   const urlNoteId = new URLSearchParams(location.search).get('note')
   const selectedNoteId = activeCollection === 'trash' ? history?.trashNoteId ?? null : urlNoteId
   const rememberedScopes = useRef(new Map<string, { id: string | null; search: string }>())
-  const [searchTarget, setSearchTarget] = useState<{ id: string; query: string } | null>(null)
+  const [focusMatch, setFocusMatch] = useState<{id:string; query:string} | null>(null)
+  const beforeFind = useRef<{ id: string | null; top: number; scope: string } | null>(null)
+  const restoreReading = useRef<{ id: string; top: number } | null>(null)
   // A freshly created note takes focus so typing starts right away.
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null)
   const [sortBy, setSortBy] = useState<NoteSortOption>('edited')
@@ -695,12 +697,12 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
     }
   }, [language])
   const previews = useMemo(() => {
-    const result = new Map<string, { title: string; excerpt: string; searchable: string }>()
+    const result = new Map<string, { title: string; excerpt: string; text: string; searchable: string }>()
     for (const note of [...notes, ...trash]) {
       if (!note) continue
       const { title, excerpt, text } = readListText(note)
       const labels = note.tags.map((tag) => projectTagLabels.get(tag) ?? tag)
-      result.set(note.id, { title, excerpt, searchable: [title, text, ...note.tags, ...labels].join('\n').toLowerCase() })
+      result.set(note.id, { title, excerpt, text, searchable: [title, text, ...note.tags, ...labels].join('\n').toLowerCase() })
     }
     return result
   }, [notes, trash, projectTagLabels, readListText])
@@ -1133,22 +1135,33 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
     writeNoteUrl(id, next, false, 'list')
   }
 
-  const changeSearch = async (value: string) => {
+  const changeSearch = async (value: string, fromEditor = false) => {
+    const key = scopeKey(scope)
+    if (value.trim() && (!search.trim() || beforeFind.current?.scope !== key)) {
+      beforeFind.current = { id: selectedNoteId, top: editorSurfaceRef.current?.scrollTop ?? 0, scope: key }
+      restoreReading.current = null
+    }
+    setFocusMatch(null)
     setPendingSearch({ key: location.key, value })
     flushEditorRef.current?.()
     if ((imageSaveRef.current || hasUnprotectedEdit()) && !await prepareNoteChange()) return
     const candidates = searchNotes(collectionNotes, value)
-    const previousId = selectedNoteId ?? (!value.trim() ? rememberedScopes.current.get(scopeKey(scope))?.id : null)
+    const origin = !value.trim() && beforeFind.current?.scope === key ? beforeFind.current : null
+    const previousId = origin?.id ?? selectedNoteId ?? (!value.trim() ? rememberedScopes.current.get(key)?.id : null)
     const id = candidates.find((note) => note.id === previousId)?.id ?? null
-    writeNoteUrl(id, { ...scope, search: value }, true, 'list')
+    if (origin) {
+      if (id && origin.id === id) restoreReading.current = { id, top: origin.top }
+      beforeFind.current = null
+    }
+    writeNoteUrl(id, { ...scope, search: value }, true, fromEditor && id ? 'editor' : 'list')
   }
 
   const selectFromList = async (id: string) => {
     if (!await prepareNoteChange()) return
     setOpenPanel(null)
     setMobilePane('editor')
+    if (search.trim()) setFocusMatch({id,query:search.trim()})
     writeNoteUrl(id)
-    setSearchTarget(search.trim() ? { id, query: search.trim().toLowerCase() } : null)
   }
 
   const handleUpdateAppearance = async (patch: Partial<NoteAppearanceSettings>) => {
@@ -1315,15 +1328,15 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   }, [selectedNoteId])
 
   useEffect(() => {
-    if (!isEditorReady || !searchTarget || activeNoteId !== searchTarget.id) return
+    const origin = restoreReading.current
+    if (search.trim() || !isEditorReady || !origin || activeNoteId !== origin.id) return
     const frame = window.requestAnimationFrame(() => {
-      const blocks = editorSurfaceRef.current?.querySelectorAll<HTMLElement>('.ProseMirror :is(p,h1,h2,h3,h4,h5,h6,pre,td,th)')
-      const match = Array.from(blocks ?? []).find((block) => block.textContent?.toLowerCase().includes(searchTarget.query))
-      match?.scrollIntoView?.({ block: 'nearest' })
-      setSearchTarget(null)
+      if (!editorSurfaceRef.current || restoreReading.current !== origin) return
+      editorSurfaceRef.current.scrollTop = origin.top
+      restoreReading.current = null
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [activeNoteId, isEditorReady, searchTarget])
+  }, [activeNoteId, isEditorReady, search, location.key])
 
   useEffect(() => {
     if (!openPanel) return
@@ -1508,6 +1521,9 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
                       noteId={activeNote.id}
                       readOnly={activeCollection === 'trash'}
                       surfaceRef={editorSurfaceRef}
+                      findText={search.trim()}
+                      focusFind={focusMatch?.id === activeNote.id && focusMatch.query === search.trim() ? focusMatch : undefined}
+                      onCloseFind={() => void changeSearch('', true)}
                       value={activeNoteValue}
                       appearance={appearance}
                       isFullscreen={isFullscreen}

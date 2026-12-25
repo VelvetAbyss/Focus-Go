@@ -1,3 +1,5 @@
+import { NoteFind } from '../model/noteMatches'
+import NoteFindBar from './NoteFindBar'
 import type { JSONContent } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extension-placeholder'
 import { Selection } from '@tiptap/extensions'
@@ -65,6 +67,9 @@ type NoteEditorValue = {
 }
 
 type NoteEditorProps = {
+  findText?: string
+  focusFind?: {id: string; query: string}
+  onCloseFind?: () => void
   noteId?: string
   readOnly?: boolean
   value: NoteEditorValue
@@ -164,6 +169,9 @@ const NoteEditor = ({
   isFullscreen = false,
   readOnly = false,
   surfaceRef,
+  findText,
+  focusFind,
+  onCloseFind,
   autoFocus = false,
 }: NoteEditorProps) => {
   const { language, t } = useI18n()
@@ -330,6 +338,7 @@ const NoteEditor = ({
     immediatelyRender: false,
     editable: !readOnly,
     extensions: [
+      NoteFind,
       StarterKit.configure({
         undoRedo: collaborationDoc ? false : { newGroupDelay: 500 },
         horizontalRule: false,
@@ -764,6 +773,7 @@ const NoteEditor = ({
         )}
       </div>
 
+      {editor && findText && onCloseFind && <NoteFindBar editor={editor} query={findText} focusRequest={focusFind} close={onCloseFind}/>}
       <div
         ref={surfaceRef}
         className="note-editor__surface"

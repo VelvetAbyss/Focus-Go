@@ -1,5 +1,6 @@
-import { useWidgetSummary } from '../../dashboard/widgetPresentation'
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { DaylightView } from '../../dashboard/worldClock/DaylightView'
+import { WidgetExpandedContext, useWidgetSummary } from '../../dashboard/widgetPresentation'
+import { useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react'
 import { LoaderCircle, Pencil, Plus, Search, X } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../../shared/ui/popover'
@@ -189,7 +190,7 @@ const WorldClockRow = ({
   const homeDay = localClockAt(homeTimeZone, at).dateKey
   const adjacentDay = local.dateKey < homeDay ? (language === 'zh' ? '昨天' : 'Yesterday') : (language === 'zh' ? '明天' : 'Tomorrow')
   const isHome = item.timeZone === homeTimeZone
-  const offsetMin = isHome ? 0 : getZoneOffsetMinutes(item.timeZone, now) - homeOffsetMin
+  const offsetMin = isHome ? 0 : getZoneOffsetMinutes(item.timeZone, at) - homeOffsetMin
   const offsetH = offsetMin / 60
   const offsetLabel = isHome
     ? t('worldClock.home')
@@ -304,7 +305,15 @@ const WorldClockCard = () => {
   const [items, setItems] = useState<WorldClockItem[]>(() => readWorldClockItems())
   const [highlightId, setHighlightId] = useState<string | null>(null)
   // Scrubbing: the instant under the pointer on the strips, so every row reads that moment.
-  const [scrubAt, setScrubAt] = useState<number | null>(null)
+  const expanded = useContext(WidgetExpandedContext)
+  const [showGlobe, setShowGlobe] = useState(false)
+  const [preview, setPreview] = useState<number | null>(null)
+  const [hoverAt, setScrubAt] = useState<number | null>(null)
+  const scenery = expanded && !showGlobe && items.length > 0
+  const scrubAt = hoverAt ?? (scenery ? preview : null)
+  useEffect(() => {
+    if (!scenery) setPreview(null)
+  }, [scenery])
   const rowsRef = useRef<HTMLDivElement | null>(null)
   const itemsRef = useRef(items)
   itemsRef.current = items
@@ -470,7 +479,8 @@ const WorldClockCard = () => {
   const homeTimeZone = useMemo(() => {
     try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return 'UTC' }
   }, [])
-  const homeOffsetMin = useMemo(() => getZoneOffsetMinutes(homeTimeZone, now), [homeTimeZone, now])
+  const viewedAt = useMemo(() => scrubAt == null ? now : new Date(scrubAt), [scrubAt, now])
+  const homeOffsetMin = useMemo(() => getZoneOffsetMinutes(homeTimeZone, viewedAt), [homeTimeZone, viewedAt])
 
   // The strips share one axis: the viewer's local day, midnight to midnight.
   const axisStart = useMemo(() => {
@@ -510,8 +520,13 @@ const WorldClockCard = () => {
       className="dashboard-widget-card dashboard-widget-card--worldclock"
       title={t('worldClock.eyebrow')}
       eyebrow={summary}
-      actions={
-        pending ? (
+      actions={<>
+        {expanded && items.length > 0 && (
+          <button type="button" className="wc-scene-toggle" onClick={() => setShowGlobe(value => !value)}>
+            {showGlobe ? (language === 'zh' ? '城市昼夜' : 'City skies') : (language === 'zh' ? '地球' : 'Globe')}
+          </button>
+        )}
+        {pending ? (
           <LoaderCircle size={13} className="wc-spinner" />
         ) : canAddCity ? (
           <button
@@ -523,12 +538,16 @@ const WorldClockCard = () => {
           >
             <Plus size={14} aria-hidden />
           </button>
-        ) : undefined
-      }
+        ) : null}
+      </>}
     >
-      <div className="wc-hero">
-        <WorldClockGlobe cities={globeCities} highlightId={highlightId} theme={theme} />
-      </div>
+      {scenery ? (
+        <DaylightView items={items} start={axisStart} at={scrubAt ?? now.getTime()} locale={locale} onChange={setPreview} />
+      ) : (
+        <div className="wc-hero">
+          <WorldClockGlobe cities={globeCities} highlightId={highlightId} theme={theme} />
+        </div>
+      )}
 
       {items.length > 0 ? (
         <><p className="wc-key">{language === 'zh' ? '深色为夜间，浅色为白天 · 下划线标记工作时间' : 'Dark at night, light by day · Underline for working hours'}</p><div className="wc-axis" aria-hidden="true">
@@ -541,7 +560,7 @@ const WorldClockCard = () => {
             ))}
           <span
             className={cn('wc-axis__now', scrubAt != null && 'is-scrubbing')}
-            style={{ left: `${(((scrubAt ?? now.getTime()) - axisStart) / 86400000) * 100}%` }}
+            style={{ left: `clamp(25px, ${(((scrubAt ?? now.getTime()) - axisStart) / 86400000) * 100}%, 100% - 25px)` }}
           >
             {scrubAt != null
               ? getFormatter(language === 'zh' ? 'zh-CN' : 'en-US', homeTimeZone, { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(scrubAt))
@@ -569,7 +588,7 @@ const WorldClockCard = () => {
               <WorldClockRow
                 key={item.id}
                 item={item}
-                at={scrubAt != null ? new Date(scrubAt) : now}
+                at={viewedAt}
                 now={now}
                 scrubbing={scrubAt != null}
                 axisStart={axisStart}

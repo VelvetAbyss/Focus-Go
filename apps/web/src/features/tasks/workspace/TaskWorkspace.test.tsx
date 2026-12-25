@@ -65,7 +65,7 @@ describe('Task workspace user workflows',()=>{
   fireEvent.click(buttons[0])
   await waitFor(()=>expect(records[0].status).toBe('doing'))
   await waitFor(()=>expect(mocks.focus).toHaveBeenCalledWith('selected'))
-  expect(screen.getByTestId('location')).toHaveTextContent('/focus')
+  await waitFor(()=>expect(screen.getByTestId('location')).toHaveTextContent('/focus'))
  })
  it('keeps a failed transition on the original queue with an error notice',async()=>{
   records=[task('not-saved')];mocks.status.mockRejectedValueOnce(new Error('offline'));mount('list')

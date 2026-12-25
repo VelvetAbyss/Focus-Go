@@ -5,11 +5,28 @@ import { CheckSquare2, ChevronDown, PanelLeftClose, PanelLeftOpen, Pin, PinOff, 
 import { cn } from '@/lib/utils'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import { formatRelativeTime } from '../../../shared/i18n/format'
+import { literalMatches, hitExcerpt } from '../model/noteMatches'
 import type { NoteItem } from '../../../data/models/types'
 
 export type NoteSortOption = 'edited' | 'created' | 'title'
 export type NoteBrowserMode = 'notes' | 'trash'
-type NotePreview = { title: string; excerpt: string }
+type NotePreview = { title: string; excerpt: string; text?: string }
+
+function highlight(text: string, query: string) {
+  const hits = literalMatches(text, query)
+  if (!hits.length) return text
+  return (
+    <>
+      {hits.map(({ from, to }, i) => (
+        <span key={from}>
+          {text.slice(i ? hits[i - 1].to : 0, from)}
+          <mark className="note-hit">{text.slice(from, to)}</mark>
+        </span>
+      ))}
+      {text.slice(hits[hits.length - 1].to)}
+    </>
+  )
+}
 
 type Props = {
   collectionsHidden?: boolean
@@ -174,6 +191,7 @@ export default function NoteBrowser({
     return (
       <NoteCard
         note={row.note}
+        query={search.trim()}
         preview={previews.get(row.note.id)}
         rowIndex={rowIndex}
         onRowKeyDown={handleRowKey}
@@ -329,6 +347,7 @@ function SectionLabel({ children }: { children: string }) {
 }
 
 function NoteCard({
+  query,
   note,
   preview,
   rowIndex,
@@ -345,6 +364,7 @@ function NoteCard({
   onDelete,
 }: {
   note: NoteItem
+  query: string
   preview?: NotePreview
   rowIndex: number
   registerOpenButton: (node: HTMLButtonElement | null) => void
@@ -361,6 +381,10 @@ function NoteCard({
 }) {
   const dragImageRef = useRef<HTMLElement | null>(null)
   const { language, t } = useI18n()
+  const excerpt=hitExcerpt(preview?.text??'',query,preview?.excerpt??'')
+  const tagTitle=(tag:string)=>tagLabelMap?.get(tag)??tag
+  const matching=(tag:string)=>tagTitle(tag).toLowerCase().includes(query.toLowerCase())||tag.toLowerCase().includes(query.toLowerCase())
+  const tags=query?[...note.tags].sort((a,b)=>Number(matching(b))-Number(matching(a))):note.tags
   const title = preview?.title || t('notes.trash.untitled')
   const pinLabel = note.pinned ? (language === 'zh' ? '取消置顶' : 'Unpin') : (language === 'zh' ? '置顶' : 'Pin')
   const deleteLabel = mode === 'trash' ? (language === 'zh' ? '永久删除' : 'Delete permanently') : t('modules.note.moveToTrash')
@@ -414,33 +438,34 @@ function NoteCard({
             ref={registerOpenButton}
             // A press transform would shrink the stretched hit area to the title.
             data-press="off"
+            aria-label={title}
             data-note-open={rowIndex}
             aria-current={selected ? 'true' : undefined}
             onClick={onSelect}
             onKeyDown={(event) => onRowKeyDown(event, rowIndex)}
             className="text-left outline-none after:absolute after:inset-0 after:rounded-[var(--radius-sm)] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-[var(--accent)]"
           >
-            <span className="line-clamp-2">{title}</span>
+            <span className="line-clamp-2">{highlight(title,query)}</span>
           </button>
         </h4>
       </div>
 
       {/* Excerpt */}
-      {preview?.excerpt ? (
+      {excerpt ? (
         <p className="mt-0.5 line-clamp-2 text-label leading-[1.58] text-ink-3">
-          {preview.excerpt}
+          {highlight(excerpt,query)}
         </p>
       ) : null}
 
       {/* Footer: tags + time */}
       <div className="mt-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap gap-1">
-          {note.tags.slice(0, 2).map((tag) => (
+          {tags.slice(0, 2).map((tag) => (
             <span
               key={tag}
               className="inline-flex h-[18px] items-center rounded-[var(--radius-xs)] border border-[color-mix(in_srgb,var(--ink-1)_7%,transparent)] bg-[color-mix(in_srgb,var(--ink-1)_4.5%,transparent)] px-[7px] text-meta font-medium leading-none tracking-[0.015em] text-[var(--text-tertiary)] dark:text-[var(--text-tertiary)]"
             >
-              {tagLabelMap?.get(tag) ?? tag}
+              {highlight(tagTitle(tag),query)}
             </span>
           ))}
           {note.tags.length > 2 ? (

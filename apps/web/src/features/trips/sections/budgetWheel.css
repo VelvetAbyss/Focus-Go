@@ -1,0 +1,105 @@
+.trip-wheel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+.trip-wheel-plot {
+  position: relative;
+  width: min(212px, 100%);
+  flex: none;
+}
+.trip-wheel-plot svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.trip-wheel-plot circle {
+  cursor: pointer;
+}
+.trip-wheel-plot circle:hover {
+  stroke-width: 26;
+}
+.trip-wheel-value {
+  position: absolute;
+  inset: 23%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 2px;
+  pointer-events: none;
+  line-height: 1.22;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.trip-wheel-value span {
+  font-size: 11px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trip-wheel-value strong {
+  font-family: var(--font-reading);
+  overflow-wrap: anywhere;
+}
+.trip-wheel-legend {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.trip-wheel-legend button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 10px minmax(0, 1fr) auto minmax(min-content, auto);
+  gap: 9px;
+  text-align: left;
+  font: 500 13px/1.35 var(--font-body);
+  color: var(--ink-1);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 8px;
+  cursor: pointer;
+}
+.trip-wheel-legend i {
+  height: 10px;
+  border-radius: 3px;
+}
+.trip-wheel-legend span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trip-wheel-legend small {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.trip-wheel-legend strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.trip-wheel-legend button:hover,
+.trip-wheel-legend button[aria-pressed='true'] {
+  background: var(--paper-sunken);
+}
+.trip-wheel-legend button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--ink-3);
+}
+@container (width < 405px) {
+  .trip-wheel-legend button {
+    gap: 6px;
+    min-height: 42px;
+    padding: 6px 3px;
+  }
+  .trip-wheel-plot {
+    width: min(185px, 100%);
+  }
+}

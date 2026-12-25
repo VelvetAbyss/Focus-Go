@@ -8,6 +8,8 @@ import { useLabs } from '../labs/LabsContext'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { ROUTES } from '../../app/routes/routes'
 import BrandLoader from '../../shared/ui/loading/BrandLoader'
+import { useMotionPreference } from '../../shared/prefs/useMotionPreference'
+import { ExchangePair } from './ExchangePair'
 import './currency-exchange.css'
 
 type RateResponse = { date: string; rates: Record<string, number> }
@@ -40,6 +42,7 @@ const format = (number: number, digits = 4) => new Intl.NumberFormat(undefined, 
 export default function CurrencyExchangePage() {
   const { ready, catalog } = useLabs()
   const { language } = useI18n()
+  const { reduceMotion } = useMotionPreference()
   const zh = language === 'zh'
   const currencyNames = useMemo(() => new Intl.DisplayNames([zh ? 'zh-CN' : 'en'], { type: 'currency' }), [zh])
   const [currencies, setCurrencies] = useState<Record<string, string>>({})
@@ -52,11 +55,13 @@ export default function CurrencyExchangePage() {
   const [add, setAdd] = useState('')
   const [period, setPeriod] = useState<Period>('1m')
   const [rates, setRates] = useState<RateResponse | null>(null)
-  const [history, setHistory] = useState<HistoryResponse | null>(null)
+  const [history, setHistory] = useState<{ key: string; data?: HistoryResponse } | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [retry, setRetry] = useState(0)
   const [historyRetry, setHistoryRetry] = useState(0)
+  const historyKey = [base, selected, period, historyRetry].join(':')
+  const result = history?.key === historyKey ? history : null
+  const historyStatus = !result ? 'loading' : result.data ? 'ready' : 'error'
   const installed = catalog.some(item => item.featureKey === 'currency-exchange' && item.state === 'installed')
 
   useEffect(() => {
@@ -72,12 +77,18 @@ export default function CurrencyExchangePage() {
   useEffect(() => {
     if (!installed || !selected || selected === base) return
     const controller = new AbortController()
-    setHistoryStatus('loading'); setHistory(null)
+    setHistory(null)
     readJson<HistoryResponse>(`${API}/${startDate(period)}..${dateString(new Date())}?base=${encodeURIComponent(base)}&symbols=${encodeURIComponent(selected)}`, controller.signal)
-      .then(data => { if (controller.signal.aborted) return; setHistory(data); setHistoryStatus('ready') }).catch(() => { if (!controller.signal.aborted) setHistoryStatus('error') })
+      .then(data => { if (!controller.signal.aborted) setHistory({ key: historyKey, data }) })
+      .catch(() => { if (!controller.signal.aborted) setHistory({ key: historyKey }) })
     return () => controller.abort()
-  }, [base, selected, period, installed, historyRetry])
-  const chart = useMemo(() => Object.entries(history?.rates ?? {}).sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, values]) => typeof values[selected] === 'number' ? [{ date, rate: values[selected] }] : []), [history, selected])
+  }, [base, selected, period, installed, historyKey])
+  const chart = useMemo(() => Object.entries(result?.data?.rates ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([date, values]) => {
+      const rate = values?.[selected]
+      return Number.isFinite(rate) && rate > 0 ? [{ date, rate }] : []
+    }), [result, selected])
   const currencyName = (code: string) => currencyNames.of(code) ?? currencies[code] ?? code
   const available = Object.keys(currencies).filter(code => code !== base && !targets.includes(code)).sort()
   const current = rates?.rates[selected]
@@ -110,14 +121,16 @@ export default function CurrencyExchangePage() {
         <span>{zh ? '请检查网络连接后重新获取报价。' : 'Check your connection and reload current rates.'}</span>
         <button onClick={() => setRetry(value => value + 1)}>{zh ? '重试换算' : 'Retry conversion'}</button>
       </div> : <p className="currency-note">{status === 'loading' ? (zh ? '正在获取汇率…' : 'Loading rates…') : `${zh ? '数据日期' : 'Rate date'}: ${rates?.date}`}</p>}
-    </section><section className="currency-panel currency-trend"><div className="currency-trend-head"><h2>{base} / {selected} {zh ? '汇率走势' : 'exchange rate'}</h2><button onClick={() => { setTurns(value => value + 1); changeBase(selected) }}><ArrowLeftRight className="fg-turn" style={{ rotate: turns * 180 + 'deg' }} size={16} /> {zh ? '切换货币' : 'Swap'}</button></div>
-      <p className="currency-rate">1 {base} = <strong>{current ? <Quote value={current} digits={4} /> : '—'}</strong> {selected}</p>
+    </section><section className="currency-panel currency-trend"><div className="currency-trend-head"><h2>{base} / {selected} {zh ? '汇率走势' : 'exchange rate'}</h2><button onClick={() => { setTurns(value => value + 1); changeBase(selected) }}><ArrowLeftRight className={reduceMotion ? undefined : 'fg-turn'} style={{ rotate: turns * 180 + 'deg' }} size={16} /> {zh ? '切换货币' : 'Swap'}</button></div>
+      <ExchangePair base={base} selected={selected} turns={turns} reduced={reduceMotion}>
+        {current ? <Quote value={current} digits={4} /> : '—'}
+      </ExchangePair>
       <div className="currency-periods" aria-label={zh ? '时间范围' : 'Time range'}><ActiveIndicator />{periods.map(p => <button key={p} className={period === p ? 'is-selected' : ''} aria-pressed={period === p} onClick={() => setPeriod(p)}>{labels[p]}</button>)}</div>
       {historyStatus === 'loading' ? <div className="currency-placeholder">{zh ? '正在获取历史数据…' : 'Loading historical data…'}</div> : historyStatus === 'error' ? <div className="currency-placeholder currency-error" role="alert">
         <strong>{zh ? '历史走势未加载' : 'Historical rates unavailable'}</strong>
         <span>{zh ? '暂时无法显示所选时段的走势。' : 'The selected time range could not be loaded.'}</span>
         <button onClick={() => setHistoryRetry(value => value + 1)}>{zh ? '重试走势' : 'Retry history'}</button>
-      </div> : chart.length === 0 ? <div className="currency-placeholder">{zh ? '该时间范围暂无数据。' : 'No data for this period.'}</div> : <div className="currency-chart fg-reveal"><ResponsiveContainer width="100%" height="100%"><LineChart data={chart} margin={{ top: 10, right: 16, bottom: 5, left: 10 }}>
+      </div> : chart.length === 0 ? <div className="currency-placeholder">{zh ? '该时间范围暂无数据。' : 'No data for this period.'}</div> : <div className="currency-chart" key={historyKey} data-pair={base + '/' + selected}><ResponsiveContainer width="100%" height="100%"><LineChart data={chart} margin={{ top: 10, right: 16, bottom: 5, left: 10 }}>
         <CartesianGrid stroke="var(--rule)" vertical={false} />
         <XAxis dataKey="date" minTickGap={40} tick={{ fontSize: 11, fill: 'var(--ink-2)' }} stroke="var(--rule-strong)" />
         <YAxis domain={['auto', 'auto']} width={58} tick={{ fontSize: 11, fill: 'var(--ink-2)' }} stroke="var(--rule-strong)" />
@@ -128,7 +141,8 @@ export default function CurrencyExchangePage() {
           cursor={{ stroke: 'var(--rule-strong)' }}
           formatter={(v) => typeof v === 'number' ? format(v, 6) : String(v)}
         />
-        <Line type="monotone" dataKey="rate" name={`${base}/${selected}`} stroke="var(--accent)" strokeWidth={2} dot={false} activeDot={{ stroke: 'var(--paper-raised)' }} isAnimationActive={false} />
+        <Line type="monotone" dataKey="rate" name={`${base}/${selected}`} stroke="var(--accent)" strokeWidth={2} dot={chart.length === 1} activeDot={{ stroke: 'var(--paper-raised)' }}
+          isAnimationActive={!reduceMotion && chart.length > 1} animationBegin={0} animationDuration={460} animationEasing="ease-out" />
       </LineChart></ResponsiveContainer></div>}
       <p className="currency-note">{zh ? '每日参考汇率，可能与银行或支付平台实际成交汇率不同。数据来源：' : 'Daily reference rates may differ from your bank or payment provider. Source: '}<a href="https://www.frankfurter.dev/" target="_blank" rel="noreferrer">Frankfurter</a></p>
     </section></div>

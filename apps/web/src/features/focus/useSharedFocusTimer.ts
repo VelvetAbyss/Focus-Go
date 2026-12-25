@@ -192,10 +192,10 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
     showInTray(next)
   }, [])
 
-  const persistSnapshot = useCallback(async (snapshot: FocusTimerSnapshot) => {
+  const persistSnapshot = useCallback(async (snapshot: FocusTimerSnapshot, taskId?: string) => {
     let next = snapshot
     if (snapshot.status === 'running' && !snapshot.activeSessionId) {
-      next = await focusRepo.startTimer(snapshot, readFocusTaskId())
+      next = await focusRepo.startTimer(snapshot, taskId ?? readFocusTaskId())
     } else {
       await focusRepo.updateTimer(snapshot)
     }
@@ -291,7 +291,7 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
     return () => window.clearTimeout(timeout)
   }, [completeIfNeeded, pageActivity, snapshot])
 
-  const start = useCallback(async (durationMinutes: number) => {
+  const startForTask = useCallback(async (durationMinutes: number, taskId?: string) => {
     if (startingSession || snapshotRef.current.status === 'running' || snapshotRef.current.status === 'paused') return
     setStarting(true)
     try {
@@ -301,7 +301,7 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
       const selection = durationWrite
       const normalizedDuration = selection?.minutes ?? clampDuration(durationMinutes)
       const now = Date.now()
-      if (selection && !await selection.saved) return
+      if (selection && !await selection.saved) return false
       const endsAt = now + normalizedDuration * 60 * 1000
       const next: FocusTimerSnapshot = {
         status: 'running',
@@ -314,7 +314,7 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
         sessionId,
         lastCompletedAt: snapshotRef.current.lastCompletedAt,
       }
-      await persistSnapshot(next)
+      await persistSnapshot(next, taskId)
     } catch {
       toast.push({ variant: 'error', message: t('focus.startFailed', readLanguage()) })
       return
@@ -322,7 +322,10 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
       setStarting(false)
     }
     playInteractionSound('start')
+    return true
   }, [persistSnapshot, toast])
+
+  const start = useCallback(async (minutes: number) => { await startForTask(minutes) }, [startForTask])
 
   const pause = useCallback(async () => {
     const current = snapshotRef.current
@@ -420,6 +423,7 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
   return {
     state,
     start,
+    startForTask,
     pause,
     resume,
     reset,

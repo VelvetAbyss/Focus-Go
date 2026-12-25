@@ -2,6 +2,7 @@ import { recordFirstSuccessfulUse } from '../../shared/metrics/anonymousCounts'
 import type { TaskItem, TaskNoteLink, TaskProgressEntry, TaskStatus } from '../models/types'
 import { db } from '../db'
 import { dbService, readScheduledTasks, withCurrentTask } from '../services/dbService'
+import { taskNoteLinksRepo } from './taskNoteLinksRepo'
 import { taskTrashRepo } from './taskTrashRepo'
 import { buildNextOccurrence } from '../../features/tasks/domain/taskRecurrence'
 import { isTaskClosed } from '../../features/tasks/domain/taskRules'
@@ -48,8 +49,11 @@ export const tasksRepo = {
   },
   // A drawer can stay open across syncs. Apply only what the user edited
   // to the latest row, never an upsert of the snapshot they originally saw.
-  async updateFields(id: string, patch: Partial<TaskItem>) {
-    const saved = await withCurrentTask(id, 'edit', current => dbService.tasks.update({ ...current, ...patch, id }))
+  async updateFields(id: string, patch: Partial<TaskItem>, expectedUpdatedAt?: number) {
+    const saved = await withCurrentTask(id, 'edit', current => {
+      if (expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) throw new Error('Task has changed')
+      return dbService.tasks.update({ ...current, ...patch, id })
+    })
     if (!saved) throw new Error('Task no longer available for editing')
     return saved
   },
@@ -62,7 +66,6 @@ export const tasksRepo = {
     await dbService.tasks.remove(id)
     let links: TaskNoteLink[] = []
     try {
-      const { taskNoteLinksRepo } = await import('./taskNoteLinksRepo')
       links = await taskNoteLinksRepo.unlinkAllForTask(id)
     } catch (error) {
       console.error('[tasksRepo] unlinkAllForTask failed', id, error)
@@ -79,7 +82,6 @@ export const tasksRepo = {
     const projectGone = task.projectId ? !(await db.projects.get(task.projectId)) : false
     const restored = await dbService.tasks.update(projectGone ? { ...task, projectId: undefined } : task)
     if (links.length > 0) {
-      const { taskNoteLinksRepo } = await import('./taskNoteLinksRepo')
       await taskNoteLinksRepo.restoreLinks(links)
     }
     await taskTrashRepo.discard(task.id)
@@ -92,10 +94,15 @@ export const tasksRepo = {
     return tasksRepo.restore(entry.task, entry.links)
   },
   /** Changes status and applies what the new status implies; returns the task as finally stored. */
-  async updateStatus(id: string, status: TaskStatus) {
-    const updated = await dbService.tasks.updateStatus(id, status)
-    if (!updated) return updated
-    return applyStatusSideEffects(updated)
+  async updateStatus(id: string, status: TaskStatus, expectedUpdatedAt?: number) {
+    const apply = async () => {
+      const updated = await dbService.tasks.updateStatus(id, status)
+      return updated && applyStatusSideEffects(updated)
+    }
+    if (expectedUpdatedAt === undefined) return apply()
+    // Keep the version check, status and recurrence handoff in one transaction.
+    return withCurrentTask(id, 'status', async current =>
+      current.updatedAt === expectedUpdatedAt ? apply() : undefined)
   },
   listReminders() {
     return readScheduledTasks()

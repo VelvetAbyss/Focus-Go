@@ -21,7 +21,7 @@ import type {
   TripRecord,
 } from '../../../data/models/types'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../../../components/ui/dialog'
-import type { LifeTranslate } from '../../life/lifeI18n'
+import { useLifeI18n, type LifeTranslate } from '../../life/lifeI18n'
 import { createItineraryDay, itineraryTypeOptions } from '../tripEditorModel'
 import { itineraryTypeStyle } from '../tripData'
 import {
@@ -50,6 +50,8 @@ import {
 } from '../ui'
 import { pickMapProvider, type SearchResult } from '../../../lib/maps'
 import { ItineraryMapView } from './ItineraryMapView'
+import { useItinerarySwitch } from './useItinerarySwitch'
+import { tripBands } from '../tripBands'
 import { useTripWeather } from '../useTripWeather'
 import type { WeatherDay } from '../../../lib/services/weather'
 
@@ -204,7 +206,7 @@ const SortableItemRow = ({
   const badge = itineraryTypeStyle(item.type)
   const pinned = item.geo?.lat != null && item.geo?.lng != null
   return (
-    <div ref={setNodeRef} style={style}>
+    <div ref={setNodeRef} data-route-item={dndItemId(dayNum, item.id)} style={style}>
       <PaperCard style={{ padding: 14, borderColor: conflicting ? 'color-mix(in srgb, var(--tone-urgent) 45%, transparent)' : subtleBorder, boxShadow: conflicting ? '0 0 0 1px color-mix(in srgb, var(--tone-urgent) 18%, transparent)' : undefined }}>
         <div style={{ display: 'grid', gap: 10 }}>
           <div className="trip-activity-summary">
@@ -316,24 +318,28 @@ const GapPill = ({ severity, gapMin }: { severity: 'tight' | 'large'; gapMin: nu
   )
 }
 
-const TimelineBlocks = ({ day, conflictIds, onEdit, t }: {
+const TimelineBlocks = ({ day, conflicts, onEdit, t }: {
   day: TripItineraryDay
-  conflictIds: Set<string>
+  conflicts: ReturnType<typeof detectConflicts>
   onEdit: (itemId: string) => void
   t: ItineraryT
 }) => {
+  const { language } = useLifeI18n()
+  const { bands, from, to } = useMemo(() => tripBands(day, conflicts), [day, conflicts])
   const pending: ReactNode[] = []
   const slots = []
   for (const item of day.items) {
     const { startMin, endMin } = getItemBounds(item)
     const badge = itineraryTypeStyle(item.type)
-    const conflict = conflictIds.has(item.id)
+    const band = bands.get(item.id)
+    const conflict = !!band?.overlapMinutes
     const time = startMin == null ? t('life.trips.activity.unscheduled') : minutesToHHMM(startMin)
     const block = (
       <button
         type="button"
         key={item.id}
         className="trip-time-block"
+        data-route-item={dndItemId(day.day,item.id)}
         style={{ background: badge.bg, borderColor: conflict ? 'var(--tone-urgent)' : subtleBorder }}
         onClick={() => onEdit(item.id)}
         title={[item.title, item.location].filter(Boolean).join(' · ')}
@@ -341,7 +347,19 @@ const TimelineBlocks = ({ day, conflictIds, onEdit, t }: {
         <strong>{item.title || t('life.trips.activity.title')}</strong>
         <span>{time}{endMin != null ? ` – ${minutesToHHMM(endMin)}` : ''}</span>
         {item.location && <span>{item.location}</span>}
-        {conflict && <span style={{ color: 'var(--tone-urgent)' }}>{t('life.trips.activity.overlap')}</span>}
+        {conflict && <span className="trip-time-overlap">
+          {t('life.trips.activity.overlap')} · {band.estimatedOverlap ? '≈' : ''}{band.overlapMinutes} {language === 'zh' ? '分钟' : 'min'}
+        </span>}
+        {band && <span className="trip-time-scale" aria-hidden="true">
+          <span className="trip-time-length" data-estimated={band.estimated} style={{
+            left: ((band.start-from)/(to-from)*100)+'%', width: ((band.end-band.start)/(to-from)*100)+'%',
+          }}>
+            {band.overlaps.map(range=><span key={range.start} className="trip-time-hatch" style={{
+              left: ((range.start-band.start)/(band.end-band.start)*100)+'%',
+              width: ((range.end-range.start)/(band.end-band.start)*100)+'%',
+            }}/>)}
+          </span>
+        </span>}
       </button>
     )
     if (startMin == null) pending.push(block)
@@ -455,7 +473,7 @@ const DayCard = ({
               </details>
             </div>
             {view === 'timeline' ? (
-              <TimelineBlocks day={day} conflictIds={conflictIds} onEdit={onEdit} t={t} />
+              <TimelineBlocks day={day} conflicts={conflicts} onEdit={onEdit} t={t} />
             ) : (
               <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
                 <div style={{ display: 'grid', gap: 10 }}>
@@ -504,7 +522,9 @@ const patchDayItems = (days: TripItineraryDay[], dayNum: number, mapper: (items:
 export const ItinerarySection = ({ trip, t, target, onEdit, onAddActivity, collapsedDays, setCollapsedDays, onChange, view: controlledView, onViewChange }: Props) => {
   const [internalView, setInternalView] = useState<ViewMode>('list')
   const view = controlledView ?? internalView
+  const { container, capture } = useItinerarySwitch(view)
   const setView = (next: ViewMode) => {
+    capture(next)
     if (onViewChange) onViewChange(next)
     else setInternalView(next)
   }
@@ -564,7 +584,7 @@ export const ItinerarySection = ({ trip, t, target, onEdit, onAddActivity, colla
   )
 
   return (
-    <section style={{ display: 'grid', gap: 14 }}>
+    <section ref={container} style={{ display: 'grid', gap: 14 }}>
       <SectionHeading
         title={t('life.trips.detail.itinerary')}
         meta={`${t('life.trips.days', { count: trip.itinerary.length })} · ${t('life.trips.detail.activityCount', { count: totalActivities })}${totalConflicts ? ` · ${t('life.trips.detail.conflictCount', { count: totalConflicts })}` : ''}`}

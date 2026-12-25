@@ -193,6 +193,7 @@ const BooksCard = () => {
       const updated = await enqueue(() => booksRepo.update(selectedBook.id, change))
       if (!updated) throw new Error('Book no longer available')
       if (change.reflection === undefined) {
+        setError(current => current === t('life.library.saveFailed') ? null : current)
         setBooks(current => current.map(item => item.id === updated.id ? { ...item, ...change } : item))
       }
     } catch {

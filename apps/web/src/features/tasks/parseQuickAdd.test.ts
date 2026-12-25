@@ -95,4 +95,43 @@ describe('parseQuickAdd', () => {
     expect(await parseQuickAdd('等级考试报名', [])).toMatchObject({ waitingOn: undefined })
     expect((await parseQuickAdd('等 3 天再看', [])).waitingOn).toBeUndefined()
   })
+
+  it.each([
+    ['明天 下午3点 核对样品 #寄样 !1', '核对样品', 15, 0],
+    ['明天 15:00 核对样品', '核对样品', 15, 0],
+    ['明天 核对样品 下午三点半', '核对样品', 15, 30],
+    ['tomorrow review at 3pm', 'review', 15, 0],
+    ['明天下午3点核对样品', '核对样品', 15, 0],
+    ['等 Danny 明天 下午3点 确认提货', 'Danny 确认提货', 15, 0],
+  ] as const)('combines a date with an explicit clock in %s', async (text, title, h, m) => {
+    expect(await parseQuickAdd(text, [])).toMatchObject({
+      title, dueDate: '2026-09-27', reminderAt: new Date(2026, 8, 27, h, m).getTime(),
+    })
+  })
+
+  it('keeps the other fields when a clock is separated by spaces', async () => {
+    expect(await parseQuickAdd('等 Danny 明天 下午3点 确认提货 #寄样 !1', [], 'p1')).toMatchObject({
+      waitingOn: 'Danny', tags: ['寄样'], priority: 'high', projectId: 'p1',
+      reminderAt: new Date(2026, 8, 27, 15).getTime(),
+    })
+  })
+
+  it('pins a past clock to today instead of reminding tomorrow or at the work start', async () => {
+    expect(await parseQuickAdd('今天 08:30 回电话', [])).toMatchObject({
+      title: '回电话', dueDate: '2026-09-26', isToday: true, reminderAt: undefined,
+    })
+    expect(await parseQuickAdd('等 Danny 今天 08:30 回电话', [])).toMatchObject({
+      title: 'Danny 回电话', dueDate: '2026-09-26', reminderAt: undefined,
+    })
+  })
+
+  it.each(['早上跑步', '提3点建议', '核对 78ft 和 130ft', '整理12月账单', '上午10点和下午3点开会'])('leaves %s intact when a day is already set', async title => {
+    expect(await parseQuickAdd('明天 ' + title, [])).toMatchObject({ title, reminderAt: undefined })
+  })
+
+  it('still supplies a morning for waiting tasks with only a day', async () => {
+    expect(await parseQuickAdd('等 Danny 明天 确认提货', [])).toMatchObject({
+      waitingOn: 'Danny', reminderAt: new Date(2026, 8, 27, 9, 0).getTime(),
+    })
+  })
 })

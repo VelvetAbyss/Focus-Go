@@ -20,6 +20,7 @@ import { useOpenRequest } from '../../../shared/navigation/openRequest'
 import { withReturnPath, withTaskContext } from '../../../shared/navigation/returnPath'
 import { subscribeTasksChanged, emitTasksChanged } from '../taskSync'
 import TaskDrawer from '../TaskDrawer'
+import type { BatchItem } from '../components/TaskPastePreview'
 import TaskAddComposer, { type TaskAddComposerHandle } from '../components/TaskAddComposer'
 import { parseQuickAddTaskInput, createTask } from '../application/taskActions'
 import { useTaskDeletion } from '../application/useTaskDeletion'
@@ -105,7 +106,13 @@ export default function TaskWorkspace({ view, onViewChange }: { view: TaskWorksp
   const scopedSessions=sessions.filter(session=>!projectId&&!tag&&!search || Boolean(session.taskId&&scopedIds.has(session.taskId)))
   const tags=[...new Set(tasks.flatMap(task=>task.tags.map(value=>value.trim().toLowerCase())).filter(value=>value&&!['undefined','null'].includes(value)))].sort()
   const filtered=Boolean(projectId||query||tag)
-  const add=async(raw:string,attachments?:TaskItem['attachments'],selectedProjectId?:string)=>{
+  const add=async(raw:string,attachments?:TaskItem['attachments'],selectedProjectId?:string,batch?:BatchItem)=>{
+    if(batch){
+      if(isGated){requireAuth(()=>undefined);return false}
+      const {parsed,subtasks}=batch
+      await createTask({...parsed,isToday:view==='today'||parsed.isToday===true,status:parsed.waitingOn?'waiting':'todo',attachments,subtasks})
+      return true
+    }
     return run('__composer__',async()=>{const parsed=await parseQuickAddTaskInput(raw,{projects,fallbackProjectId:selectedProjectId||projectId||undefined});await createTask({...parsed,isToday:view==='today'||parsed.isToday===true,status:parsed.waitingOn?'waiting':'todo',attachments,subtasks:[]})})
   }
   return <section className="task-flow" data-flow-view={view}>

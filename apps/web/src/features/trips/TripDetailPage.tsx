@@ -65,6 +65,7 @@ import { tripsRepo } from './tripsRepo'
 import AuthInteractionGate from '../auth/AuthInteractionGate'
 import './trip-detail.css'
 import { ItinerarySection, type ItineraryTarget, type ViewMode } from './sections/Itinerary'
+import { BudgetWheel } from './sections/BudgetWheel'
 import { JourneyMode } from './sections/JourneyMode'
 import { setTripCommandContext } from './tripCommandRegistry'
 import { downloadTripIcs } from './export/ical'
@@ -72,9 +73,7 @@ import { exportTripAsPdf } from './export/pdf'
 import { isBrokenGeneratedHeroImage, resolveTripHeroImage } from './tripHeroImages'
 import {
   AttachmentStrip,
-  CHART_PALETTE,
   DangerButton,
-  Donut,
   InkButton,
   JournalLabel as Label,
   PaperCard as Card,
@@ -755,6 +754,8 @@ const TripEditor = ({ tripId }: { tripId?: string }) => {
               ] as Array<[BudgetSplit, string]>).map(([key, label]) => (
                 <button
                   key={key}
+                  aria-pressed={budgetSplit === key}
+                  data-budget-mode={key}
                   onClick={() => setBudgetSplit(key)}
                   style={{
                     ...tx(11, 600, budgetSplit === key ? ink : muted),
@@ -791,25 +792,15 @@ const TripEditor = ({ tripId }: { tripId?: string }) => {
               ))}
             </div>
             {breakdown && breakdown.planned > 0 ? (
-              <Card style={{ padding: 22, display: 'flex', gap: 28, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Donut
-                  segments={breakdown.slices.filter((slice) => slice.planned > 0).map((slice, i) => ({ id: slice.id, value: slice.planned, color: CHART_PALETTE[i % CHART_PALETTE.length] }))}
-                >
-                  <span style={tx(10, 600, muted)}>{t('life.trips.detail.estimated')}</span>
-                  <span style={{ ...pf(22, 600, ink), lineHeight: 'var(--type-ui-leading)' }}>{amount(breakdown.planned)}</span>
-                </Donut>
-                <div style={{ flex: 1, minWidth: 220, display: 'grid', gap: 12 }}>
-                  <div style={{ display: 'grid', gap: 7 }}>
-                    {breakdown.slices.filter((slice) => slice.planned > 0).map((slice, i) => (
-                      <div key={slice.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ width: 10, height: 10, borderRadius: 3, background: CHART_PALETTE[i % CHART_PALETTE.length], flexShrink: 0 }} />
-                        <span style={{ ...tx(12, 500, ink), flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{slice.emoji} {slice.label}</span>
-                        <span style={tx(11, 400, muted)}>{Math.round(slice.share * 100)}%</span>
-                        <span style={tx(12, 600, ink)}>{amount(slice.planned)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              <Card style={{ padding: 18, minWidth: 0 }}>
+                <BudgetWheel
+                  breakdown={breakdown}
+                  amount={amount}
+                  divisor={budgetSplit === 'perPerson' ? Math.max(1, trip.travelers) : budgetSplit === 'perDay' ? splitDays : 1}
+                  caption={t('life.trips.detail.estimated')}
+                  unit={t(`life.trips.detail.split.${budgetSplit}`)}
+                  zh={language === 'zh'}
+                />
               </Card>
             ) : null}
             {trip.budget.map((item) => {
