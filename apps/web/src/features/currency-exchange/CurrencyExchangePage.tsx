@@ -1,3 +1,5 @@
+import ActiveIndicator from '../../shared/motion/ActiveIndicator'
+import { AppNumber } from '../../shared/ui/AppNumber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { ArrowLeftRight, Check, Plus, X } from 'lucide-react'
@@ -28,6 +30,11 @@ const readJson = async <T,>(url: string, signal: AbortSignal): Promise<T> => {
   if (!response.ok) throw new Error(`Exchange rate request failed: ${response.status}`)
   return response.json() as Promise<T>
 }
+function Quote({ value, digits }: { value: number; digits: number }) {
+  if (!Number.isFinite(value)) return <>—</>
+  return <AppNumber aria-label={format(value, digits)} value={value} format={{ useGrouping: true, maximumFractionDigits: digits }} />
+}
+
 const format = (number: number, digits = 4) => new Intl.NumberFormat(undefined, { maximumFractionDigits: digits }).format(number)
 
 export default function CurrencyExchangePage() {
@@ -36,6 +43,7 @@ export default function CurrencyExchangePage() {
   const zh = language === 'zh'
   const currencyNames = useMemo(() => new Intl.DisplayNames([zh ? 'zh-CN' : 'en'], { type: 'currency' }), [zh])
   const [currencies, setCurrencies] = useState<Record<string, string>>({})
+  const [turns, setTurns] = useState(0)
   const [base, setBase] = useState('USD')
   const [amount, setAmount] = useState('100')
   const [targets, setTargets] = useState(defaultTargets)
@@ -58,7 +66,7 @@ export default function CurrencyExchangePage() {
     Promise.all([
       readJson<Record<string, string>>(`${API}/currencies`, controller.signal),
       readJson<RateResponse>(`${API}/latest?base=${encodeURIComponent(base)}`, controller.signal),
-    ]).then(([list, latest]) => { setCurrencies(list); setRates(latest); setStatus('ready') }).catch(() => { if (!controller.signal.aborted) setStatus('error') })
+    ]).then(([list, latest]) => { if (controller.signal.aborted) return; setCurrencies(list); setRates(latest); setStatus('ready') }).catch(() => { if (!controller.signal.aborted) setStatus('error') })
     return () => controller.abort()
   }, [base, installed, retry])
   useEffect(() => {
@@ -66,7 +74,7 @@ export default function CurrencyExchangePage() {
     const controller = new AbortController()
     setHistoryStatus('loading'); setHistory(null)
     readJson<HistoryResponse>(`${API}/${startDate(period)}..${dateString(new Date())}?base=${encodeURIComponent(base)}&symbols=${encodeURIComponent(selected)}`, controller.signal)
-      .then(data => { setHistory(data); setHistoryStatus('ready') }).catch(() => { if (!controller.signal.aborted) setHistoryStatus('error') })
+      .then(data => { if (controller.signal.aborted) return; setHistory(data); setHistoryStatus('ready') }).catch(() => { if (!controller.signal.aborted) setHistoryStatus('error') })
     return () => controller.abort()
   }, [base, selected, period, installed, historyRetry])
   const chart = useMemo(() => Object.entries(history?.rates ?? {}).sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, values]) => typeof values[selected] === 'number' ? [{ date, rate: values[selected] }] : []), [history, selected])
@@ -77,6 +85,7 @@ export default function CurrencyExchangePage() {
   const changeBase = (next: string) => {
     if (next === base) return
     const nextTargets = [...new Set([base, ...targets.filter(code => code !== next)])]
+    setRates(null); setHistory(null)
     setBase(next); setTargets(nextTargets); if (selected === next) setSelected(base)
   }
   const removeTarget = (code: string) => {
@@ -95,20 +104,20 @@ export default function CurrencyExchangePage() {
       <label className="currency-label" htmlFor="currency-amount">{zh ? '基准金额与货币' : 'Amount and base currency'}</label>
       <div className="currency-input"><input id="currency-amount" type="number" min="0" step="any" value={amount} onChange={e => setAmount(e.target.value)} /><select aria-label={zh ? '基准货币' : 'Base currency'} value={base} onChange={e => changeBase(e.target.value)}>{Object.entries(currencies).sort(([a], [b]) => a.localeCompare(b)).map(([code]) => <option key={code} value={code}>{code} · {currencyName(code)}</option>)}{!currencies[base] && <option value={base}>{base}</option>}</select></div>
       <div className="currency-results-head"><h3>{zh ? '换算结果' : 'Converted amounts'}</h3><div className="currency-add"><select aria-label={zh ? '选择货币' : 'Choose currency'} value={add} onChange={e => setAdd(e.target.value)}><option value="">{zh ? '选择货币' : 'Choose currency'}</option>{available.map(code => <option key={code} value={code}>{code} · {currencyName(code)}</option>)}</select><button disabled={!available.includes(add)} onClick={() => { setTargets([...targets, add]); setAdd('') }}><Plus size={16} /> {zh ? '添加' : 'Add'}</button></div></div>
-      <div className="currency-rows" ref={rows}>{targets.map(code => <div className={`currency-row ${selected === code ? 'is-selected' : ''}`} key={code}><button className="currency-row-select" data-currency={code} onClick={() => setSelected(code)} aria-pressed={selected === code}><strong>{selected === code && <Check size={14} aria-hidden="true" />}{code}</strong><span>{currencyName(code)}</span><b>{rates?.rates[code] && amount !== '' && Number(amount) >= 0 ? format(Number(amount) * rates.rates[code], 2) : status === 'error' ? (zh ? '暂无报价' : 'No quote') : '—'}</b></button><button className="currency-remove" disabled={targets.length === 1} aria-label={`${zh ? '移除' : 'Remove'} ${code}`} onClick={() => removeTarget(code)}><X size={16} /></button></div>)}</div>
+      <div className="currency-rows" ref={rows}>{targets.map(code => <div className={`currency-row ${selected === code ? 'is-selected' : ''}`} key={code}><button className="currency-row-select" data-currency={code} onClick={() => setSelected(code)} aria-pressed={selected === code}><strong><Check size={14} aria-hidden="true" />{code}</strong><span>{currencyName(code)}</span><b>{rates?.rates[code] && amount !== '' && Number(amount) >= 0 ? <Quote value={Number(amount) * rates.rates[code]} digits={2} /> : status === 'error' ? (zh ? '暂无报价' : 'No quote') : '—'}</b></button><button className="currency-remove" disabled={targets.length === 1} aria-label={`${zh ? '移除' : 'Remove'} ${code}`} onClick={() => removeTarget(code)}><X size={16} /></button></div>)}</div>
       {status === 'error' ? <div className="currency-error" role="alert">
         <strong>{zh ? '换算报价未加载' : 'Current rates unavailable'}</strong>
         <span>{zh ? '请检查网络连接后重新获取报价。' : 'Check your connection and reload current rates.'}</span>
         <button onClick={() => setRetry(value => value + 1)}>{zh ? '重试换算' : 'Retry conversion'}</button>
       </div> : <p className="currency-note">{status === 'loading' ? (zh ? '正在获取汇率…' : 'Loading rates…') : `${zh ? '数据日期' : 'Rate date'}: ${rates?.date}`}</p>}
-    </section><section className="currency-panel currency-trend"><div className="currency-trend-head"><h2>{base} / {selected} {zh ? '汇率走势' : 'exchange rate'}</h2><button onClick={() => changeBase(selected)}><ArrowLeftRight size={16} /> {zh ? '切换货币' : 'Swap'}</button></div>
-      <p className="currency-rate">1 {base} = <strong>{current ? format(current) : '—'}</strong> {selected}</p>
-      <div className="currency-periods" aria-label={zh ? '时间范围' : 'Time range'}>{periods.map(p => <button key={p} className={period === p ? 'is-selected' : ''} aria-pressed={period === p} onClick={() => setPeriod(p)}>{labels[p]}</button>)}</div>
+    </section><section className="currency-panel currency-trend"><div className="currency-trend-head"><h2>{base} / {selected} {zh ? '汇率走势' : 'exchange rate'}</h2><button onClick={() => { setTurns(value => value + 1); changeBase(selected) }}><ArrowLeftRight className="fg-turn" style={{ rotate: turns * 180 + 'deg' }} size={16} /> {zh ? '切换货币' : 'Swap'}</button></div>
+      <p className="currency-rate">1 {base} = <strong>{current ? <Quote value={current} digits={4} /> : '—'}</strong> {selected}</p>
+      <div className="currency-periods" aria-label={zh ? '时间范围' : 'Time range'}><ActiveIndicator />{periods.map(p => <button key={p} className={period === p ? 'is-selected' : ''} aria-pressed={period === p} onClick={() => setPeriod(p)}>{labels[p]}</button>)}</div>
       {historyStatus === 'loading' ? <div className="currency-placeholder">{zh ? '正在获取历史数据…' : 'Loading historical data…'}</div> : historyStatus === 'error' ? <div className="currency-placeholder currency-error" role="alert">
         <strong>{zh ? '历史走势未加载' : 'Historical rates unavailable'}</strong>
         <span>{zh ? '暂时无法显示所选时段的走势。' : 'The selected time range could not be loaded.'}</span>
         <button onClick={() => setHistoryRetry(value => value + 1)}>{zh ? '重试走势' : 'Retry history'}</button>
-      </div> : chart.length === 0 ? <div className="currency-placeholder">{zh ? '该时间范围暂无数据。' : 'No data for this period.'}</div> : <div className="currency-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={chart} margin={{ top: 10, right: 16, bottom: 5, left: 10 }}>
+      </div> : chart.length === 0 ? <div className="currency-placeholder">{zh ? '该时间范围暂无数据。' : 'No data for this period.'}</div> : <div className="currency-chart fg-reveal"><ResponsiveContainer width="100%" height="100%"><LineChart data={chart} margin={{ top: 10, right: 16, bottom: 5, left: 10 }}>
         <CartesianGrid stroke="var(--rule)" vertical={false} />
         <XAxis dataKey="date" minTickGap={40} tick={{ fontSize: 11, fill: 'var(--ink-2)' }} stroke="var(--rule-strong)" />
         <YAxis domain={['auto', 'auto']} width={58} tick={{ fontSize: 11, fill: 'var(--ink-2)' }} stroke="var(--rule-strong)" />

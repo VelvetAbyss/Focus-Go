@@ -6,7 +6,7 @@
 .translation-editor button:disabled { cursor: default; opacity: .45; }
 .translation-mode { display: flex; border-bottom: 1px solid var(--border, #d7d3cd); gap: 16px; }
 .translation-mode button { padding: 4px 0 8px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: inherit; }
-.translation-mode button[aria-pressed='true'] { border-bottom-color: currentColor; font-weight: 600; }
+.translation-mode button[aria-pressed='true'] { font-weight: 600; }
 .translation-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; border: 0; border-radius: 5px; color: inherit; background: transparent; }
 .translation-icon:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .translation-languages { display: flex; align-items: center; gap: 6px; }
@@ -100,3 +100,6 @@
   .translation-submit .translation-primary { flex: 1; gap: 8px; }
 }
 .widget-detail .translation-toolbar { flex-wrap: wrap; }
+
+.translation-submit > .fg-action { cursor: pointer; }
+.translation-pane-foot button:has(.fg-check) { color: var(--accent); }

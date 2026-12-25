@@ -508,17 +508,6 @@ html[data-theme='dark'] .hb-stats__sub {
   margin: 0;
 }
 
-@keyframes habit-month-in {
-  from { opacity: .65; }
-  to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion='reduce']) .habit-calendar__grid {
-    animation: habit-month-in var(--motion-duration-fast) var(--ease-standard);
-  }
-}
-
 .habit-calendar__grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));

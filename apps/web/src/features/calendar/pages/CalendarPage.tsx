@@ -1,3 +1,4 @@
+import { useMonthTransition } from '../../../shared/motion/useMonthTransition'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import {
@@ -631,7 +632,7 @@ const CalendarPage = () => {
   // Day notes (便签): reminders pinned to a day, never tasks.
   const dayNotes = useDayNotes()
   const [notePeek, setNotePeek] = useState<DayNotePeekAnchor | null>(null)
-  const [monthMotionDirection, setMonthMotionDirection] = useState<'forward' | 'back' | null>(null)
+
   const [subscriptions, setSubscriptions] = useState<CalendarSubscription[]>(readStoredSubscriptions)
   const [icsEventsBySubscription, setIcsEventsBySubscription] = useState<Record<string, CalendarEvent[]>>(readStoredIcsEvents)
   const icsEventsRef = useRef(icsEventsBySubscription)
@@ -655,6 +656,7 @@ const CalendarPage = () => {
   const leftSidebarOpen = compact && panel === 'left'
   const rightSidebarOpen = compact && panel === 'right'
   const calendarRef = useRef<HTMLElement>(null)
+  useMonthTransition(calendarRef, anchorDate)
   const opener = useRef<HTMLButtonElement | null>(null)
   const closePanel = () => {
     setPanel(null)
@@ -955,29 +957,17 @@ const CalendarPage = () => {
 
   const jumpToToday = () => {
     const now = new Date()
-    const nowMonthIndex = now.getFullYear() * 12 + now.getMonth()
-    const anchorMonthIndex = anchorDate.getFullYear() * 12 + anchorDate.getMonth()
-    if (nowMonthIndex !== anchorMonthIndex) {
-      setMonthMotionDirection(nowMonthIndex > anchorMonthIndex ? 'forward' : 'back')
-    }
     setAnchorDate(now)
     setSelectedDateKey(toDateKey(now))
   }
 
   const moveMonth = (direction: -1 | 1) => {
-    setMonthMotionDirection(direction === 1 ? 'forward' : 'back')
     const month = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + direction, 1)
     const lastDay = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
     const day = Math.min(selectedDate.getDate(), lastDay)
     setAnchorDate(month)
     setSelectedDateKey(toDateKey(new Date(month.getFullYear(), month.getMonth(), day)))
   }
-
-  useEffect(() => {
-    if (!monthMotionDirection) return
-    const timeout = window.setTimeout(() => setMonthMotionDirection(null), 520)
-    return () => window.clearTimeout(timeout)
-  }, [monthMotionDirection])
 
   const handleToggleSubscription = (subscriptionId: string) => {
     setSubscriptions((prev) => {
@@ -1206,7 +1196,7 @@ const CalendarPage = () => {
 
   return (
     <section
-      className={`calendar-v2${leftSidebarOpen ? ' is-left-open' : ''}${rightSidebarOpen ? ' is-right-open' : ''}${monthMotionDirection ? ` calendar-v2--month-${monthMotionDirection}` : ''}`}
+      className={`calendar-v2${leftSidebarOpen ? ' is-left-open' : ''}${rightSidebarOpen ? ' is-right-open' : ''}`}
       aria-label={t('calendar.page')}
       ref={calendarRef}
       onKeyDown={event => {
@@ -1344,7 +1334,7 @@ const CalendarPage = () => {
             <Button variant="ghost" size="icon" className="calendar-toolbar__nav-btn" onClick={() => moveMonth(-1)} aria-label={t('calendar.prevMonth')}>
               <ChevronLeft size={18} />
             </Button>
-            <h1 className="calendar-main-title">{formatMonthLabel(anchorDate, language)}</h1>
+            <h1 className="calendar-main-title" data-month-part="title">{formatMonthLabel(anchorDate, language)}</h1>
             <Button variant="ghost" size="icon" className="calendar-toolbar__nav-btn" onClick={() => moveMonth(1)} aria-label={t('calendar.nextMonth')}>
               <ChevronRight size={18} />
             </Button>
@@ -1352,7 +1342,7 @@ const CalendarPage = () => {
         </header>
 
 
-        <div className="calendar-month-grid" role="grid"
+        <div className="calendar-month-grid" data-month-part="grid" role="grid"
           style={{ minHeight: 34 + (monthGridDateKeys.length / 7) * (narrow ? 64 : 96) }}>
           {weekLabels.map((label) => (
             <div key={label} className="calendar-month-grid__weekday" role="columnheader">
@@ -1586,7 +1576,7 @@ const CalendarPage = () => {
           <div className="calendar-side-panel__divider" />
 
           <h3 className="calendar-side-panel__title">{t('calendar.tasks')}</h3>
-          <div key={`tasks-${selectedDateKey}`} hidden={!selectedDayTasks.length} className="calendar-side-panel__list calendar-side-panel__list--animated calendar-side-panel__list--enter" aria-label={t('calendar.tasksList')}>
+          <div key={`tasks-${selectedDateKey}`} hidden={!selectedDayTasks.length} className="calendar-side-panel__list calendar-side-panel__list--animated" aria-label={t('calendar.tasksList')}>
             <AnimatedScrollList
               items={selectedDayTasks}
               getKey={(task) => task.id}

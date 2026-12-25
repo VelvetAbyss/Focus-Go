@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMonthTransition } from '../../../shared/motion/useMonthTransition'
+import { useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { todayDateKey } from '../model/dateKey'
 import { usePreferences } from '../../../shared/prefs/usePreferences'
 
 type HabitCalendarProps = {
+  pending?: string | null
   completedDates: string[]
   onToggleCompletion: (dateKey: string) => Promise<void>
 }
@@ -29,11 +31,13 @@ const toDateKey = (year: number, month: number, day: number) => {
   return `${year}-${monthText}-${dayText}`
 }
 
-export const HabitCalendar = ({ completedDates, onToggleCompletion }: HabitCalendarProps) => {
+export const HabitCalendar = ({ completedDates, pending, onToggleCompletion }: HabitCalendarProps) => {
   const { language } = usePreferences()
   const [currentMonth, setCurrentMonth] = useState(() => new Date())
   const weekDays = useMemo(() => weekDayLabels(language), [language])
 
+  const root = useRef<HTMLDivElement>(null)
+  useMonthTransition(root, currentMonth)
   const year = currentMonth.getFullYear()
   const month = currentMonth.getMonth()
   const firstDay = new Date(year, month, 1)
@@ -41,10 +45,10 @@ export const HabitCalendar = ({ completedDates, onToggleCompletion }: HabitCalen
   const daysInMonth = lastDay.getDate()
   const startingDayOfWeek = firstDay.getDay()
   const today = todayDateKey()
-  const monthKey = `${year}-${month}`
+
 
   return (
-    <div className="habit-calendar">
+    <div ref={root} className="habit-calendar">
       <div className="habit-calendar__nav">
         <button
           type="button"
@@ -55,7 +59,7 @@ export const HabitCalendar = ({ completedDates, onToggleCompletion }: HabitCalen
           <ChevronLeft size={15} />
         </button>
 
-        <div className="habit-calendar__title" aria-live="polite">
+        <div className="habit-calendar__title" data-month-part="title" aria-live="polite">
           {monthCaption(language, year, month)}
         </div>
 
@@ -69,7 +73,7 @@ export const HabitCalendar = ({ completedDates, onToggleCompletion }: HabitCalen
         </button>
       </div>
 
-      <div key={monthKey} className="habit-calendar__grid">
+      <div className="habit-calendar__grid" data-month-part="grid">
         {weekDays.map((day, index) => (
           <div key={index} className="habit-calendar__weekday">
             {day}
@@ -93,7 +97,8 @@ export const HabitCalendar = ({ completedDates, onToggleCompletion }: HabitCalen
               aria-pressed={completed}
               aria-current={isToday ? 'date' : undefined}
               type="button"
-              disabled={isFuture}
+              aria-busy={pending === dateKey}
+              disabled={isFuture || !!pending}
               // Done = ink, missed = bare paper, future = pencil, today = pen.
               className={`habit-calendar__day ${isFuture ? 'is-future' : ''} ${isToday ? 'is-today' : ''} ${completed ? 'is-completed' : ''}`}
               onClick={() => void onToggleCompletion(dateKey)}

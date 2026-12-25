@@ -268,3 +268,20 @@
 @media (prefers-reduced-motion: reduce) {
   .trip-time-block { transition: none; }
 }
+
+.trip-view-toggle {
+  --indicator-bg: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  --indicator-radius: 999px;
+}
+
+.trip-packed-progress {
+  height: 100%;
+  transform-origin: left center;
+  background: var(--text-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .trip-packed-progress {
+    transition: scale var(--motion-glide) var(--ease-emphasized), background-color var(--motion-swap) var(--ease-standard);
+  }
+}

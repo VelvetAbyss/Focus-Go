@@ -12437,60 +12437,41 @@ margin: 0;
   height: 16px;
 }
 
-.calendar-v2--month-forward .calendar-main-title,
-.calendar-v2--month-forward .calendar-month-grid {
-  animation: calendar-month-enter-forward var(--motion-duration-slow) var(--calendar-ease-out-expo);
-}
-
-.calendar-v2--month-back .calendar-main-title,
-.calendar-v2--month-back .calendar-month-grid {
-  animation: calendar-month-enter-back var(--motion-duration-slow) var(--calendar-ease-out-expo);
-}
-
-.calendar-side-panel__list--enter > li,
-.calendar-side-panel__list--enter .calendar-task-card {
+.calendar-side-panel__list--enter > li {
   opacity: 0;
   transform: translate3d(0, 10px, 0);
   animation: calendar-list-enter var(--motion-duration-medium) var(--calendar-ease-out-quart) forwards;
 }
 
-.calendar-side-panel__list--enter > li:nth-child(1),
-.calendar-side-panel__list--enter .calendar-task-card:nth-child(1) {
+.calendar-side-panel__list--enter > li:nth-child(1) {
   animation-delay: 0ms;
 }
 
-.calendar-side-panel__list--enter > li:nth-child(2),
-.calendar-side-panel__list--enter .calendar-task-card:nth-child(2) {
+.calendar-side-panel__list--enter > li:nth-child(2) {
   animation-delay: 44ms;
 }
 
-.calendar-side-panel__list--enter > li:nth-child(3),
-.calendar-side-panel__list--enter .calendar-task-card:nth-child(3) {
+.calendar-side-panel__list--enter > li:nth-child(3) {
   animation-delay: 88ms;
 }
 
-.calendar-side-panel__list--enter > li:nth-child(4),
-.calendar-side-panel__list--enter .calendar-task-card:nth-child(4) {
+.calendar-side-panel__list--enter > li:nth-child(4) {
   animation-delay: 132ms;
 }
 
-.calendar-side-panel__list--enter > li:nth-child(5),
-.calendar-side-panel__list--enter .calendar-task-card:nth-child(5) {
+.calendar-side-panel__list--enter > li:nth-child(5) {
   animation-delay: 176ms;
 }
 
-.calendar-side-panel__list--enter > li:nth-child(6),
-.calendar-side-panel__list--enter .calendar-task-card:nth-child(6) {
+.calendar-side-panel__list--enter > li:nth-child(6) {
   animation-delay: 218ms;
 }
 
-.calendar-side-panel__list--enter > li:nth-child(7),
-.calendar-side-panel__list--enter .calendar-task-card:nth-child(7) {
+.calendar-side-panel__list--enter > li:nth-child(7) {
   animation-delay: 256ms;
 }
 
-.calendar-side-panel__list--enter > li:nth-child(8),
-.calendar-side-panel__list--enter .calendar-task-card:nth-child(8) {
+.calendar-side-panel__list--enter > li:nth-child(8) {
   animation-delay: 290ms;
 }
 
@@ -12606,28 +12587,6 @@ line-height: var(--page-title-leading);
 letter-spacing: normal;
 text-transform: none;
 margin: 0;
-  }
-}
-
-@keyframes calendar-month-enter-forward {
-  from {
-    opacity: 0;
-    transform: translate3d(28px, 5px, 0) scale(0.989);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes calendar-month-enter-back {
-  from {
-    opacity: 0;
-    transform: translate3d(-28px, 5px, 0) scale(0.989);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 

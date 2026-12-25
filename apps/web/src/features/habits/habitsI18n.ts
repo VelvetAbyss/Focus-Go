@@ -42,6 +42,7 @@ type HabitsMessages = {
   formCancel: string
   formSubmitCreate: string
   formSubmitSave: string
+  formSaveFailed: string
   formValidationName: string
   eyebrow: string
   statsTodayLabel: string
@@ -94,6 +95,7 @@ const messages: Record<HabitsLang, HabitsMessages> = {
     formCancel: 'Cancel',
     formSubmitCreate: 'Add Habit',
     formSubmitSave: 'Save Habit',
+    formSaveFailed: 'Could not save. Please try again.',
     formValidationName: 'Habit name is required.',
     eyebrow: 'Habit system',
     statsTodayLabel: "Today's progress",
@@ -144,6 +146,7 @@ const messages: Record<HabitsLang, HabitsMessages> = {
     formCancel: '取消',
     formSubmitCreate: '添加习惯',
     formSubmitSave: '保存习惯',
+    formSaveFailed: '未能保存，请重试。',
     formValidationName: '请输入习惯名称。',
     eyebrow: '习惯系统',
     statsTodayLabel: '今日进度',

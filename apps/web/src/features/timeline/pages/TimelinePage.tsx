@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom'
 import Doodle from '../../../shared/ui/Doodle'
 import {
   Archive,
-  ChevronDown,
   ChevronRight,
   CreditCard,
   Headphones,
@@ -421,12 +420,12 @@ const TimelinePage = () => {
 
       <section className="timeline-page__progress-summary" aria-label={t('timeline.progressAria')} data-open={recapOpen ? 'true' : 'false'}>
         <button type="button" className="timeline-page__recap-toggle" aria-expanded={recapOpen} onClick={toggleRecap}>
-          {recapOpen ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+          <ChevronRight className="fg-turn" size={15} aria-hidden="true" />
           <span>{t('timeline.recap.toggle')}</span>
           <small>{t('timeline.recap.hint')}</small>
         </button>
         {recapOpen ? (
-          <div className="timeline-page__recap-body">
+          <div className="timeline-page__recap-body fg-reveal">
             <TaskProgressSummaryCard tasks={tasks} projects={projects} compact />
           </div>
         ) : null}
@@ -472,12 +471,13 @@ const TimelinePage = () => {
                       </div>
                       <div className="timeline-item__actions timeline-item__actions--always">
                         <button type="button" className="timeline-burst__toggle" onClick={() => toggleBurst(entry.key)} aria-expanded={open}>
+                          <ChevronRight className="fg-turn" size={13} aria-hidden="true" />
                           {open ? t('timeline.burst.collapse') : t('timeline.burst.expand')}
                         </button>
                       </div>
                     </article>
                     {open ? (
-                      <div className="timeline-burst__items">
+                      <div className="timeline-burst__items fg-reveal">
                         {entry.items.map((row, index) => renderItem(row, entry.items[index + 1]?.id))}
                       </div>
                     ) : null}

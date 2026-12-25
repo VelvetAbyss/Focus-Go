@@ -6,7 +6,7 @@ test('task links reopen on refresh and follow browser history', async ({ page })
 
   await page.keyboard.press('ControlOrMeta+K')
   await page.locator('.command-palette__input-row input').fill('Linked task QA')
-  await page.getByRole('option', { name: /Create task Linked task QA/ }).click()
+  await page.getByRole('option', { name: 'Create task “Linked task QA”', exact: true }).click()
   const card = page.locator('.task-card-shell').filter({ hasText: 'Linked task QA' })
   await expect(card).toBeVisible()
   await card.click()

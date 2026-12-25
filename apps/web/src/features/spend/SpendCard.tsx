@@ -393,7 +393,7 @@ const SpendCard = () => {
                     }))}
                     onChange={(v) => setCategoryId(v)}
                   />
-                  <Button size="sm" className="spend__add-btn" onClick={() => void addEntry()} disabled={saving || loadState !== 'ready'}>
+                  <Button size="sm" className="spend__add-btn" aria-busy={saving} onClick={() => void addEntry()} disabled={saving || loadState !== 'ready'}>
                     {t('spend.add')}
                   </Button>
                 </div>

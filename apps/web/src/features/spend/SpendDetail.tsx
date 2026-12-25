@@ -1,8 +1,10 @@
+import ActiveIndicator from '../../shared/motion/ActiveIndicator'
+import { AppNumber } from '../../shared/ui/AppNumber'
 import { useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { ArrowDownRight, ChevronLeft, ChevronRight, Pencil, Plus, ReceiptText, Trash2 } from 'lucide-react'
 import { format, parseISO, addDays } from 'date-fns'
 import type { SpendEntry } from '../../data/models/types'
-import { convertToBase } from '../../lib/currency'
+import { convertToBase, currencyToSymbol } from '../../lib/currency'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { toDateKey } from '../../shared/utils/time'
 import type { SpendCategoryOption } from './spendCategories'
@@ -11,6 +13,12 @@ import type { CurrencyCode } from '../../shared/prefs/preferences'
 import DailyFixedSpend from './DailyFixedSpend'
 import { currencyLabel, formatSpendMoney as money, type FixedExpense } from './spendPreferences'
 import './spend-detail.css'
+
+function SpendTotal({ amount, currency }: { amount: number; currency: string }) {
+  const symbol = currencyToSymbol(currency)
+  return <AppNumber value={amount} prefix={symbol.length === 1 ? symbol : symbol + ' '}
+    format={{ useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 }} />
+}
 
 type Props = {
   today: string
@@ -78,7 +86,7 @@ function EntryEditor({ entry, categories, today, onSave, onCancel }: {
   }
 
   return (
-    <form className="spend-detail__editor" onSubmit={submit}>
+    <form className="spend-detail__editor fg-reveal" onSubmit={submit}>
       <label>{zh ? '备注' : 'Note'}
         <input maxLength={60} value={fields.note ?? ''} onChange={event => setFields({ ...fields, note: event.target.value })} disabled={pending} />
       </label>
@@ -104,7 +112,7 @@ function EntryEditor({ entry, categories, today, onSave, onCancel }: {
       <div className="spend-detail__actions">
         {failed && <small role="alert">{zh ? '没能保存，请重试。' : 'Could not save. Try again.'}</small>}
         <button type="button" disabled={pending} onClick={onCancel}>{zh ? '取消' : 'Cancel'}</button>
-        <button type="submit" className="spend-detail__primary" disabled={pending}>{zh ? '保存修改' : 'Save changes'}</button>
+        <button type="submit" className="spend-detail__primary fg-action" aria-busy={pending} disabled={pending}>{zh ? '保存修改' : 'Save changes'}</button>
       </div>
     </form>
   )
@@ -141,6 +149,7 @@ function SpendingInsights({ entries, today, categories, baseCurrency, loadState,
       <div className="spend-detail__insight-heading">
         <h3><ArrowDownRight size={17} aria-hidden="true" />{t('spend.trend')}</h3>
         <div className="spend-detail__range" role="group" aria-label={zh ? '统计范围' : 'Date range'}>
+          <ActiveIndicator />
           {([7, 30] as const).map(value => (
             <button type="button" key={value} aria-pressed={days === value} onClick={() => setDays(value)}>{value}{zh ? ' 天' : 'd'}</button>
           ))}
@@ -148,7 +157,7 @@ function SpendingInsights({ entries, today, categories, baseCurrency, loadState,
       </div>
       <div className="spend-detail__period">
         <span>{zh ? '期间合计' : 'Period total'} · {baseCurrency}{converted ? (zh ? '（折算）' : ' (est.)') : ''}</span>
-        <strong>{loadState === 'ready' ? money(total, baseCurrency, locale) : '—'}</strong>
+        <strong>{loadState === 'ready' ? <SpendTotal amount={total} currency={baseCurrency} /> : '—'}</strong>
       </div>
       {loadState === 'ready' && count > 0 ? (
         <>
@@ -226,7 +235,7 @@ export default function SpendDetail(props: Props) {
       <div className="spend-detail__masthead">
         <div>
           <div className="spend-detail__kicker"><ReceiptText size={15} aria-hidden="true" />{date === today ? (zh ? '今日支出' : 'SPENT TODAY') : (zh ? '当日支出' : 'DAILY SPENDING')}</div>
-          <p className="spend-detail__total" aria-live="polite">{loadState === 'ready' ? money(total, baseCurrency, locale) : '—'}</p>
+          <p className="spend-detail__total" aria-live="polite">{loadState === 'ready' ? <SpendTotal amount={total} currency={baseCurrency} /> : '—'}</p>
           <div className="spend-detail__currency-picker">
             <label htmlFor="spend-summary-currency">{zh ? '汇总币种' : 'Summary currency'}</label>
             <select id="spend-summary-currency" value={baseCurrency} onChange={event => onBaseCurrency(event.target.value === 'USD' ? 'USD' : 'CNY')}>
@@ -256,7 +265,7 @@ export default function SpendDetail(props: Props) {
             <div className="spend-detail__compose-actions">
               <label>{zh ? '币种' : 'Currency'}<select value={currency} onChange={event => onCurrency(event.target.value)} disabled={saving}><CurrencyOptions current={currency} /></select></label>
               <label>{t('spend.category')}<select value={categoryId} onChange={event => onCategory(event.target.value)} disabled={saving}><CategoryOptions options={categories} current={categoryId} unnamed={zh ? '未分类' : 'Uncategorized'} /></select></label>
-              <button type="submit" className="spend-detail__primary" disabled={saving || loadState !== 'ready'}><Plus size={17} aria-hidden="true" />{zh ? '记下' : 'Add'}</button>
+              <button type="submit" className="spend-detail__primary fg-action" aria-busy={saving} disabled={saving || loadState !== 'ready'}><Plus size={17} aria-hidden="true" />{zh ? '记下' : 'Add'}</button>
             </div>
             <p className="spend-detail__hint" role={error ? 'alert' : 'status'}>
               {error === 'amount' ? (zh ? '请输入大于 0 的金额，例如「午饭 28」。' : 'Enter an amount greater than 0, e.g. “coffee 4.50”.')
@@ -296,10 +305,10 @@ export default function SpendDetail(props: Props) {
                       {editing === entry.id && <EntryEditor entry={entry} categories={categories} today={today} onCancel={() => setEditing(null)}
                         onSave={async updated => { await onUpdate(updated); setEditing(null); if (updated.dateKey !== date) selectDate(updated.dateKey) }} />}
                       {removing === entry.id && (
-                        <div className="spend-detail__actions">
+                        <div className="spend-detail__actions fg-reveal">
                           <small role={deleteState === 'error' ? 'alert' : undefined}>{deleteState === 'error' ? (zh ? '删除失败，请重试。' : 'Could not delete. Try again.') : (zh ? '删除这一笔开销？' : 'Delete this expense?')}</small>
                           <button type="button" disabled={deleteState === 'pending'} onClick={() => setRemoving(null)}>{zh ? '取消' : 'Cancel'}</button>
-                          <button type="button" className="spend-detail__danger" disabled={deleteState === 'pending'} onClick={() => void remove(entry.id)}>{zh ? '删除' : 'Delete'}</button>
+                          <button type="button" className="spend-detail__danger fg-action" aria-busy={deleteState === 'pending'} disabled={deleteState === 'pending'} onClick={() => void remove(entry.id)}>{zh ? '删除' : 'Delete'}</button>
                         </div>
                       )}
                     </li>

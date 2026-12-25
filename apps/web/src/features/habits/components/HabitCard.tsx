@@ -1,3 +1,4 @@
+import { AppNumber } from '../../../shared/ui/AppNumber'
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Calendar, Check, Archive } from 'lucide-react'
@@ -59,8 +60,19 @@ export const HabitCard = ({
   // The habit's own colour is identity only: a 2px bar (DESIGN.md › Color = state).
   const accentColor = habit.color || 'var(--ink-4)'
 
-  const handleToggleToday = async () => {
-    await onToggleToday()
+  const [pending, setPending] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const toggleDay = async (dateKey: string, action: () => Promise<void>) => {
+    if (pending) return
+    setPending(dateKey)
+    setFailed(false)
+    try {
+      await action()
+    } catch {
+      setFailed(true)
+    } finally {
+      setPending(null)
+    }
   }
 
   return (
@@ -120,23 +132,26 @@ export const HabitCard = ({
         <div className="habit-card-design__stats" hidden={!showCalendar}>
           {[
             { value: streak, label: i18n.streak, accent: streak > 0 },
-            { value: `${completionRate}%`, label: i18n.completionRate, accent: false },
+            { value: completionRate, suffix: '%', label: i18n.completionRate, accent: false },
             { value: totalCompleted, label: i18n.total, accent: false },
           ].map((stat) => (
             <div key={stat.label} className="habit-card-design__stat">
               <div className="habit-card-design__stat-value" data-streak={stat.accent ? 'true' : undefined}>
-                {stat.value}
+                <AppNumber value={stat.value} suffix={stat.suffix} />
               </div>
               <div className="habit-card-design__stat-label">{stat.label}</div>
             </div>
           ))}
         </div>
 
-        {/* Complete button */}
+        {failed && <div role="alert" className="habit-dialog__error fg-reveal">{i18n.formSaveFailed}</div>}
         <button
           type="button"
-          onClick={() => void handleToggleToday()}
-          className={`habit-card-design__complete ${completedToday ? 'is-completed' : ''}`}
+          aria-pressed={completedToday}
+          aria-busy={pending === today}
+          disabled={pending !== null}
+          onClick={() => void toggleDay(today, onToggleToday)}
+          className={`habit-card-design__complete fg-action ${completedToday ? 'is-completed' : ''}`}
         >
           <AnimatePresence mode="wait" initial={false}>
             {completedToday ? (
@@ -197,7 +212,8 @@ export const HabitCard = ({
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: DURATION.medium, ease: EASE.standard }}
             >
-              <HabitCalendar completedDates={completedDates} onToggleCompletion={onToggleDate} />
+              <HabitCalendar completedDates={completedDates} pending={pending}
+                onToggleCompletion={date => toggleDay(date, () => onToggleDate(date))} />
             </motion.div>
           )}
         </AnimatePresence>
