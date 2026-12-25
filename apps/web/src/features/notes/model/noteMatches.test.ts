@@ -33,3 +33,48 @@ it('matches across bold text and wraps backward without writing markup into the 
     editor.destroy()
   }
 })
+
+it('keeps the same hit when earlier text changes, then follows the next hit on deletion', () => {
+  const editor = new Editor({
+    extensions: [StarterKit, NoteFind],
+    content: '<p>Alpha hit</p><p>Beta hit</p><p>Gamma hit</p>',
+  })
+  try {
+    const result = () => noteFindKey.getState(editor.state)!
+    const remove = (index: number) => {
+      const { from, to } = result().hits[index]
+      editor.view.dispatch(editor.state.tr.delete(from, to))
+    }
+    editor.view.dispatch(editor.state.tr.setMeta(noteFindKey, { query: 'hit' }))
+    editor.view.dispatch(editor.state.tr.setMeta(noteFindKey, { delta: 1 }))
+    remove(0)
+    expect(result().index).toBe(0)
+    expect(editor.view.dom.querySelector('.is-current')?.parentElement?.textContent).toBe('Beta hit')
+    editor.commands.undo()
+    expect(result().index).toBe(1)
+    remove(1)
+    expect(editor.view.dom.querySelector('.is-current')?.parentElement?.textContent).toBe('Gamma hit')
+    remove(1)
+    expect(result().index).toBe(0)
+    expect(result().hits).toHaveLength(1)
+  } finally {
+    editor.destroy()
+  }
+})
+
+it('does not jump to the last hit when the editor applies a full snapshot on mount', () => {
+  const editor = new Editor({
+    extensions: [StarterKit, NoteFind],
+    content: '<p>First hit</p><p>Second hit</p><p>Third hit</p>',
+  })
+  try {
+    editor.view.dispatch(editor.state.tr.setMeta(noteFindKey, { query: 'hit' }))
+    editor.commands.setContent(editor.getJSON(), { emitUpdate: false })
+    expect(noteFindKey.getState(editor.state)?.index).toBe(0)
+    editor.view.dispatch(editor.state.tr.setMeta(noteFindKey, { delta: 1 }))
+    editor.commands.setContent(editor.getJSON(), { emitUpdate: false })
+    expect(noteFindKey.getState(editor.state)?.index).toBe(1)
+  } finally {
+    editor.destroy()
+  }
+})

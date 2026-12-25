@@ -199,7 +199,8 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   const rememberedScopes = useRef(new Map<string, { id: string | null; search: string }>())
   const [focusMatch, setFocusMatch] = useState<{id:string; query:string} | null>(null)
   const beforeFind = useRef<{ id: string | null; top: number; scope: string } | null>(null)
-  const restoreReading = useRef<{ id: string; top: number } | null>(null)
+  const mobileReading = useRef<{ id: string; top: number } | null>(null)
+  const restoreReading = useRef<{ id: string; top: number | null; focus: boolean } | null>(null)
   // A freshly created note takes focus so typing starts right away.
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null)
   const [sortBy, setSortBy] = useState<NoteSortOption>('edited')
@@ -235,13 +236,19 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   const sidebarScrollRef = useRef<HTMLDivElement | null>(null)
   const browserScrollRef = useRef<HTMLDivElement | null>(null)
   const editorSurfaceRef = useRef<HTMLDivElement | null>(null)
+  const panelFindControl = useRef<HTMLElement | null>(null)
   const panelSelectionRef = useRef<{ range: Range; backward: boolean } | null>(null)
   const closeNotePanel = useCallback(() => {
     setOpenPanel(null)
     const editable = editorSurfaceRef.current?.querySelector<HTMLElement>('.ProseMirror')
     const snapshot = panelSelectionRef.current
+    const findControl = panelFindControl.current
     window.requestAnimationFrame(() => {
       if (!editable?.isConnected) return
+      if (findControl?.isConnected && !findControl.matches(':disabled')) {
+        findControl.focus({ preventScroll: true })
+        return
+      }
       editable.focus({ preventScroll: true })
       const range = snapshot?.range
       if (range && editable.contains(range.commonAncestorContainer)) {
@@ -255,14 +262,24 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
     panelSelectionRef.current = null
     const remember = () => {
       const editable = editorSurfaceRef.current?.querySelector('.ProseMirror')
+      // Ignore the transient collapsed range produced when a panel takes focus.
+      if (document.activeElement !== editable) return
       const selection = window.getSelection()
       if (selection?.rangeCount && editable?.contains(selection.getRangeAt(0).commonAncestorContainer)) {
         const range = selection.getRangeAt(0).cloneRange()
         panelSelectionRef.current = { range, backward: !range.collapsed && selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset }
       }
     }
+    // A pointer can reach the trigger before the queued selectionchange.
+    const beforePanel = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-note-panel-trigger], .note-editor__file-toggle')) remember()
+    }
+    document.addEventListener('pointerdown', beforePanel, true)
     document.addEventListener('selectionchange', remember)
-    return () => document.removeEventListener('selectionchange', remember)
+    return () => {
+      document.removeEventListener('pointerdown', beforePanel, true)
+      document.removeEventListener('selectionchange', remember)
+    }
   }, [selectedNoteId])
   // Guards default-tag creation against racing with the first sync pull.
   // When the user is logged in we must wait for the first sync cycle to
@@ -297,7 +314,9 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
 
   useEffect(() => {
     setMobilePane(history?.pane ?? 'editor')
-  }, [location.key, history?.pane])
+    // Back from a fullscreen result can lead to a list with no open note.
+    if (!selectedNoteId || history?.pane === 'list') setIsFullscreen(false)
+  }, [location.key, history?.pane, selectedNoteId])
 
   useEffect(() => {
     const key = scopeKey(scope)
@@ -1138,21 +1157,31 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   const changeSearch = async (value: string, fromEditor = false) => {
     const key = scopeKey(scope)
     if (value.trim() && (!search.trim() || beforeFind.current?.scope !== key)) {
-      beforeFind.current = { id: selectedNoteId, top: editorSurfaceRef.current?.scrollTop ?? 0, scope: key }
+      const surface = editorSurfaceRef.current
+      // display:none makes scrollTop read as zero in the mobile list.
+      const top = surface?.clientHeight ? surface.scrollTop :
+        mobileReading.current?.id === selectedNoteId ? mobileReading.current.top : 0
+      beforeFind.current = { id: selectedNoteId, top, scope: key }
       restoreReading.current = null
     }
-    setFocusMatch(null)
-    setPendingSearch({ key: location.key, value })
+    // A prior "new note" request must not take Enter away from Find.
+    setFocusNoteId(null)
+    // Keep an in-note refinement mounted if a pending save prevents exit.
+    if (!fromEditor) {
+      setFocusMatch(null)
+      setPendingSearch({ key: location.key, value })
+    }
     flushEditorRef.current?.()
     if ((imageSaveRef.current || hasUnprotectedEdit()) && !await prepareNoteChange()) return
+    if (fromEditor) setFocusMatch(null)
     const candidates = searchNotes(collectionNotes, value)
     const origin = !value.trim() && beforeFind.current?.scope === key ? beforeFind.current : null
     const previousId = origin?.id ?? selectedNoteId ?? (!value.trim() ? rememberedScopes.current.get(key)?.id : null)
     const id = candidates.find((note) => note.id === previousId)?.id ?? null
-    if (origin) {
-      if (id && origin.id === id) restoreReading.current = { id, top: origin.top }
-      beforeFind.current = null
+    if (id && (fromEditor || origin?.id === id)) {
+      restoreReading.current = { id, top: origin?.id === id ? origin.top : null, focus: fromEditor }
     }
+    if (origin) beforeFind.current = null
     writeNoteUrl(id, { ...scope, search: value }, true, fromEditor && id ? 'editor' : 'list')
   }
 
@@ -1331,15 +1360,23 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
     const origin = restoreReading.current
     if (search.trim() || !isEditorReady || !origin || activeNoteId !== origin.id) return
     const frame = window.requestAnimationFrame(() => {
-      if (!editorSurfaceRef.current || restoreReading.current !== origin) return
-      editorSurfaceRef.current.scrollTop = origin.top
+      const surface = editorSurfaceRef.current
+      if (!surface?.clientHeight || restoreReading.current !== origin) return
+      if (origin.focus && document.activeElement === document.body) {
+        // Focus the reading surface. Focusing ProseMirror here scrolls its
+        // initial caret into view and opens the phone keyboard.
+        surface.focus({ preventScroll: true })
+      }
+      if (origin.top !== null) surface.scrollTop = origin.top
       restoreReading.current = null
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [activeNoteId, isEditorReady, search, location.key])
+  }, [activeNoteId, isEditorReady, search, location.key, mobilePane, isFullscreen])
 
   useEffect(() => {
     if (!openPanel) return
+    const active = document.activeElement
+    panelFindControl.current = active instanceof HTMLElement && active.closest('.note-find-bar') ? active : null
     const frame = window.requestAnimationFrame(() => {
       document.querySelector<HTMLElement>(`[data-note-floating-panel="${openPanel}"][data-state="open"] button:not(:disabled)`)?.focus()
     })
@@ -1432,7 +1469,20 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
     <section className="note-page-shell flex h-full max-h-full min-h-0" data-note-theme={effectiveTheme} aria-busy={isInitialLoading}>
       {!isFullscreen && <nav className="note-mobile-navigation" aria-label={language === 'zh' ? '笔记视图' : 'Note views'}>
         {(['collections', 'list', 'editor'] as const).map(pane => (
-          <button key={pane} type="button" aria-pressed={mobilePane === pane} onClick={() => { setOpenPanel(null); setMobilePane(pane) }}>
+          <button key={pane} type="button" aria-pressed={mobilePane === pane} onClick={() => {
+            if (mobilePane === 'editor' && activeNoteId && editorSurfaceRef.current) {
+              mobileReading.current = { id: activeNoteId, top: editorSurfaceRef.current.scrollTop }
+            }
+            if (pane === 'editor' && mobilePane !== 'editor' && activeNoteId && search.trim() &&
+              filteredNotes.some(note => note.id === activeNoteId)) {
+              if (!focusMatch) setFocusMatch({ id: activeNoteId, query: search.trim() })
+              // A pending search can still commit the list pane after this tap.
+              // Replace that history entry without adding an extra Back step.
+              writeNoteUrl(activeNoteId, scope, true, 'editor')
+            }
+            setOpenPanel(null)
+            setMobilePane(pane)
+          }}>
             {language === 'zh' ? { collections: '标签与分类', list: '笔记列表', editor: '编辑笔记' }[pane] : { collections: 'Collections', list: 'Notes', editor: 'Editor' }[pane]}
           </button>
         ))}
@@ -1542,7 +1592,7 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
                       onChange={handleUpdateNote}
                       flushRef={flushEditorRef}
                       onImagePaste={handleImagePaste}
-                      autoFocus={focusNoteId === activeNote.id}
+                      autoFocus={!search.trim() && focusNoteId === activeNote.id}
                       onReturn={returnPath ? async () => {
                         if (!await prepareNoteChange()) return
                         navigate(returnPath)

@@ -1,38 +1,87 @@
 .note-editor:has(> .note-find-bar) {
   grid-template-rows: auto auto minmax(0, 1fr);
 }
+.note-editor:has(> .note-find-bar):has(> .note-editor__paste-error) {
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+.note-editor__paste-error button { flex: none; min-width: 36px; min-height: 36px; }
 .note-find-bar {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 9px;
-  font-size: 12px;
+  gap: 3px;
+  padding: 6px 10px;
+  font-size: 13px;
   color: var(--ink-2);
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--tt-toolbar-border-color);
 }
-.note-find-bar input {
+.note-find-bar__field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   flex: 1;
   min-width: 0;
-  max-width: 16em;
+  max-width: 24em;
+  min-height: 34px;
+  margin-inline-end: 5px;
+  padding-inline: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--paper-raised);
+  transition: border-color var(--motion-swap) var(--ease-standard), box-shadow var(--motion-swap) var(--ease-standard);
+}
+.note-find-bar__field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.note-find-bar__field svg { flex: none; }
+.note-find-bar__field input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  padding: 5px 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
   text-overflow: ellipsis;
   background: transparent;
-  padding: 4px;
   color: var(--ink-1);
 }
+/* The field draws a single ring around the icon, input and count. */
+.focus-shell .note-editor .note-find-bar .note-find-bar__field input:focus-visible {
+  outline: none !important;
+}
+.note-editor__surface[tabindex='-1']:focus-visible { outline-offset: -3px; }
+.note-find-bar__count {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.note-find-bar__count number-flow-react { color: var(--ink-1); font-weight: 600; }
 .note-find-bar button {
   display: grid;
   place-content: center;
-  border-radius: 6px;
-  width: 29px;
-  height: 29px;
-  cursor: pointer;
+  flex: none;
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
 }
-.note-find-bar button:hover {
+.note-find-bar button:enabled:hover {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 .note-find-bar button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
+  cursor: default;
+}
+@container note-editor (max-width: 440px) {
+  .note-find-bar { padding: 5px 6px; gap: 1px; }
+  .note-find-bar button { width: 40px; height: 40px; }
+  .note-find-bar__field { margin-inline-end: 3px; padding-inline: 7px; gap: 5px; }
+  .note-find-bar__field input { font-size: 16px; }
+}
+@container note-editor (max-width: 330px) {
+  .note-find-bar__field svg { display: none; }
 }
 .note-hit {
   background: color-mix(in srgb, #efa851 36%, transparent);
@@ -43,4 +92,13 @@
   background: color-mix(in srgb, #e79043 60%, transparent);
   outline: 1px solid var(--accent);
   scroll-margin-block: 22px;
+}
+@keyframes note-hit-arrive {
+  from { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+  to { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .note-editor .note-hit.is-current {
+    animation: note-hit-arrive var(--motion-glide) var(--ease-emphasized);
+  }
 }
