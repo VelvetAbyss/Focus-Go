@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db'
+import { dbService } from '../services/dbService'
 import { syncStateRepo } from '../sync/repository'
 import { resetRxdbSyncDatabase } from '../sync/rxdb'
 import { taskNoteLinksRepo } from './taskNoteLinksRepo'
@@ -146,6 +147,25 @@ describe('task trash', () => {
     await tasksRepo.remove(task.id)
     const restored = await tasksRepo.restoreFromTrash(task.id)
     expect(restored?.projectId).toBeUndefined()
+  })
+
+  it('rolls back guarded completion if handing off the recurrence fails', async () => {
+    const task = await tasksRepo.add({
+      title: 'Review', status: 'todo', priority: null, dueDate: '2026-12-25',
+      recurrence: { frequency: 'daily', interval: 1 },
+    })
+    const add = vi.spyOn(dbService.tasks, 'add').mockRejectedValueOnce(new Error('write failed'))
+    try {
+      await expect(tasksRepo.updateStatus(task.id, 'done', task.updatedAt)).rejects.toThrow('write failed')
+    } finally {
+      add.mockRestore()
+    }
+    expect(await db.tasks.get(task.id)).toEqual(task)
+    const done = await tasksRepo.updateStatus(task.id, 'done', task.updatedAt)
+    expect(done?.recurrenceNextId).toBeTruthy()
+    const undone = await tasksRepo.updateStatus(task.id, 'todo', done!.updatedAt)
+    expect(undone?.recurrence).toEqual(task.recurrence)
+    expect(await db.tasks.count()).toBe(1)
   })
 
   it('does not trash the untouched next occurrence taken back on reopen', async () => {

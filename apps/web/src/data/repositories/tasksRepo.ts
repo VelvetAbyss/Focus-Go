@@ -2,6 +2,7 @@ import { recordFirstSuccessfulUse } from '../../shared/metrics/anonymousCounts'
 import type { TaskItem, TaskNoteLink, TaskProgressEntry, TaskStatus } from '../models/types'
 import { db } from '../db'
 import { dbService, readScheduledTasks, withCurrentTask } from '../services/dbService'
+import { taskNoteLinksRepo } from './taskNoteLinksRepo'
 import { taskTrashRepo } from './taskTrashRepo'
 import { buildNextOccurrence } from '../../features/tasks/domain/taskRecurrence'
 import { isTaskClosed } from '../../features/tasks/domain/taskRules'
@@ -65,7 +66,6 @@ export const tasksRepo = {
     await dbService.tasks.remove(id)
     let links: TaskNoteLink[] = []
     try {
-      const { taskNoteLinksRepo } = await import('./taskNoteLinksRepo')
       links = await taskNoteLinksRepo.unlinkAllForTask(id)
     } catch (error) {
       console.error('[tasksRepo] unlinkAllForTask failed', id, error)
@@ -82,7 +82,6 @@ export const tasksRepo = {
     const projectGone = task.projectId ? !(await db.projects.get(task.projectId)) : false
     const restored = await dbService.tasks.update(projectGone ? { ...task, projectId: undefined } : task)
     if (links.length > 0) {
-      const { taskNoteLinksRepo } = await import('./taskNoteLinksRepo')
       await taskNoteLinksRepo.restoreLinks(links)
     }
     await taskTrashRepo.discard(task.id)
@@ -96,14 +95,14 @@ export const tasksRepo = {
   },
   /** Changes status and applies what the new status implies; returns the task as finally stored. */
   async updateStatus(id: string, status: TaskStatus, expectedUpdatedAt?: number) {
-    const updated = expectedUpdatedAt === undefined
-      ? await dbService.tasks.updateStatus(id, status)
-      : await withCurrentTask(id, 'edit', async current => {
-        if (current.updatedAt !== expectedUpdatedAt) return undefined
-        return dbService.tasks.updateStatus(id, status)
-      })
-    if (!updated) return updated
-    return applyStatusSideEffects(updated)
+    const apply = async () => {
+      const updated = await dbService.tasks.updateStatus(id, status)
+      return updated && applyStatusSideEffects(updated)
+    }
+    if (expectedUpdatedAt === undefined) return apply()
+    // Keep the version check, status and recurrence handoff in one transaction.
+    return withCurrentTask(id, 'status', async current =>
+      current.updatedAt === expectedUpdatedAt ? apply() : undefined)
   },
   listReminders() {
     return readScheduledTasks()

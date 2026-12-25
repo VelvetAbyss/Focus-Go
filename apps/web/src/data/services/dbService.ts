@@ -47,7 +47,7 @@ export const withDiarySnapshot = <T>(
 // capture and completion events. The legacy IPC adapter only offers list().
 export const withCurrentTask = async <T>(
   id: string,
-  source: 'edit' | 'reminder',
+  source: 'edit' | 'reminder' | 'status',
   apply: (task: TaskItem) => Promise<T>,
 ) => {
   if (api?.invokeDb) {
@@ -56,7 +56,9 @@ export const withCurrentTask = async <T>(
   }
   const account = getAuth()?.user?.id
   let recovering = false
-  const write = () => db.transaction('rw', [db.tasks, db.pendingSyncChanges, db.domainEvents, db.syncState], async () => {
+  // Reopening a recurring task may remove its untouched successor and note links.
+  const tables = [db.tasks, db.pendingSyncChanges, db.domainEvents, db.syncState]
+  const write = () => db.transaction('rw', source === 'status' ? [...tables, db.taskNoteLinks] : tables, async () => {
     if (account !== getAuth()?.user?.id) return
     // After an interrupted pull the durable row may still be the old one.
     const recovery = (await db.syncState.get('cloud-sync'))?.pendingRemoteApplies?.tasks
@@ -69,7 +71,7 @@ export const withCurrentTask = async <T>(
   })
   // Keep typing local-first, even with a slow network. Only defer user
   // edits if this exact row is already being replaced by a remote snapshot.
-  if (!account || source === 'edit') {
+  if (!account || source !== 'reminder') {
     const result = await write()
     if (!account || !recovering) return result
   }
