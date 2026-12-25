@@ -139,9 +139,10 @@ vi.mock('../../../shared/ui/toast/toast', async (importOriginal) => {
 
 import { tasksRepo } from '../../../data/repositories/tasksRepo'
 import { buildLunarEvents } from '../calendar.lunar'
+import { MemoryRouter } from 'react-router-dom'
 import CalendarPage from './CalendarPage'
 
-const renderCalendar = () => render(<CalendarPage />)
+const renderCalendar = () => render(<MemoryRouter><CalendarPage /></MemoryRouter>)
 
 describe('CalendarPage', () => {
   beforeEach(() => {
@@ -573,7 +574,8 @@ describe('CalendarPage', () => {
     finish(createTask({ title: 'Train' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled())
     expect(next).toHaveValue('Train')
-    expect(cells[6]).toHaveAttribute('aria-pressed', 'true')
+    expect(cells[6]).toHaveAttribute('aria-selected', 'true')
+    expect(cells[6].querySelector('.calendar-grid-day')).toHaveAttribute('aria-pressed', 'true')
     expect(tasksRepo.add).toHaveBeenCalledTimes(1)
   })
 
@@ -1082,7 +1084,8 @@ describe('CalendarPage', () => {
     const panel = view.container.querySelector('#calendar-day-panel') as HTMLElement
     expect(within(panel).getByText('Tokyo station to Kyoto')).toBeInTheDocument()
     fireEvent.click(within(panel).getByRole('button', { name: 'Next day' }))
-    expect(cell).toHaveAttribute('aria-pressed', 'false')
+    expect(cell).toHaveAttribute('aria-selected', 'false')
+    expect(cell.querySelector('.calendar-grid-day')).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('selected cell keeps stable visual class on click', async () => {

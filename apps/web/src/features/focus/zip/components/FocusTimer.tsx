@@ -31,6 +31,8 @@ import { setFocusTaskId, useFocusTask } from "../../focusTask";
 import ActiveIndicator from '../../../../shared/motion/ActiveIndicator'
 import { PRESSED_BUTTON } from '../../../../shared/motion/indicatorSelectors'
 import { AppNumber } from '../../../../shared/ui/AppNumber'
+import FocusDial from './FocusDial'
+import { FocusInk } from './FocusInk'
 import { FocusJourney } from './FocusJourney'
 import { DURATION, EASE } from '../../../../shared/motion/tokens'
 
@@ -153,16 +155,19 @@ function DurationPicker({
   value,
   onChange,
   onClose,
+  taskTitle,
   customDurationLabel,
   minLabel,
 }: {
   value: number;
   onChange: (v: number) => void;
   onClose: () => void;
+  taskTitle?: string;
   customDurationLabel: string;
   minLabel: string;
 }) {
   const presets = [15, 25, 30, 45, 60, 90];
+  const { language } = useI18n()
 
   return (
     <PopoverContent
@@ -172,9 +177,11 @@ function DurationPicker({
       collisionPadding={12}
       className="max-w-[calc(100vw-24px)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
     >
-      <p className="text-meta text-[var(--text-secondary)] uppercase tracking-[var(--tracking-caps)] mb-3">
+      <p className="flex flex-wrap justify-between gap-x-2 text-meta text-[var(--text-secondary)] uppercase tracking-[var(--tracking-caps)] mb-3">
         {customDurationLabel}
+        <span className="normal-case tracking-normal">{language === 'zh' ? '拨外圈 · 点表心返回' : 'Drag rim · tap center to exit'}</span>
       </p>
+      <FocusDial title={taskTitle} value={value} onChange={onChange} onClose={onClose} />
       <div className="flex items-center justify-center gap-3 mb-4">
         <motion.button
           whileTap={{ scale: 0.9 }}
@@ -388,10 +395,11 @@ export function FocusTimer({
   const { t, language } = useI18n()
   const { requireAuth } = useAuthGate()
   const { reduceMotion } = useMotionPreference()
-  const { state: timerState, start, pause, resume, reset, setDuration } = useSharedFocusTimer({ defaultDurationMinutes: 25 })
+  const { state: timerState, start, startForTask, pause, resume, reset, setDuration } = useSharedFocusTimer({ defaultDurationMinutes: 25 })
   // One setting with Settings › 体验 › 专注完成提示音.
   const { focusCompletionSoundEnabled: completionSound, setFocusCompletionSoundEnabled: setCompletionSound } = usePreferences();
   const focusTask = useFocusTask();
+  const [inkTask, setInkTask] = useState<string>()
   const [showDuration, setShowDuration] = useState(false);
   const [showBreathing, setShowBreathing] = useState(false);
   const breatheButton = useRef<HTMLButtonElement>(null);
@@ -442,7 +450,7 @@ export function FocusTimer({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, duration, starting, showBreathing, showDuration, showShortcuts, requireAuth]);
+  }, [status, duration, starting, showBreathing, showDuration, showShortcuts, requireAuth, focusTask, reduceMotion]);
 
   useVisibleInterval(() => {
     setQuoteIndex((prev) => (prev + 1) % quotes.length);
@@ -451,7 +459,10 @@ export function FocusTimer({
   const handleStart = async () => {
     if (starting) return;
     if (status === "idle" || status === "completed") {
-      requireAuth(() => { void start(duration) });
+      requireAuth(() => {
+        if (!focusTask || reduceMotion) { void start(duration); return }
+        void startForTask(duration).then(started => { if (started) setInkTask(focusTask.id) })
+      });
       return;
     }
     if (status === "running") {
@@ -461,10 +472,11 @@ export function FocusTimer({
     await resume();
   };
 
-  const handlePause = async () => pause();
+  const handlePause = async () => { setInkTask(undefined); await pause() };
   const handleResume = async () => resume();
 
   const handleReset = async () => {
+    setInkTask(undefined);
     await reset();
   };
 
@@ -643,9 +655,14 @@ export function FocusTimer({
         </motion.div>
 
         {focusTask ? (
-          <div className="mb-1 mt-2 flex max-w-[360px] items-center gap-1.5 rounded-full bg-[var(--paper-sunken)] py-1 pl-3 pr-1 text-label text-ink-2">
+          <div className="mb-1 mt-2 flex max-w-[min(360px,90%)] items-center gap-1.5 rounded-full bg-[var(--paper-sunken)] py-1 pl-3 pr-1 text-label text-ink-2">
             <span className="shrink-0 text-ink-3">{t("focus.task.label")}</span>
-            <span className="truncate font-medium text-ink-1">{focusTask.title}</span>
+            <button type="button" className="fg-linked-clock" disabled={modeLocked}
+              title={t("focus.customDuration")} aria-haspopup="dialog" aria-expanded={showDuration}
+              onClick={() => setShowDuration(true)}>
+              <span className="truncate font-medium">{focusTask.title}</span>
+              {!modeLocked && <small>{duration} {t("focus.minUnit")}</small>}
+            </button>
             <button
               type="button"
               className="ml-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-[var(--surface-hover)] hover:text-ink-1"
@@ -659,7 +676,12 @@ export function FocusTimer({
         ) : null}
 
         {/* Timer digits */}
-        <TimerDisplay time={timeLeft} />
+        <div className="fg-timer-morph">
+          <TimerDisplay time={timeLeft} />
+          {inkTask && focusTask?.id === inkTask && status === 'running' && (
+            <FocusInk title={focusTask.title} clock={formatTime(duration * 60)} onFinish={() => setInkTask(undefined)} />
+          )}
+        </div>
 
         <FocusJourney phase={status} progress={progress} />
 
@@ -756,6 +778,7 @@ export function FocusTimer({
               value={duration}
               onChange={(value) => void handleDurationChange(value)}
               onClose={() => setShowDuration(false)}
+              taskTitle={focusTask?.title}
               customDurationLabel={t("focus.customDuration")}
               minLabel={t("focus.minUnit")}
             />

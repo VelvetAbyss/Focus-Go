@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Calendar, Check, Archive } from 'lucide-react'
 import type { Habit } from '../../../data/models/types'
 import { HabitCalendar } from './HabitCalendar'
-import { todayDateKey } from '../model/dateKey'
+import { todayDateKey, shiftDateKey } from '../model/dateKey'
 import { useHabitsI18n } from '../habitsI18n'
 import { DURATION, EASE } from '../../../shared/motion/tokens'
 
@@ -21,18 +21,6 @@ type HabitCardProps = {
 const daysSinceCreated = (createdAt: number) => {
   const diff = Date.now() - createdAt
   return Math.max(1, Math.floor(diff / (1000 * 60 * 60 * 24)) + 1)
-}
-
-const getLast7Days = (): string[] => {
-  const days: string[] = []
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date()
-    d.setDate(d.getDate() - i)
-    days.push(
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
-    )
-  }
-  return days
 }
 
 export const HabitCard = ({
@@ -56,7 +44,8 @@ export const HabitCard = ({
     ? Math.min(100, Math.round((totalCompleted / daysSinceCreated(habit.createdAt)) * 100))
     : 0
 
-  const last7Days = useMemo(() => getLast7Days(), [])
+  const last7Days = useMemo(() => Array.from({ length: 7 }, (_, i) => shiftDateKey(today, i - 6)), [today])
+  const doneDays = useMemo(() => new Set(completedDates), [completedDates])
   // The habit's own colour is identity only: a 2px bar (DESIGN.md › Color = state).
   const accentColor = habit.color || 'var(--ink-4)'
 
@@ -109,21 +98,29 @@ export const HabitCard = ({
         {/* Last 7 days (DESIGN.md › Habit history): a done day is an ink dot, a
             missed day is bare paper with a hairline ring, today is the pen. */}
         <div className="habit-card-design__week" hidden={showCalendar}>
-          {last7Days.map((dateKey) => {
-            const done = completedDates.includes(dateKey)
+          {last7Days.map((dateKey, index) => {
+            const done = doneDays.has(dateKey)
             const isToday = dateKey === today
             const dayNum = parseInt(dateKey.split('-')[2], 10)
             return (
-              <div key={dateKey} className="habit-card-design__week-col">
-                <div className="habit-card-design__week-num" data-today={isToday ? 'true' : undefined}>
+              <button key={dateKey} type="button" className="habit-card-design__week-col"
+                aria-label={dateKey} aria-pressed={done} aria-current={isToday ? 'date' : undefined}
+                title={dateKey} aria-busy={pending === dateKey} disabled={!!pending}
+                onClick={() => void toggleDay(dateKey, isToday ? onToggleToday : () => onToggleDate(dateKey))}
+              >
+                <span className="habit-card-design__week-num" data-today={isToday ? 'true' : undefined}>
                   {dayNum}
-                </div>
-                <div
+                </span>
+                {index > 0 && (
+                  <span aria-hidden="true" className="habit-bridge"
+                    data-joined={done && doneDays.has(last7Days[index - 1])} />
+                )}
+                <span
                   className="habit-card-design__week-dot"
                   data-state={done ? 'done' : 'missed'}
                   data-today={isToday ? 'true' : undefined}
                 />
-              </div>
+              </button>
             )
           })}
         </div>
@@ -200,6 +197,11 @@ export const HabitCard = ({
             <Calendar size={14} />
           </motion.span>
           {showCalendar ? i18n.hideCalendar : i18n.showCalendar}
+          {!showCalendar && (
+            <span className="habit-week-streak" aria-live="polite">
+              {i18n.streak} <AppNumber value={streak} />
+            </span>
+          )}
         </button>
 
         {/* Calendar expand */}

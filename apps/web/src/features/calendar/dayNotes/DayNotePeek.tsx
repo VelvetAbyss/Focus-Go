@@ -6,7 +6,7 @@ import './dayNotes.css'
 
 export type DayNotePeekAnchor = {
   dateKey: string
-  cell: HTMLButtonElement
+  cell: HTMLElement
 }
 
 type DayNotePeekProps = {

@@ -48,8 +48,11 @@ export const tasksRepo = {
   },
   // A drawer can stay open across syncs. Apply only what the user edited
   // to the latest row, never an upsert of the snapshot they originally saw.
-  async updateFields(id: string, patch: Partial<TaskItem>) {
-    const saved = await withCurrentTask(id, 'edit', current => dbService.tasks.update({ ...current, ...patch, id }))
+  async updateFields(id: string, patch: Partial<TaskItem>, expectedUpdatedAt?: number) {
+    const saved = await withCurrentTask(id, 'edit', current => {
+      if (expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) throw new Error('Task has changed')
+      return dbService.tasks.update({ ...current, ...patch, id })
+    })
     if (!saved) throw new Error('Task no longer available for editing')
     return saved
   },
@@ -92,8 +95,13 @@ export const tasksRepo = {
     return tasksRepo.restore(entry.task, entry.links)
   },
   /** Changes status and applies what the new status implies; returns the task as finally stored. */
-  async updateStatus(id: string, status: TaskStatus) {
-    const updated = await dbService.tasks.updateStatus(id, status)
+  async updateStatus(id: string, status: TaskStatus, expectedUpdatedAt?: number) {
+    const updated = expectedUpdatedAt === undefined
+      ? await dbService.tasks.updateStatus(id, status)
+      : await withCurrentTask(id, 'edit', async current => {
+        if (current.updatedAt !== expectedUpdatedAt) return undefined
+        return dbService.tasks.updateStatus(id, status)
+      })
     if (!updated) return updated
     return applyStatusSideEffects(updated)
   },

@@ -16,11 +16,14 @@ import { tasksRepo } from '../../data/repositories/tasksRepo'
 import { projectsRepo } from '../../data/repositories/projectsRepo'
 import type { ProjectItem } from '../../data/models/types'
 import type { TaskItem, TaskPriority, TaskStatus } from './tasks.types'
+import FollowUpDialog from './components/FollowUpDialog'
+import ShiftTasks from './components/ShiftTasks'
 import TaskDrawer from './TaskDrawer'
 import Card from '../../shared/ui/Card'
 import Dialog from '../../shared/ui/Dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '../../shared/ui/popover'
 import TaskCard from './components/TaskCard'
+import type { BatchItem } from './components/TaskPastePreview'
 import TaskAddComposer, { type TaskAddComposerHandle } from './components/TaskAddComposer'
 import TasksAnalyticsView from './components/TasksAnalyticsView'
 import TaskListView from './components/TaskListView'
@@ -442,6 +445,8 @@ const TasksBoard = ({
     })
     return counts
   }, [projectFilterBaseTasks])
+  const [followUp,setFollowUp] = useState<{who:string; tasks:TaskItem[]}>()
+  const [shift, setShift] = useState<TaskItem[]>([])
   const selectedCount = selectedTaskIds.size
 
   // Every tag in use, once (case-insensitive), in the spelling first seen. Feeds both the
@@ -586,11 +591,11 @@ const TasksBoard = ({
     })
   }, [t, toast])
 
-  const handleAddTask = useCallback(async (rawTitle: string, attachments?: TaskItem['attachments'], selectedProjectId?: string) => {
+  const handleAddTask = useCallback(async (rawTitle: string, attachments?: TaskItem['attachments'], selectedProjectId?: string, batch?: BatchItem) => {
     const fallbackProjectId = scope.kind === 'project'
       ? scope.projectId
       : selectedProjectId ?? (projectFilterIds.size === 1 ? [...projectFilterIds][0] : undefined)
-    const parsed = await parseQuickAddTaskInput(rawTitle, { projects, fallbackProjectId })
+    const parsed = batch?.parsed ?? await parseQuickAddTaskInput(rawTitle, { projects, fallbackProjectId })
     const created = await createTask({
       title: parsed.title,
       status: parsed.waitingOn
@@ -604,10 +609,10 @@ const TasksBoard = ({
       reminderAt: parsed.reminderAt,
       recurrence: parsed.recurrence,
       tags: parsed.tags,
-      subtasks: [],
+      subtasks: batch?.subtasks ?? [],
       attachments,
     })
-    emitTasksChanged('tasks-board:create')
+    if (!batch) emitTasksChanged('tasks-board:create')
     setTasks((prev) => [created, ...prev])
     return true
   }, [activeStatus, effectiveGroupBy, projectFilterIds, projects, scope, topView])
@@ -745,6 +750,7 @@ const TasksBoard = ({
     if (activeStatus === 'waiting') {
       return groupWaitingByCounterpart(filteredTasks, (task) => getTaskWaitingDays(task) ?? 0).map((group) => ({
         id: `waiting:${group.key}`,
+        who:group.who,
         // How long only once it has been a day; a fresh wait is just the name.
         title: !group.who ? t('tasks.waiting.noOne') : group.longest > 0 ? t('tasks.waiting.groupTitle', { who: group.who, n: group.longest }) : group.who,
         color: 'var(--pencil)',
@@ -970,6 +976,11 @@ const TasksBoard = ({
                           <span className="tasks-fg__project-dot" style={{ background: section.color }} aria-hidden />
                           <h3>{section.title}</h3>
                           <span>{section.tasks.length}</span>
+                          {'who' in section && typeof section.who==='string' && section.who && section.tasks.length>1 ?
+                            <button type="button" className="task-inline-action" onClick={()=>{
+                              const name=section.who
+                              if(typeof name==='string')requireAuth(()=>setFollowUp({who:name,tasks:section.tasks}))
+                            }}>{language==='zh'?'合并跟进':'Follow up together'}</button> : null}
                         </header>
                       ) : null}
                       {overdueCollapsed ? null : (
@@ -1242,6 +1253,7 @@ const TasksBoard = ({
                         </SelectContent>
                       </ShadcnSelect>
                     </div>
+                    <button type="button" className="tasks-fg__bulk-btn text-xs px-2 py-1" disabled={!selectedCount} onClick={() => requireAuth(() => setShift(tasks.filter(task => selectedTaskIds.has(task.id))))}>{language === 'zh' ? '整体改期' : 'Reschedule'}</button>
                     <button type="button" aria-label={t('tasks.markDone')} className="tasks-fg__bulk-btn inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-[var(--text-primary)]" onClick={() => void handleBulkMarkDone()} disabled={selectedCount === 0}>
                       <CheckSquare className="size-3.5" />
                       {t('tasks.markDone').split(' ').pop()}
@@ -1307,12 +1319,12 @@ const TasksBoard = ({
         <div className="flex flex-col">
           <TaskAddComposer
             ref={composerRef}
-            onSubmit={(title, attachments, projectId) => {
+            onSubmit={(title, attachments, projectId, batch) => {
               if (isGated) {
                 requireAuth(() => undefined)
                 return Promise.resolve(false)
               }
-              return handleAddTask(title, attachments, projectId)
+              return handleAddTask(title, attachments, projectId, batch)
             }}
             hero
             placeholder={topView === 'today' ? t('tasks.today.addPlaceholder') : undefined}
@@ -1353,6 +1365,8 @@ const TasksBoard = ({
         onRequestDelete={setDeleteTarget}
       />
 
+      {followUp && <FollowUpDialog {...followUp} projectById={projectById} close={()=>setFollowUp(undefined)}/>}
+      {shift.length > 0 && <ShiftTasks tasks={shift} allTasks={tasks} close={() => setShift([])} />}
       <Dialog open={Boolean(deleteTarget)} title={t('tasks.deleteTitle')} onClose={() => setDeleteTarget(null)}>
         <div className="dialog__body">
           <p>{t('tasks.deleteConfirm', { title: deleteTarget?.title ?? '' })}</p>

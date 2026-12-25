@@ -1,0 +1,257 @@
+.life-library-cover.reading-binding {
+  width: clamp(134px, 16vw, 208px);
+  aspect-ratio: 1.33;
+  overflow: visible;
+  box-shadow: none;
+  perspective: 900px;
+  position: relative;
+  align-self: center;
+}
+.reading-volume {
+  position: absolute;
+  inset: 0 25%;
+  transform: rotateZ(-3deg) rotateX(10deg) translateX(50%) scale(0.91);
+  transform-style: preserve-3d;
+}
+.reading-leaf,
+.reading-paper,
+.reading-jacket,
+.reading-endpaper {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px 6px 6px 2px;
+}
+.reading-paper,
+.reading-endpaper {
+  background: linear-gradient(92deg, #c8b593, #f3e5c9 5%, #fffaeb 23%, #f9efd6);
+  color: #655941;
+  box-shadow:
+    0 2px #d4c3a1,
+    1px 4px #907755,
+    0 7px 14px #38281338;
+}
+.reading-paper:before,
+.reading-paper:after {
+  content: '';
+  position: absolute;
+  inset: 14% 22% 58% 14%;
+  background: repeating-linear-gradient(transparent 0 15%, #887a5b59 15% 18%, transparent 18% 20%);
+}
+.reading-paper:after {
+  inset: 48% 22% 26% 14%;
+  clip-path: polygon(0 0, 100% 0, 100% 75%, 65% 75%, 65% 100%, 0 100%);
+}
+.reading-paper span {
+  position: absolute;
+  bottom: 7%;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font:
+    500 12px Georgia,
+    serif;
+}
+.reading-paper i {
+  position: absolute;
+  right: 10%;
+  top: -2%;
+  width: 9%;
+  background: #b15032;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 91%, 0 100%);
+}
+.reading-leaf {
+  transform-origin: left;
+  transform: rotateY(-173deg);
+  transform-style: preserve-3d;
+}
+.reading-endpaper,
+.reading-jacket {
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.reading-jacket {
+  transform: translateZ(1px);
+  background: var(--paper-raised);
+  box-shadow: inset 2px 0 3px #0002;
+}
+.reading-jacket .life-book-cover[data-large] {
+  padding: 7px 6px 7px 12px;
+  font-size: clamp(11px, 1.1vw, 15px);
+}
+.reading-endpaper {
+  transform: rotateY(180deg);
+  display: grid;
+  place-items: center;
+  background: linear-gradient(268deg, #bba98a, #eee2c7 9%, #fbf4e4 25%);
+  border-radius: 5px 0 0 5px;
+}
+.reading-endpaper svg {
+  width: 78%;
+}
+.reading-binding[data-shelf='finished'] .reading-volume {
+  transform: translateY(9%) scale(0.79);
+}
+.reading-binding[data-shelf='finished'] .reading-leaf {
+  transform: rotateY(0);
+}
+.reading-shelf {
+  position: absolute;
+  inset: 0 0 -1%;
+  display: flex;
+  align-items: end;
+  gap: 2%;
+  border-bottom: 5px solid #946341;
+  opacity: 0;
+  transform: translateY(12px);
+}
+.reading-shelf i {
+  width: 12%;
+  height: 78%;
+  background: linear-gradient(90deg, #0002, #fff1 25%, transparent 50%), #a35339;
+  border-radius: 3px 3px 1px 1px;
+}
+.reading-shelf i::before {
+  display: block;
+  content: '';
+  height: 15%;
+  border-bottom: 4px double #ffe6b488;
+}
+.reading-shelf i:nth-child(2) {
+  height: 63%;
+  background-color: #c78f4c;
+  margin-right: auto;
+}
+.reading-shelf i:nth-child(3) {
+  height: 87%;
+  background-color: #385e61;
+}
+.reading-shelf i:nth-child(4) {
+  height: 72%;
+  background-color: #5f5157;
+}
+.reading-binding[data-shelf='finished'] .reading-shelf {
+  opacity: 1;
+  transform: none;
+}
+.reading-binding[data-shelf='want-to-read'] .reading-volume {
+  transform: rotateZ(-3deg);
+}
+.reading-binding[data-shelf='want-to-read'] .reading-leaf {
+  transform: rotateY(0);
+}
+.reading-binding:not([data-shelf='reading']) .reading-paper i {
+  visibility: hidden;
+}
+.life-library-filters button:last-child {
+  position: relative;
+}
+.reading-arrival {
+  display: none;
+}
+@media (max-width: 700px), (max-height: 520px) {
+  .life-library-cover.reading-binding {
+    width: clamp(87px, 27vw, 126px);
+  }
+  .reading-jacket .life-book-cover[data-large] {
+    font-size: 11px;
+  }
+  .reading-paper span {
+    font-size: 9px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) {
+    & .reading-paper i {
+      transition: height 0.16s ease-out;
+    }
+    & .reading-volume {
+      transition: transform 0.46s cubic-bezier(0.18, 0.76, 0.21, 1);
+    }
+    & .reading-leaf {
+      transition: transform 0.6s cubic-bezier(0.41, 0.15, 0.25, 1) 0.22s;
+    }
+    & .reading-shelf {
+      transition:
+        opacity 0.2s,
+        transform 0.3s ease-out;
+    }
+    & [data-shelf='finished'] .reading-volume {
+      transition-delay: 0.39s;
+    }
+    & [data-shelf='finished'] .reading-leaf {
+      transition-delay: 0s;
+    }
+    & [data-shelf='finished'] .reading-shelf {
+      transition-delay: 0.46s;
+    }
+    & .life-library-filters .reading-arrival {
+      display: grid;
+      place-items: center;
+      position: absolute;
+      pointer-events: none;
+      bottom: 12%;
+      left: 50%;
+      width: 32px;
+      height: 45px;
+      overflow: hidden;
+      border-radius: 1px 4px 4px 1px;
+      background: #295a50;
+      color: #ffe7b8;
+      box-shadow: 0 4px 9px #0002;
+      animation: book-settle 0.85s ease-in-out both;
+      z-index: 1;
+    }
+    & .reading-arrival img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+}
+@keyframes book-settle {
+  0% {
+    opacity: 0;
+    transform: translate(38px, -16px) perspective(160px) rotateY(-80deg);
+  }
+  33%,
+  55% {
+    opacity: 1;
+    transform: translate(-50%, -18px) perspective(160px) rotateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.32);
+  }
+}
+.reading-jacket .life-book-cover[data-large]:not(:has(img:not([hidden]))) {
+  background: linear-gradient(90deg, #173d39 0 6%, #397066 7% 9%, #27554c 10%);
+  color: #ffeaca;
+  box-shadow:
+    inset 0 0 0 2px #25473f,
+    inset 0 0 0 3px #efd59680;
+  padding-bottom: 39%;
+}
+.reading-jacket .life-book-cover[data-large] span {
+  -webkit-line-clamp: 3;
+}
+.reading-jacket .life-book-cover[data-large]:not(:has(img:not([hidden])))::after {
+  content: '';
+  position: absolute;
+  width: 46%;
+  aspect-ratio: 1;
+  bottom: 11%;
+  left: 30%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 65% 30%, #be583b 0 16%, transparent 17%),
+    linear-gradient(155deg, transparent 0 51%, #50746a 52% 66%, #173e39 67%),
+    linear-gradient(35deg, #86a696 0 46%, #e8d091 47%);
+}
+.reading-endpaper img {
+  position: absolute;
+  inset: 4%;
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+}

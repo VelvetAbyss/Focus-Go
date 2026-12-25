@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import TaskPastePreview, { type BatchItem } from './TaskPastePreview'
 import { Paperclip, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -21,7 +22,7 @@ export type TaskAddComposerHandle = {
 }
 
 type TaskAddComposerProps = {
-  onSubmit: (title: string, attachments?: TaskAttachment[], projectId?: string) => Promise<boolean> | boolean
+  onSubmit: (title: string, attachments?: TaskAttachment[], projectId?: string, batch?: BatchItem) => Promise<boolean> | boolean
   compact?: boolean
   plain?: boolean
   hero?: boolean
@@ -72,6 +73,7 @@ const TaskAddComposer = forwardRef<TaskAddComposerHandle, TaskAddComposerProps>(
   const { t } = useI18n()
   const toast = useToast()
   const [title, setTitle] = useState('')
+  const [paste, setPaste] = useState('')
   const [inputShaking, setInputShaking] = useState(false)
   const [isFocused, setIsFocused] = useState(false)
   const [phase, setPhase] = useState<HeroPhase>(hero ? 'idle' : 'discovered')
@@ -162,12 +164,18 @@ const TaskAddComposer = forwardRef<TaskAddComposerHandle, TaskAddComposerProps>(
   const handlePaste = useCallback(
     (event: React.ClipboardEvent<HTMLFormElement>) => {
       if (!attachmentsEnabled) return
+      const text = event.clipboardData?.getData?.('text/plain') ?? ''
+      if (event.target === inputRef.current && !title.trim() && !attachments.length && !isProcessing && text.split(/\r?\n/).filter(s => s.trim()).length > 1) {
+        event.preventDefault()
+        setPaste(text)
+        return
+      }
       const files = getPastedImageFiles(event.nativeEvent)
-      if (files.length === 0) return
+      if (!files.length) return
       event.preventDefault()
       void ingestFiles(files)
     },
-    [attachmentsEnabled, ingestFiles],
+    [attachmentsEnabled, ingestFiles, attachments.length, title, isProcessing],
   )
 
   const handleDragEnter = (event: React.DragEvent<HTMLFormElement>) => {
@@ -287,6 +295,7 @@ const TaskAddComposer = forwardRef<TaskAddComposerHandle, TaskAddComposerProps>(
   const selectedProject = selectedProjectId ? projects.find((project) => project.id === selectedProjectId) : undefined
 
   return (
+    <>
     <form
       className={cn(
         'tasks-fg__composer mt-4 rounded-[var(--radius-lg)] border border-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] bg-transparent p-3 shadow-none backdrop-blur-none transition-all duration-300',
@@ -491,6 +500,11 @@ const TaskAddComposer = forwardRef<TaskAddComposerHandle, TaskAddComposerProps>(
         </p>
       ) : null}
     </form>
+    {paste && <TaskPastePreview source={paste} projects={projects} projectId={selectedProjectId}
+      onAdd={(raw, batch) => onSubmit(raw, undefined, selectedProjectId, batch)}
+      onClose={single => { setPaste(''); if (single) setTitle(single); requestAnimationFrame(() => inputRef.current?.focus()) }}
+    />}
+    </>
   )
 })
 

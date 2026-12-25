@@ -1,0 +1,96 @@
+.task-ops__shift,
+.task-ops .task-ops__shift label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-ops__shift {
+  justify-content: space-between;
+}
+.task-ops .task-ops__shift input[type='number'] {
+  width: 82px;
+  margin-top: 0;
+}
+.task-ops__rows .task-ops__warning {
+  color: var(--warning, #b66618);
+  font-weight: 550;
+}
+.task-ops {
+  display: grid;
+  gap: 14px;
+  color: var(--text-primary);
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-ops textarea,
+.task-ops select,
+.task-ops input:not([type='checkbox']) {
+  display: block;
+  font: inherit;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  background: var(--bg-elevated);
+  color: inherit;
+  max-width: 100%;
+  margin-top: 6px;
+}
+.task-ops textarea {
+  width: 100%;
+  line-height: 1.65;
+  resize: vertical;
+}
+.task-ops__rows {
+  max-height: 32dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.task-ops__rows > div,
+.task-ops__rows > label {
+  display: block;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.task-ops__rows small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.task-ops__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+.task-ops button,
+.task-inline-action {
+  border-radius: var(--radius-sm, 8px);
+  padding: 7px 11px;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-primary);
+}
+.task-ops .is-primary {
+  background: var(--cta-bg, var(--text-primary));
+  color: var(--cta-fg, var(--bg-elevated));
+}
+.task-ops button:disabled,
+.task-inline-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.task-ops button:focus-visible,
+.task-inline-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.task-ops [role='alert'] {
+  color: var(--danger, var(--text-primary));
+}

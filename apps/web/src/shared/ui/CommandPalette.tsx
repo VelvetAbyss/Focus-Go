@@ -39,6 +39,7 @@ import { projectsRepo } from '../../data/repositories/projectsRepo'
 import { createTaskFromQuickInput } from '../../features/tasks/application/taskActions'
 import { requestOpen } from '../navigation/openRequest'
 import { appIntlLocale } from '../i18n/format'
+import CommandTaskActions from './CommandTaskActions'
 import { searchDocs, type SearchDoc, type SearchKind } from './commandSearch'
 import { buildDiaryEntryRoute, buildNoteDetailRoute, buildTaskDetailRoute, buildTripDetailRoute, ROUTES } from '../../app/routes/routes'
 import { emitTasksChanged } from '../../features/tasks/taskSync'
@@ -114,8 +115,9 @@ const loadSearchDocs = async (untitled: string, crmInstalled: boolean) => {
     ...tasks.map((task): SearchDoc => ({
       kind: 'task',
       id: task.id,
+      task,
       title: task.title,
-      body: [task.description, task.progressNote, ...task.subtasks.map((item) => item.title), ...task.tags].filter(Boolean).join(' '),
+      body: [task.description, task.progressNote, task.waitingOn, ...task.subtasks.map((item) => item.title), ...task.tags].filter(Boolean).join(' '),
       closed: task.status === 'done' || task.status === 'dropped',
       updatedAt: task.updatedAt,
     })),
@@ -173,11 +175,12 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
 }
 
 const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>) => {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const { isGated, requireAuth } = useAuthGate()
   const { catalog } = useLabs()
   const crmInstalled = catalog.some(f => f.featureKey === 'crm' && f.state === 'installed')
   const navigate = useNavigate()
+  const [activeResult, setActiveResult] = useState('')
   const [query, setQuery] = useState('')
   const tripCtx = useTripCommandContext()
   const [trips, setTrips] = useState<TripRecord[]>([])
@@ -258,6 +261,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
   const trimmed = query.trim()
   const needle = trimmed.toLowerCase()
   const hits = useMemo(() => searchDocs(searchIndex, trimmed), [searchIndex, trimmed])
+  const taskHit = hits.find(hit=>hit.kind==='task' && 'task:'+hit.id===activeResult && !hit.closed)?.task
   const recentDocs = useMemo(() => resolveRecentCommandTargets(recentTargets, searchIndex), [recentTargets, searchIndex])
 
   // Filtering is done here, not by cmdk, so content results keep their ranking and come first.
@@ -284,7 +288,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
             if (event.isComposing || event.keyCode === 229) event.preventDefault()
           }}>
           <Dialog.Title className="sr-only">{t('commandPalette.aria')}</Dialog.Title>
-          <Command className="command-palette__panel" label={t('commandPalette.aria')} shouldFilter={false} loop>
+          <Command disablePointerSelection={hits.some(hit=>!!hit.task && !hit.closed)} value={activeResult} onValueChange={setActiveResult} className="command-palette__panel" label={t('commandPalette.aria')} shouldFilter={false} loop>
             <div className="command-palette__input-row">
               <Search size={19} aria-hidden="true" />
               <Command.Input
@@ -296,6 +300,10 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                   if (event.key !== 'Enter') return
                   if (event.nativeEvent.isComposing || event.keyCode === 229) event.stopPropagation()
                   else if (event.repeat || (trimmed && loadState === 'loading')) {
+                    // The selected day's command is local to this trip. It doesn't depend on the search index.
+                    const day = !event.repeat && tripCtx?.trip.itinerary.find(item =>
+                      activeResult === `add:${item.day}` && t('commandPalette.addActivity', { n: item.day }).toLowerCase() === needle)
+                    if (day) return
                     event.preventDefault()
                     event.stopPropagation()
                   }
@@ -335,8 +343,8 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                     {groupHits.map((hit) => {
                       const Icon = kind === 'task' ? (hit.closed ? CircleCheck : Circle) : kind === 'note' ? FileText : kind === 'diary' ? NotebookPen : kind === 'customer' ? Users : FolderKanban
                       return (
+                        <div className="command-hit" key={`${kind}:${hit.id}`}>
                         <Command.Item
-                          key={`${kind}:${hit.id}`}
                           value={`${kind}:${hit.id}`}
                           className={`command-palette__item command-palette__item--result${hit.closed ? ' is-closed' : ''}`}
                           onSelect={() => run(() => openHit(hit))}
@@ -345,6 +353,9 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                           <span>{hit.title}</span>
                           {hit.snippet ? <strong>{hit.snippet}</strong> : null}
                         </Command.Item>
+                        {hit.task && !hit.closed && <button type="button" aria-label={(language==='zh'?'任务操作 · ':'Actions · ')+hit.title}
+                          aria-pressed={activeResult==='task:'+hit.id} onClick={()=>setActiveResult('task:'+hit.id)}>•••</button>}
+                        </div>
                       )
                     })}
                   </Command.Group>
@@ -382,7 +393,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                     {tripCtx.trip.itinerary.filter((day) => matches(`${t('commandPalette.addActivity', { n: day.day })} ${day.label} day ${day.day}`)).map((day) => (
                       <Command.Item
                         key={`add:${day.day}`}
-                        value={`${t('commandPalette.addActivity', { n: day.day })} Add activity to Day ${day.day} ${day.label}`}
+                        value={`add:${day.day}`}
                         className="command-palette__item"
                         onSelect={() => run(() => tripCtx.addActivity(day.day))}
                       >
@@ -471,6 +482,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                 </Command.Item>
               )}
             </Command.List>
+            {taskHit && <CommandTaskActions key={taskHit.id} task={taskHit} close={()=>onOpenChange(false)}/>}
             <div className="command-palette__footer" aria-hidden="true">
               <span><kbd>↑</kbd><kbd>↓</kbd>{t('commandPalette.choose')}</span>
               <span><kbd>↵</kbd>{t('commandPalette.confirm')}</span>

@@ -77,5 +77,18 @@ export const withCurrentTask = async <T>(
   return runBetweenSyncCycles(write)
 }
 
+// A linked project move must either move every selected date or leave the whole group alone.
+export const withTaskSchedule = async <T>(work: (pending: ReadonlySet<string>) => Promise<T>): Promise<T> => {
+  if (api?.invokeDb) throw Error('Atomic task updates unavailable')
+  const account = getAuth()?.user?.id
+  return db.transaction('rw', [db.tasks, db.pendingSyncChanges, db.domainEvents, db.syncState], async () => {
+    const pending = (await db.syncState.get('cloud-sync'))?.pendingRemoteApplies?.tasks
+    if (account !== getAuth()?.user?.id) throw Error('Account changed')
+    const result = await work(new Set(pending?.ids ?? []))
+    if (account !== getAuth()?.user?.id) throw Error('Account changed')
+    return result
+  })
+}
+
 export const readScheduledTasks = (): Promise<TaskItem[]> =>
   api?.invokeDb ? dbService.tasks.list() : db.tasks.orderBy('reminderAt').toArray()

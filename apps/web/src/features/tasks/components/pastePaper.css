@@ -1,0 +1,139 @@
+.task-ops .task-papers {
+  position: relative;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--paper-sunken);
+}
+.task-ops .task-papers:empty {
+  padding: 0;
+}
+.task-papers > .task-paper {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px 10px 37px;
+  background: var(--paper-raised);
+  overflow: hidden;
+}
+.task-papers > .task-paper + .task-paper {
+  margin-top: 6px;
+}
+.task-paper::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 14px;
+  width: 14px;
+  height: 14px;
+  border: 1.5px dashed var(--accent);
+  border-radius: 50%;
+}
+.task-paper strong {
+  display: block;
+  font-weight: 550;
+}
+.task-paper small {
+  margin-top: 2px;
+}
+.task-paper small:empty,
+.task-paper__source {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .task-papers[data-splitting] {
+    --reveal: paper-arrive 435ms cubic-bezier(0.2, 0.75, 0.22, 1) var(--lag, 0ms) backwards;
+    --token: paper-sort 470ms cubic-bezier(0.23, 0.69, 0.24, 1) var(--lag, 0ms) backwards;
+    --scan: paper-scan 420ms ease-out var(--lag, 0ms) both;
+    --show-source: block;
+  }
+  .task-paper:nth-child(2) {
+    --lag: 58ms;
+  }
+  .task-paper:nth-child(3) {
+    --lag: 116ms;
+  }
+  .task-paper:nth-child(4) {
+    --lag: 163ms;
+  }
+  .task-paper:nth-child(5) {
+    --lag: 194ms;
+  }
+  .task-paper:nth-child(6) {
+    --lag: 216ms;
+  }
+  html:not([data-motion='reduce']) .task-papers[data-splitting] .task-paper:nth-child(-n + 6) {
+    animation: paper-release 500ms cubic-bezier(0.21, 0.75, 0.21, 1) var(--lag, 0ms) backwards;
+  }
+  .task-papers[data-splitting] .task-paper:nth-child(-n + 6) :is(strong, small),
+  .task-papers[data-splitting] .task-paper:nth-child(-n + 6)::before {
+    animation: var(--reveal, none);
+  }
+  .task-papers[data-splitting] .task-paper:nth-child(-n + 6) small {
+    animation: var(--token, none);
+  }
+  .task-paper__source {
+    display: var(--show-source, none);
+    position: absolute;
+    inset: 0;
+    padding: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+    pointer-events: none;
+    border-bottom: 1px dashed var(--ink-3);
+    opacity: 0;
+    animation: var(--scan, none);
+  }
+  html:not([data-motion='reduce']) .task-paper__source::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(transparent 66%, var(--accent-wash) 98%, var(--accent) 100%);
+    animation: paper-sweep 290ms var(--lag, 0ms) ease-out both;
+  }
+  @keyframes paper-sweep {
+    from {
+      transform: translateY(-100%);
+    }
+    to {
+      transform: translateY(6%);
+    }
+  }
+  @keyframes paper-scan {
+    0%,
+    30% {
+      opacity: 1;
+    }
+    65%,
+    100% {
+      opacity: 0;
+      transform: translateY(-7px);
+    }
+  }
+  @keyframes paper-release {
+    0%,
+    24% {
+      border-radius: 0;
+      border-color: transparent;
+      transform: scaleY(1.1);
+    }
+    56% {
+      transform: translateY(-3px) rotate(-0.35deg);
+    }
+  }
+  @keyframes paper-arrive {
+    0%,
+    36% {
+      opacity: 0;
+      transform: translateX(16px);
+    }
+  }
+  @keyframes paper-sort {
+    0%,
+    43% {
+      opacity: 0;
+      transform: translate(-12px, -12px);
+    }
+  }
+}

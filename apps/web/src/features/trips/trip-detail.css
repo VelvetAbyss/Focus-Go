@@ -285,3 +285,49 @@
     transition: scale var(--motion-glide) var(--ease-emphasized), background-color var(--motion-swap) var(--ease-standard);
   }
 }
+
+/* Horizontal time remains proportional when the vertical rail has to grow for labels. */
+.trip-time-block .trip-time-overlap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--tone-urgent);
+  font-weight: 550;
+}
+.trip-time-block .trip-time-scale {
+  position: relative;
+  display: block;
+  flex: 0 0 100%;
+  height: 8px;
+  margin: 5px 0 1px;
+  background: color-mix(in srgb, var(--ink-2) 8%,transparent);
+  border-radius: 4px;
+}
+.trip-time-length, .trip-time-hatch {
+  position: absolute;
+  inset-block: 0;
+  min-width: 2px;
+  border-radius: inherit;
+}
+.trip-time-length {
+  background: color-mix(in srgb, var(--ink-2) 66%,transparent);
+  overflow: hidden;
+  transform-origin: left center;
+}
+.trip-time-length[data-estimated=true] {
+  background: transparent;
+  border: 1px dashed var(--ink-2);
+}
+.trip-time-hatch {
+  background: repeating-linear-gradient(120deg, var(--tone-urgent) 0 3px, var(--paper-raised) 3px 5px);
+  border-radius: 0;
+}
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion='reduce']) .trip-time-length {
+    animation: trip-length-enter 420ms cubic-bezier(.17,.76,.28,1) 45ms backwards;
+  }
+  html:not([data-motion='reduce']) .trip-time-hatch {
+    animation: trip-hatch-enter 200ms ease-out 260ms backwards;
+  }
+  @keyframes trip-length-enter {from{transform:scaleX(.05)}}
+  @keyframes trip-hatch-enter {from{opacity:0}}
+}

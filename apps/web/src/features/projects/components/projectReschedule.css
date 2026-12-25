@@ -1,0 +1,240 @@
+.dialog__panel.pd-plan-panel {
+  width: min(670px, 94vw);
+  max-height: 88dvh;
+}
+.pd-plan-panel .dialog__content {
+  padding: 16px 22px 18px;
+  overflow: auto;
+}
+.pd-plan {
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-1);
+}
+.pd-plan :is(.pd-plan-controls, .pd-plan-inputs, .pd-plan-result, label, .pd-plan-dates, .pd-plan-submit) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pd-plan-inputs {
+  justify-content: space-between;
+}
+.pd-plan .pd-plan-inputs label,
+.pd-plan .pd-plan-row label {
+  flex-direction: row;
+  font: inherit;
+}
+.pd-plan :is(select, input[type='number'], button, a) {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: var(--bg-elevated);
+  max-width: 100%;
+}
+.pd-plan select,
+.pd-plan button,
+.pd-plan input[type='checkbox'] {
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.pd-plan :disabled {
+  opacity: 0.64;
+  cursor: default;
+}
+.pd-plan input[type='number'] {
+  width: 76px;
+}
+.pd-plan .pd-plan-intro,
+.pd-plan small,
+.pd-plan-row label span,
+.pd-plan-controls > span,
+.pd-plan-dates {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.pd-plan .pd-plan-intro {
+  margin: 12px 0;
+}
+.pd-plan-list {
+  max-height: 43dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--border);
+  padding-inline: 2px;
+}
+.pd-plan-row {
+  padding-block: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pd-plan-row + .pd-plan-row {
+  border-top: 1px solid var(--border);
+}
+.pd-plan-row strong {
+  font-weight: 550;
+}
+.pd-plan-row label strong {
+  flex: 1;
+  min-width: min(142px, 66%);
+  color: var(--ink-1);
+}
+.pd-plan-row label span {
+  margin-left: auto;
+}
+.pd-plan-row small,
+.pd-plan-dates {
+  margin: 4px 0 0 24px;
+  display: block;
+}
+.pd-plan .pd-plan-dates {
+  gap: 6px;
+  display: flex;
+}
+.pd-plan-dates strong,
+.pd-plan-row b,
+.pd-plan-result svg {
+  color: var(--accent);
+}
+.pd-plan .pd-plan-alert {
+  color: var(--warning, #ad5e12);
+  font-weight: 550;
+}
+.pd-plan-controls {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.pd-plan-controls > span {
+  margin-right: auto;
+}
+.pd-plan .pd-plan-inputs select {
+  width: auto;
+  min-width: min(195px, 100%);
+}
+.dialog__panel .pd-plan .pd-plan-submit,
+.project-insights .pd-plan-trigger {
+  background: var(--cta-bg, var(--ink-1));
+  color: var(--cta-fg, var(--bg-elevated));
+  border-color: transparent;
+}
+.pd-plan :is(button, a):not(:disabled):hover {
+  filter: brightness(0.94);
+}
+.pd-plan-result {
+  margin: 0 0 15px;
+}
+.pd-plan-result + .pd-plan-list .pd-plan-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 520px) {
+  .pd-plan-panel .dialog__content {
+    padding: 12px;
+  }
+  .pd-plan-list {
+    max-height: 40dvh;
+  }
+  .pd-plan .pd-plan-dates {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .pd-plan-dates svg {
+    display: none;
+  }
+  .pd-plan-dates strong:before {
+    content: '→ ';
+  }
+  .pd-plan-controls > span {
+    width: 100%;
+  }
+}
+
+.pd-plan-scale {
+  margin-left: 24px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--ink-2);
+  font: 500 12px/1.6 var(--font-numeral);
+  padding-top: 6px;
+}
+.pd-shift-track {
+  margin: 8px 1px 0 24px;
+  height: 12px;
+  position: relative;
+  border-radius: 3px;
+  overflow: hidden;
+  background:
+    linear-gradient(to right, var(--border) 1px, transparent 1px) left / max(4px, var(--cell)) 100%,
+    var(--paper-sunken);
+}
+.pd-shift-track span {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border-radius: 3px;
+  min-width: 3px;
+}
+.pd-shift-layer {
+  position: absolute;
+  inset: 0;
+}
+.pd-shift-origin {
+  border: 1px dashed var(--ink-3);
+}
+.pd-shift-bar {
+  background: var(--ink-3);
+}
+.is-changing .pd-shift-bar {
+  background: var(--accent);
+}
+.pd-shift-fold {
+  background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 8px);
+  opacity: 0.48;
+  transform-origin: right;
+  transform: scaleX(var(--rest));
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduce']) .pd-shift-layer {
+    animation: pd-travel 460ms var(--delay) cubic-bezier(0.28, 0.75, 0.16, 1) backwards;
+  }
+  html:not([data-motion='reduce']) .pd-shift-fold {
+    animation: pd-squeeze 420ms var(--delay) ease-out backwards;
+  }
+  @keyframes pd-travel {
+    from {
+      transform: translateX(var(--travel));
+    }
+  }
+  @keyframes pd-squeeze {
+    from {
+      transform: scaleX(1);
+    }
+  }
+}
+
+.pd-plan-scale:has(.pd-plan-day) {
+  padding-top: 9px;
+}
+.pd-plan-day {
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pd-plan-day:first-child {
+  color: var(--accent);
+}
+@media (max-width: 520px) {
+  .pd-plan-day {
+    font-size: 10px;
+  }
+  .pd-plan-list .pd-plan-row {
+    padding-block: 9px;
+  }
+}

@@ -40,6 +40,7 @@ export const HabitCalendar = ({ completedDates, pending, onToggleCompletion }: H
   useMonthTransition(root, currentMonth)
   const year = currentMonth.getFullYear()
   const month = currentMonth.getMonth()
+  const doneDays = useMemo(() => new Set(completedDates), [completedDates])
   const firstDay = new Date(year, month, 1)
   const lastDay = new Date(year, month + 1, 0)
   const daysInMonth = lastDay.getDate()
@@ -87,7 +88,9 @@ export const HabitCalendar = ({ completedDates, pending, onToggleCompletion }: H
         {Array.from({ length: daysInMonth }).map((_, index) => {
           const day = index + 1
           const dateKey = toDateKey(year, month, day)
-          const completed = completedDates.includes(dateKey)
+          const completed = doneDays.has(dateKey)
+          // Never join Saturday to an unrelated cell across a grid wrap.
+          const sameRow = index > 0 && (index + startingDayOfWeek) % 7 !== 0
           const isFuture = dateKey > today
           const isToday = dateKey === today
           return (
@@ -103,6 +106,10 @@ export const HabitCalendar = ({ completedDates, pending, onToggleCompletion }: H
               className={`habit-calendar__day ${isFuture ? 'is-future' : ''} ${isToday ? 'is-today' : ''} ${completed ? 'is-completed' : ''}`}
               onClick={() => void onToggleCompletion(dateKey)}
             >
+              {sameRow && (
+                <span aria-hidden="true" className="habit-bridge"
+                  data-joined={completed && !isFuture && doneDays.has(toDateKey(year, month, day - 1))} />
+              )}
               {day}
             </button>
           )
