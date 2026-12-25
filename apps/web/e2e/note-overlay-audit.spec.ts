@@ -172,12 +172,17 @@ for (const width of [1440, 320]) {
     await page.locator('[data-note-panel-trigger="appearance"]').click()
     const panel = page.locator('[data-note-floating-panel="appearance"][data-state="open"]')
     await panel.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect.poll(() => page.evaluate(() => {
-      const selection = getSelection()!, range = selection.getRangeAt(0)
+    const hasBackwardSelection = () => page.evaluate(() => {
+      const selection = getSelection()!
+      if (!selection.rangeCount) return false
+      const range = selection.getRangeAt(0)
       return selection.toString() === 'First paragraph' && selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset
-    })).toBe(true)
+    })
+    await expect.poll(hasBackwardSelection).toBe(true)
     await page.getByRole('button', { name: 'Enter fullscreen', exact: true }).click()
     await expect(page.locator('.note-page[data-fullscreen="true"]')).toBeVisible()
+    await expect(page.locator('.ProseMirror')).toBeFocused()
+    await expect.poll(hasBackwardSelection).toBe(true)
     await selectFirst(page)
     await insideViewport(page, page.locator('.note-selection-menu'))
     await page.locator('.note-editor__file-toggle').click()

@@ -671,7 +671,21 @@ const NoteEditor = ({
   return (
     <div className="note-editor" ref={editorRootRef}>
       {editor && !readOnly ? <><NoteSelectionMenu editor={editor} disabled={taskDialogOpen} /><NoteBlockTools editor={editor} disabled={taskDialogOpen} /></> : null}
-      {pasteError && !readingImages ? <div className="note-editor__paste-error" role="alert">{t('notes.paste.failed')}<button type="button" onClick={() => setPasteError(false)} aria-label={t('common.close')}>×</button></div> : null}
+      {pasteError && !readingImages ? (
+        <div className="note-editor__paste-error" role="alert">
+          {t('notes.paste.failed')}
+          <button
+            type="button"
+            onClick={() => {
+              setPasteError(false)
+              if (editor && !editor.isDestroyed) editor.view.focus()
+            }}
+            aria-label={t('common.close')}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       {commandContext && editor ? <NoteCommandMenu menuId={commandMenuId} commands={commands} activeIndex={commandIndex} editor={editor} position={commandContext.to}
         onChoose={(id) => commandHandlersRef.current.choose(id, commandContext)} /> : null}
       <div className="note-editor__topbar">
@@ -750,6 +764,9 @@ const NoteEditor = ({
             className="note-editor__action-button note-editor__action-button--icon"
             aria-label={isFullscreen ? t('notes.exitFullscreen') : t('notes.enterFullscreen')}
             title={isFullscreen ? t('notes.exitFullscreen') : t('notes.enterFullscreen')}
+            onMouseDown={event => {
+              if (editor?.view.hasFocus() || document.activeElement?.closest('.note-find-bar')) event.preventDefault()
+            }}
             onClick={onToggleFullscreen}
           >
             {isFullscreen ? <Minimize2 size={14} /> : <Expand size={14} />}
@@ -777,6 +794,9 @@ const NoteEditor = ({
       <div
         ref={surfaceRef}
         className="note-editor__surface"
+        tabIndex={-1}
+        role="region"
+        aria-label={language === 'zh' ? '笔记正文' : 'Note body'}
         style={surfaceBg ? { background: surfaceBg } : undefined}
         onMouseDown={(event) => {
           if (!editor || readOnly) return

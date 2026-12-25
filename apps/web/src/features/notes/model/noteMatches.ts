@@ -53,8 +53,25 @@ export const NoteFind = Extension.create({
             if (!action && (!tr.docChanged || !prev.query)) return prev
             const query = action?.query ?? prev.query
             const hits = tr.docChanged || query !== prev.query ? findInDoc(tr.doc, query) : prev.hits
-            const offset = query === prev.query ? Math.min(prev.index, hits.length - 1) + (action?.delta ?? 0) : 0
-            const index = hits.length ? (offset + hits.length) % hits.length : 0
+            let index = 0
+            if (hits.length && query === prev.query) {
+              const previous = prev.hits[prev.index]
+              if (tr.docChanged && previous) {
+                // Follow the text rather than the ordinal when earlier hits
+                // are added or removed. If deleted, take the next or last hit.
+                const anchor = tr.mapping.mapResult(previous.from, 1)
+                // A full snapshot replaces both sides of the position. Its
+                // mapped endpoint no longer identifies the original text.
+                if (anchor.deletedAcross) {
+                  index = Math.min(prev.index, hits.length - 1)
+                } else {
+                  const mapped = hits.findIndex(hit => hit.to > anchor.pos)
+                  index = mapped < 0 ? hits.length - 1 : mapped
+                }
+              } else {
+                index = (prev.index + (action?.delta ?? 0) + hits.length) % hits.length
+              }
+            }
             const marks = DecorationSet.create(
               tr.doc,
               hits.map(({ from, to }, i) =>
