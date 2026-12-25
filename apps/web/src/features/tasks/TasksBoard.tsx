@@ -50,7 +50,7 @@ import { groupWaitingByCounterpart, withChase } from './domain/taskFollowUp'
 import { workStartMinutes } from './reminderSnooze'
 import { toDateKey } from '../../shared/utils/time'
 import { rememberCurrentUserRecentCommandTarget } from '../../shared/ui/recentCommandTargets'
-import { useOpenRequest } from '../../shared/navigation/openRequest'
+import { useTaskDrawerRoute } from './useTaskDrawerRoute'
 
 const tabs: { key: TaskStatus }[] = [
   { key: 'todo' },
@@ -200,39 +200,10 @@ const TasksBoard = ({
 
   useSyncDataRefresh(loadTasks, ['tasks', 'projects'])
 
-  useEffect(() => {
-    if (!tasksLoaded || !useTaskLink) return
-    const syncFromUrl = () => {
-      const id = new URLSearchParams(window.location.search).get('task')
-      if (!id) {
-        setActiveTask(null)
-        return
-      }
-      const task = tasks.find((item) => item.id === id)
-      if (task) setActiveTask(task)
-      else {
-        setActiveTask(null)
-        setSearchParams((current) => {
-          const next = new URLSearchParams(current)
-          next.delete('task')
-          return next
-        }, { replace: true })
-      }
-    }
-    syncFromUrl()
-    window.addEventListener('popstate', syncFromUrl)
-    return () => window.removeEventListener('popstate', syncFromUrl)
-  }, [tasks, tasksLoaded, useTaskLink, setSearchParams])
-
-  // Search can open a task while this page is already mounted, before the URL navigation settles.
-  useOpenRequest('task', tasksLoaded && useTaskLink, (id) => {
-    const task = tasks.find((item) => item.id === id)
-    if (task) setActiveTask(task)
-  })
+  const beforeLeaveRef = useTaskDrawerRoute(tasksLoaded && useTaskLink, tasks, activeTask, setActiveTask, loadTasks)
 
   const openTask = (task: TaskItem) => {
-    setActiveTask(task)
-    if (!useTaskLink) return
+    if (!useTaskLink) return setActiveTask(task)
     setSearchParams((current) => {
       const next = new URLSearchParams(current)
       next.set('task', task.id)
@@ -1356,6 +1327,7 @@ const TasksBoard = ({
       )}
 
       <TaskDrawer
+        beforeLeaveRef={beforeLeaveRef}
         open={Boolean(activeTask)}
         task={activeTask}
         projects={projects}

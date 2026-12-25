@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Command } from 'cmdk'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useAuthGate } from '../../features/auth/AuthGateContext'
@@ -29,7 +29,7 @@ import {
   CircleCheck,
   Circle,
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../data/db'
 import { useLabs } from '../../features/labs/LabsContext'
 import { tasksRepo } from '../../data/repositories/tasksRepo'
@@ -40,13 +40,15 @@ import { createTaskFromQuickInput } from '../../features/tasks/application/taskA
 import { requestOpen } from '../navigation/openRequest'
 import { appIntlLocale } from '../i18n/format'
 import CommandTaskActions from './CommandTaskActions'
+import { AppNumber } from './AppNumber'
 import { searchDocs, type SearchDoc, type SearchKind } from './commandSearch'
 import { buildDiaryEntryRoute, buildNoteDetailRoute, buildTaskDetailRoute, buildTripDetailRoute, ROUTES } from '../../app/routes/routes'
-import { emitTasksChanged } from '../../features/tasks/taskSync'
+import { emitTasksChanged, subscribeTasksChanged } from '../../features/tasks/taskSync'
+import { useToast } from './toast/toast'
 import { useTripCommandContext } from '../../features/trips/tripCommandRegistry'
 import CommandQuickActions from './CommandQuickActions'
 import { tripsRepo } from '../../features/trips/tripsRepo'
-import type { TripRecord } from '../../data/models/types'
+import type { TaskItem, TripRecord } from '../../data/models/types'
 import { useI18n } from '../i18n/useI18n'
 import type { TranslationKey } from '../i18n/types'
 import { readCurrentUserRecentCommandTargets, rememberCurrentUserRecentCommandTarget, resolveRecentCommandTargets } from './recentCommandTargets'
@@ -88,6 +90,41 @@ const RESULT_LABEL_KEYS: Record<SearchKind, TranslationKey> = {
 }
 
 /** Loads everything ⌘K can find: tasks, notes, diary entries and projects (all local). */
+const taskDoc = (task: TaskItem): SearchDoc => ({
+  kind: 'task',
+  id: task.id,
+  task,
+  title: task.title,
+  body: [task.description, task.progressNote, task.waitingOn, ...task.subtasks.map((item) => item.title), ...task.tags].filter(Boolean).join(' '),
+  closed: task.status === 'done' || task.status === 'dropped',
+  updatedAt: task.updatedAt,
+})
+
+// A native button owns Enter. Otherwise cmdk activates the highlighted result.
+const keepButtonKeys = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+  if (event.key === 'Enter' || event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') {
+    event.stopPropagation()
+  }
+}
+
+// The soft keyboard can pan the visual viewport without resizing the layout viewport.
+const fitCommandMenu = (panel: HTMLDivElement | null) => {
+  const viewport = window.visualViewport
+  if (!panel || !viewport) return
+  const fit = () => {
+    if (viewport.scale > 1.01) return
+    panel.style.setProperty('--command-vh', viewport.height + 'px')
+    panel.style.setProperty('--command-offset', viewport.offsetTop + 'px')
+  }
+  fit()
+  viewport.addEventListener('resize', fit)
+  viewport.addEventListener('scroll', fit)
+  return () => {
+    viewport.removeEventListener('resize', fit)
+    viewport.removeEventListener('scroll', fit)
+  }
+}
+
 const loadSearchDocs = async (untitled: string, crmInstalled: boolean) => {
   let partial = false
   const read = async <T,>(request: Promise<T[]>): Promise<T[]> => {
@@ -112,15 +149,7 @@ const loadSearchDocs = async (untitled: string, crmInstalled: boolean) => {
   }
   const docs = [
     ...customers.map((c): SearchDoc => ({ kind: 'customer', id: c.id, title: c.name, body: [c.email, c.phone, c.source, c.needs, c.owner, ...c.tags, ...c.contacts.flatMap(p => [p.name, p.email, p.phone])].join(' '), closed: !!c.archivedAt, updatedAt: c.updatedAt })),
-    ...tasks.map((task): SearchDoc => ({
-      kind: 'task',
-      id: task.id,
-      task,
-      title: task.title,
-      body: [task.description, task.progressNote, task.waitingOn, ...task.subtasks.map((item) => item.title), ...task.tags].filter(Boolean).join(' '),
-      closed: task.status === 'done' || task.status === 'dropped',
-      updatedAt: task.updatedAt,
-    })),
+    ...tasks.map(taskDoc),
     ...notes.map((note): SearchDoc => ({
       kind: 'note',
       id: note.id,
@@ -180,8 +209,11 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
   const { catalog } = useLabs()
   const crmInstalled = catalog.some(f => f.featureKey === 'crm' && f.state === 'installed')
   const navigate = useNavigate()
+  const location = useLocation()
+  const toast = useToast()
   const [activeResult, setActiveResult] = useState('')
   const [query, setQuery] = useState('')
+  const [preedit, setPreedit] = useState<string | null>(null)
   const tripCtx = useTripCommandContext()
   const [trips, setTrips] = useState<TripRecord[]>([])
   const [searchIndex, setSearchIndex] = useState<SearchDoc[]>([])
@@ -191,7 +223,11 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
   const inputRef = useRef<HTMLInputElement>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'partial'>('loading')
   const [saveFailed, setSaveFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [creatingQuery, setCreatingQuery] = useState('')
   const creating = useRef(false)
+  const userSelected = useRef(false)
+  const composing = useRef(false)
   const mounted = useRef(false)
 
   useEffect(() => {
@@ -201,6 +237,18 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
 
   useEffect(() => {
     let cancelled = false
+    let refresh = 0
+    const refreshTasks = async () => {
+      const version = ++refresh
+      try {
+        const tasks = await tasksRepo.list()
+        if (cancelled || version !== refresh) return
+        setSearchIndex(docs => [...tasks.map(taskDoc), ...docs.filter(doc => doc.kind !== 'task')])
+      } catch {
+        if (!cancelled && version === refresh) setLoadState('partial')
+      }
+    }
+    const unsubscribe = subscribeTasksChanged(() => void refreshTasks())
     setLoadState('loading')
     setSearchIndex([])
     setTrips([])
@@ -210,29 +258,46 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
         if (docs.status === 'fulfilled') setSearchIndex(docs.value.docs)
         if (routes.status === 'fulfilled') setTrips(routes.value)
         setLoadState(docs.status === 'fulfilled' && !docs.value.partial && routes.status === 'fulfilled' ? 'ready' : 'partial')
+        if (refresh) void refreshTasks()
       })
-    return () => { cancelled = true }
-  }, [t, crmInstalled])
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [t, crmInstalled, attempt])
 
   const createTask = async () => {
     const raw = query.trim()
     if (!raw || creating.current || loadState !== 'ready') return
     creating.current = true
+    setCreatingQuery(raw)
     setSaveFailed(false)
     try {
-      await createTaskFromQuickInput(raw)
+      const created = await createTaskFromQuickInput(raw)
       emitTasksChanged('command-palette:create-task')
       if (!mounted.current) return
+      if (inputRef.current?.value.trim() !== raw) {
+        // The user has moved on. Keep the new search open.
+        toast.push({ variant: 'success', message: t('timeline.event.task.created') + ' · ' + created.title })
+        return
+      }
       previouslyFocusedElement.current = null
       onOpenChange(false)
       navigate(ROUTES.TASKS)
     } catch {
+      if (mounted.current && inputRef.current?.value.trim() === raw) setSaveFailed(true)
+      else toast.push({ variant: 'error', message: t('commandPalette.error') })
+    } finally {
       creating.current = false
-      setSaveFailed(true)
+      if (mounted.current) setCreatingQuery('')
     }
   }
 
   const openHit = (hit: SearchDoc) => {
+    const params = new URLSearchParams(location.search)
+    const sameTask = hit.kind === 'task' && location.pathname === ROUTES.TASKS && params.get('task') === hit.id
+    if (!sameTask) previouslyFocusedElement.current = null
+    onOpenChange(false)
     setRecentTargets(rememberCurrentUserRecentCommandTarget({ kind: hit.kind, id: hit.id }))
     if (hit.kind === 'customer') { navigate(`${ROUTES.CRM}?customer=${encodeURIComponent(hit.id)}`); return }
     if (hit.kind === 'project') {
@@ -240,13 +305,18 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
       return
     }
     if (hit.kind === 'task') {
+      if (sameTask) return
       requestOpen('task', hit.id)
       navigate(buildTaskDetailRoute(hit.id))
       return
     }
     if (hit.kind === 'note') {
       requestOpen('note', hit.id)
-      navigate(buildNoteDetailRoute(hit.id))
+      if (location.pathname !== ROUTES.NOTE || params.get('note') !== hit.id) navigate(buildNoteDetailRoute(hit.id))
+      return
+    }
+    if (location.pathname === ROUTES.DIARY && params.get('entry') === hit.id) {
+      requestOpen('diary', hit.id)
       return
     }
     navigate(buildDiaryEntryRoute(hit.id))
@@ -261,6 +331,17 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
   const trimmed = query.trim()
   const needle = trimmed.toLowerCase()
   const hits = useMemo(() => searchDocs(searchIndex, trimmed), [searchIndex, trimmed])
+  useLayoutEffect(() => {
+    // Late content results precede built-in commands. Respect an explicit
+    // arrow-key choice the user made while the local index was loading.
+    if (!trimmed || userSelected.current) return
+    for (const { kind } of RESULT_GROUPS) {
+      const first = hits.find(hit => hit.kind === kind)
+      if (!first) continue
+      setActiveResult(`${kind}:${first.id}`)
+      break
+    }
+  }, [hits, trimmed])
   const taskHit = hits.find(hit=>hit.kind==='task' && 'task:'+hit.id===activeResult && !hit.closed)?.task
   const recentDocs = useMemo(() => resolveRecentCommandTargets(recentTargets, searchIndex), [recentTargets, searchIndex])
 
@@ -274,7 +355,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
     <Dialog.Root open onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="command-palette__backdrop" />
-        <Dialog.Content className="command-palette" aria-describedby={undefined}
+        <Dialog.Content ref={fitCommandMenu} className="command-palette" aria-describedby={undefined}
           onOpenAutoFocus={event => {
             event.preventDefault()
             previouslyFocusedElement.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -285,7 +366,10 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
             previouslyFocusedElement.current?.focus({ preventScroll: true })
           }}
           onEscapeKeyDown={event => {
-            if (event.isComposing || event.keyCode === 229) event.preventDefault()
+            if (event.isComposing || event.keyCode === 229 || composing.current ||
+              (event.target instanceof Element && event.target.closest('.command-task-ops[data-editing-date]'))) {
+              event.preventDefault()
+            }
           }}>
           <Dialog.Title className="sr-only">{t('commandPalette.aria')}</Dialog.Title>
           <Command disablePointerSelection={hits.some(hit=>!!hit.task && !hit.closed)} value={activeResult} onValueChange={setActiveResult} className="command-palette__panel" label={t('commandPalette.aria')} shouldFilter={false} loop>
@@ -293,13 +377,33 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
               <Search size={19} aria-hidden="true" />
               <Command.Input
                 ref={inputRef}
-                value={query}
-                onValueChange={value => { setQuery(value); setSaveFailed(false) }}
+                value={preedit ?? query}
+                onValueChange={value => {
+                  if (composing.current) {
+                    setPreedit(value)
+                    return
+                  }
+                  userSelected.current = false
+                  setQuery(value)
+                  setSaveFailed(false)
+                }}
+                onCompositionStart={() => { composing.current = true }}
+                onCompositionEnd={event => {
+                  composing.current = false
+                  userSelected.current = false
+                  setPreedit(null)
+                  setQuery(event.currentTarget.value)
+                  setSaveFailed(false)
+                }}
                 placeholder={tripCtx ? t('commandPalette.placeholderTrip') : t(window.innerWidth < 560 ? 'commandPalette.mobilePlaceholder' : 'commandPalette.placeholder')}
                 onKeyDown={event => {
+                  if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+                    event.stopPropagation()
+                    return
+                  }
+                  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) userSelected.current = true
                   if (event.key !== 'Enter') return
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) event.stopPropagation()
-                  else if (event.repeat || (trimmed && loadState === 'loading')) {
+                  if (event.repeat || (trimmed && loadState === 'loading')) {
                     // The selected day's command is local to this trip. It doesn't depend on the search index.
                     const day = !event.repeat && tripCtx?.trip.itinerary.find(item =>
                       activeResult === `add:${item.day}` && t('commandPalette.addActivity', { n: item.day }).toLowerCase() === needle)
@@ -309,11 +413,20 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                   }
                 }}
               />
-              <Dialog.Close className="command-palette__close" aria-label={t('commandPalette.close')}><X size={17} /></Dialog.Close>
+              <Dialog.Close onKeyDown={keepButtonKeys} className="command-palette__close" aria-label={t('commandPalette.close')}><X size={17} /></Dialog.Close>
             </div>
-            {loadState !== 'ready' && trimmed && <p className="command-palette__status" role="status">
-              {t(loadState === 'loading' ? 'commandPalette.loading' : 'commandPalette.partial')}
-            </p>}
+            {loadState !== 'ready' && trimmed && (
+              <div className="command-palette__status fg-reveal" role="status">
+                <span>{t(loadState === 'loading' ? 'commandPalette.loading' : 'commandPalette.partial')}</span>
+                {loadState === 'partial' && (
+                  <button type="button" onKeyDown={keepButtonKeys} onClick={() => {
+                    userSelected.current = false
+                    inputRef.current?.focus({ preventScroll: true })
+                    setAttempt(n => n + 1)
+                  }}>{t('tasks.flow.retry')}</button>
+                )}
+              </div>
+            )}
             {saveFailed && <p className="command-palette__status" role="alert">{t('commandPalette.error')}</p>}
             <Command.List className="command-palette__list">
               {!trimmed && recentDocs.length > 0 ? (
@@ -325,7 +438,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                         key={`recent:${doc.kind}:${doc.id}`}
                         value={`recent:${doc.kind}:${doc.id}`}
                         className={`command-palette__item command-palette__item--result${doc.closed ? ' is-closed' : ''}`}
-                        onSelect={() => run(() => openHit(doc))}
+                        onSelect={() => openHit(doc)}
                       >
                         <Icon className="size-4" />
                         <span>{doc.title}</span>
@@ -338,8 +451,19 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
               {RESULT_GROUPS.map(({ kind, headingKey }) => {
                 const groupHits = hits.filter((hit) => hit.kind === kind)
                 if (groupHits.length === 0) return null
+                const position = groupHits.findIndex(hit => activeResult === `${kind}:${hit.id}`) + 1
+                const heading = (
+                  <>
+                    {t(headingKey)}
+                    {position > 0 && groupHits.length > 1 && (
+                      <span className="command-palette__position" aria-hidden="true">
+                        <AppNumber value={position} /> / {groupHits.length}
+                      </span>
+                    )}
+                  </>
+                )
                 return (
-                  <Command.Group key={kind} heading={t(headingKey)} className="command-palette__group">
+                  <Command.Group key={kind} value={kind} heading={heading} className="command-palette__group">
                     {groupHits.map((hit) => {
                       const Icon = kind === 'task' ? (hit.closed ? CircleCheck : Circle) : kind === 'note' ? FileText : kind === 'diary' ? NotebookPen : kind === 'customer' ? Users : FolderKanban
                       return (
@@ -347,14 +471,23 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                         <Command.Item
                           value={`${kind}:${hit.id}`}
                           className={`command-palette__item command-palette__item--result${hit.closed ? ' is-closed' : ''}`}
-                          onSelect={() => run(() => openHit(hit))}
+                          onSelect={() => openHit(hit)}
                         >
                           <Icon className="size-4" />
                           <span>{hit.title}</span>
                           {hit.snippet ? <strong>{hit.snippet}</strong> : null}
                         </Command.Item>
                         {hit.task && !hit.closed && <button type="button" aria-label={(language==='zh'?'任务操作 · ':'Actions · ')+hit.title}
-                          aria-pressed={activeResult==='task:'+hit.id} onClick={()=>setActiveResult('task:'+hit.id)}>•••</button>}
+                          aria-pressed={activeResult === 'task:' + hit.id}
+                          onKeyDown={keepButtonKeys}
+                          onClick={event => {
+                            userSelected.current = true
+                            setActiveResult('task:' + hit.id)
+                            if (event.detail === 0) {
+                              const palette = event.currentTarget.closest('.command-palette')
+                              requestAnimationFrame(() => palette?.querySelector<HTMLButtonElement>('.command-task-ops button')?.focus())
+                            }
+                          }}>•••</button>}
                         </div>
                       )
                     })}
@@ -467,10 +600,15 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                 </Command.Group>
               ) : null}
               {!tripCtx && trimmed && <CommandQuickActions needle={needle} run={run} />}
+              {trimmed && loadState === 'ready' && !hits.length && (
+                <span className="command-palette__empty fg-reveal" role="status">{t('commandPalette.noMatches')}</span>
+              )}
               {trimmed && loadState === 'ready' && (
                 <Command.Item
                   value={`create-task:${trimmed}`}
-                  className="command-palette__item command-palette__item--create"
+                  className="command-palette__item command-palette__item--create fg-action"
+                  aria-busy={creatingQuery === trimmed}
+                  disabled={Boolean(creatingQuery)}
                   onSelect={() => {
                     if (isGated) onOpenChange(false)
                     requireAuth(() => void createTask())
@@ -482,7 +620,13 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                 </Command.Item>
               )}
             </Command.List>
-            {taskHit && <CommandTaskActions key={taskHit.id} task={taskHit} close={()=>onOpenChange(false)}/>}
+            {taskHit && (
+              <div className="command-palette__actions fg-reveal">
+                <CommandTaskActions key={taskHit.id} task={taskHit} close={() => {
+                  if (inputRef.current?.value.trim() === trimmed) onOpenChange(false)
+                }} />
+              </div>
+            )}
             <div className="command-palette__footer" aria-hidden="true">
               <span><kbd>↑</kbd><kbd>↓</kbd>{t('commandPalette.choose')}</span>
               <span><kbd>↵</kbd>{t('commandPalette.confirm')}</span>
