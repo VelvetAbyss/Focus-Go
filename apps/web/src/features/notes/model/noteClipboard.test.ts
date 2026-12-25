@@ -110,6 +110,32 @@ describe('note clipboard flows', () => {
     input.remove()
   })
 
+  it('keeps new text typed immediately after a selection waiting for an image', async () => {
+    let resolve!: (src: string) => void
+    start('<p>Prefix Fine</p>', () => new Promise<string>(done => { resolve = done }))
+    editor.commands.setTextSelection({ from: 8, to: 12 })
+    paste('', '', [new File(['image'], 'sample.png', { type: 'image/png' })])
+    editor.commands.setTextSelection(12)
+    editor.commands.insertContent(' kept')
+    resolve('data:image/png;base64,AA==')
+    await vi.waitFor(() => expect(editor.getHTML()).toContain('<img'))
+    expect(editor.getText()).toContain('kept')
+    expect(editor.getText()).not.toContain('Fine')
+  })
+
+  it.each(['range', 'all'])('does not overwrite text typed over a pending image selection (%s)', async mode => {
+    let resolve!: (src: string) => void
+    start('<p>Original</p>', () => new Promise<string>(done => { resolve = done }))
+    if (mode === 'range') editor.commands.setTextSelection({ from: 1, to: 9 })
+    else editor.commands.selectAll()
+    paste('', '', [new File(['image'], 'sample.png', { type: 'image/png' })])
+    editor.commands.insertContent('New text')
+    resolve('data:image/png;base64,AA==')
+    await new Promise(done => setTimeout(done, 0))
+    expect(editor.getText()).toBe('New text')
+    expect(editor.getHTML()).not.toContain('<img')
+  })
+
   it('keeps the original text when image reading fails', async () => {
     const onError = vi.fn()
     start('<p>Original</p>', async () => { throw new Error('read failed') }, onError)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { cancelPendingImagePaste, hasPendingImagePaste } from "@/shared/util/editorImagePaste"
 import { type Editor } from "@tiptap/react"
 
 // --- Hooks ---
@@ -59,6 +60,7 @@ export function canExecuteUndoRedoAction(
   action: UndoRedoAction
 ): boolean {
   if (!editor || !editor.isEditable) return false
+  if (action === "undo" && hasPendingImagePaste(editor)) return true
   if (isNodeTypeSelected(editor, ["image"])) return false
 
   return action === "undo" ? editor.can().undo() : editor.can().redo()
@@ -72,6 +74,10 @@ export function executeUndoRedoAction(
   action: UndoRedoAction
 ): boolean {
   if (!editor || !editor.isEditable) return false
+  if (action === "undo" && cancelPendingImagePaste(editor)) {
+    editor.commands.focus()
+    return true
+  }
   if (!canExecuteUndoRedoAction(editor, action)) return false
 
   const chain = editor.chain().focus()

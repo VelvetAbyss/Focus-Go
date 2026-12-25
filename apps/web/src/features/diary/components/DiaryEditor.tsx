@@ -12,7 +12,10 @@ import { Superscript } from '@tiptap/extension-superscript'
 import { Typography } from '@tiptap/extension-typography'
 import { StarterKit } from '@tiptap/starter-kit'
 import { EditorContent, EditorContext, useEditor } from '@tiptap/react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { closeHistory } from '@tiptap/pm/history'
+import { useI18n } from '../../../shared/i18n/useI18n'
+import { ImagePasteBookmarks, cancelPendingImagePaste, pasteImageFiles } from '../../../shared/util/editorImagePaste'
 import { HorizontalRule } from '@/components/tiptap-node/horizontal-rule-node/horizontal-rule-node-extension'
 import { getPastedImageFiles } from '../../../shared/util/clipboard'
 import '@/components/tiptap-node/blockquote-node/blockquote-node.scss'
@@ -43,6 +46,7 @@ type DiaryEditorProps = {
   placeholder?: string
   onChange: (next: DiaryEditorValue) => void
   onFlush?: () => void
+  onImagePaste?: (done: Promise<boolean>) => void
   flushRef?: RefObject<(() => void) | null>
   /** Changes to a new id when a freshly created entry should take the caret. */
   autoFocusKey?: string | null
@@ -58,21 +62,24 @@ const uploadImageAsDataUrl = async (file: File): Promise<string> => {
   return await new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result ?? ''))
-    reader.onerror = () => reject(new Error('Failed to read image'))
+    reader.onerror = reader.onabort = () => reject(new Error('Failed to read image'))
     reader.readAsDataURL(file)
   })
 }
 
-const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocusKey = null }: DiaryEditorProps) => {
+const DiaryEditor = ({ value, placeholder, onChange, onFlush, onImagePaste, flushRef, autoFocusKey = null }: DiaryEditorProps) => {
+  const { t, language } = useI18n()
+  const [readingImages, setReadingImages] = useState(false)
+  const [pasteError, setPasteError] = useState(false)
   const initialDoc = useMemo(() => ensureRichDoc(value.contentJson, value.contentMd, { allowInlineImages: true }), [value.contentJson, value.contentMd])
   const pendingDocRef = useRef<JSONContent | null | undefined>(undefined)
   const emitTimerRef = useRef<number | null>(null)
-  const changeMetaRef = useRef({ onChange })
+  const changeMetaRef = useRef({ onChange, onImagePaste })
   const shouldSkipSyncRef = useRef(false)
 
   useEffect(() => {
-    changeMetaRef.current = { onChange }
-  }, [onChange])
+    changeMetaRef.current = { onChange, onImagePaste }
+  }, [onChange, onImagePaste])
 
   const flushEmit = useCallback(() => {
     const doc = pendingDocRef.current
@@ -139,6 +146,7 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocu
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       TextStyle,
       Color,
+      ImagePasteBookmarks,
       ResizableImage.configure({ maxInlineBytes: MAX_PASTED_IMAGE_SIZE }),
       Typography,
       Superscript,
@@ -147,9 +155,21 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocu
     ],
     editorProps: {
       attributes: { class: 'note-editor__body simple-editor' },
-      handlePaste: (_view, event, slice) => {
+      handleKeyDown: (view, event): boolean => {
+        if (!editor || event.isComposing || view.composing || event.altKey || !(event.ctrlKey || event.metaKey)) return false
+        const key = event.key.toLowerCase()
+        if (key !== 'z' && key !== 'y') return false
+        // Use the pressed modifier even if the browser reports another platform.
+        event.preventDefault()
+        event.stopPropagation()
+        if (key === 'y' || event.shiftKey) editor.commands.redo()
+        else if (!cancelPendingImagePaste(editor)) editor.commands.undo()
+        return true
+      },
+      handlePaste: (_view, event, slice): boolean => {
+        if (!editor) return false
         const imageFiles = getPastedImageFiles(event)
-        if (imageFiles.length === 0) return false
+        if (!imageFiles.length && !event.clipboardData?.getData('text/html')) return false
         // A clipboard can provide the same image as both HTML and a file.
         // Keep the complete parsed slice, including any surrounding table/text.
         let keepRichPaste = false
@@ -161,16 +181,37 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocu
           }
           return !keepRichPaste
         })
-        if (keepRichPaste) return false
+        if (keepRichPaste) {
+          // ProseMirror inserts the rich slice synchronously after this hook.
+          // Journal that transaction too, before allowing navigation.
+          setPasteError(false)
+          changeMetaRef.current.onImagePaste?.(Promise.resolve().then(() => {
+            if (editor.isDestroyed) return false
+            flushEmit()
+            return true
+          }))
+          return false
+        }
+        if (!imageFiles.length) return false
 
         event.preventDefault()
-        void Promise.all(imageFiles.map((file) => uploadImageAsDataUrl(file)))
-          .then((sources) => {
-            for (const src of sources) {
-              editor?.chain().focus().setImage({ src }).run()
-            }
-          })
-          .catch((error) => console.error('Diary paste image failed:', error))
+        pasteImageFiles(editor, imageFiles, {
+          uploadImage: uploadImageAsDataUrl,
+          closeHistory: current => current.view.dispatch(closeHistory(current.state.tr)),
+          onError: () => setPasteError(true),
+          onImagePaste: done => {
+            setPasteError(false)
+            const timer = window.setTimeout(() => setReadingImages(true), 180)
+            const inserted = done.then(ok => {
+              window.clearTimeout(timer)
+              if (editor.isDestroyed) return false
+              setReadingImages(false)
+              flushEmit()
+              return ok
+            })
+            changeMetaRef.current.onImagePaste?.(inserted)
+          },
+        })
         return true
       },
     },
@@ -199,6 +240,16 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, flushRef, autoFocu
 
   return (
     <div className="note-editor diary-editor">
+      {(readingImages || pasteError) && editor && (
+        <div className="diary-editor__paste fg-reveal" role={readingImages ? 'status' : 'alert'}>
+          <span className="fg-action" aria-busy={readingImages}>{readingImages ? (language === 'zh' ? '正在插入图片…' : 'Inserting images…') : t('notes.paste.failed')}</span>
+          <button type="button" onClick={() => {
+            if (readingImages) cancelPendingImagePaste(editor)
+            else setPasteError(false)
+            editor.commands.focus()
+          }}>{readingImages ? t('tasks.cancel') : t('common.close')}</button>
+        </div>
+      )}
       {/* Floating toolbar — absolutely positioned, does NOT occupy flex height */}
       <div className="diary-editor__floating-toolbar">
         <div className="note-editor__toolbar-wrap">

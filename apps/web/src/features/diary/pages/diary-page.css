@@ -102,6 +102,41 @@
   position: relative;
 }
 
+/* The prompt describes an empty entry, not the trailing paragraph after a photo. */
+.diary-editor__surface .is-empty[data-placeholder]:not(.is-editor-empty)::before {
+  display: none;
+}
+
+.diary-editor__paste {
+  position: absolute;
+  z-index: 11;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px);
+  inset-inline: 0;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 3px 6px 3px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper-raised);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  box-shadow: 0 4px 12px var(--rule);
+}
+.diary-editor__paste span { padding-block: 8px; }
+.diary-editor__paste[role='alert'] { color: var(--tone-warn); }
+.diary-editor__paste button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 8px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.diary-editor__paste button:hover { text-decoration: underline; }
+
 .diary-editor__floating-toolbar {
   position: absolute;
   bottom: max(12px, env(safe-area-inset-bottom));

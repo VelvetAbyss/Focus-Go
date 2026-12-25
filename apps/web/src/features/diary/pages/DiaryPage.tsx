@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { diaryRepo } from '../../../data/repositories/diaryRepo'
 import type { DiaryEntry, WeatherSnapshot as DiaryWeatherSnapshot } from '../../../data/models/types'
 import { useI18n } from '../../../shared/i18n/useI18n'
@@ -221,7 +221,13 @@ function getLocalizedWeatherLabel(code: number, fallback: string, locale: 'en' |
 
 // ── component ──────────────────────────────────────────────────────────────
 
-const DiaryPage = () => {
+type DiaryPageProps = {
+  requestedKey?: string
+  onSaving?: (busy: boolean) => void
+}
+
+const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
+  const navigate = useNavigate()
   const { t, language } = useI18n()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -258,6 +264,8 @@ const DiaryPage = () => {
   [rows, from, to, rangeReady, rangeFailed, selectedId])
   const [editorValue, setEditorValue] = useState<DiaryEditorValue>({ contentMd: '', contentJson: null })
   const [saveError, setSaveError] = useState<'backup' | 'failed' | null>(null)
+  const [blockedImage, setBlockedImage] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const [owner] = useState(diaryOwner)
   const [recovered, setRecovered] = useState<DiaryEntry | null>(null)
   const flushEditorRef = useRef<(() => void) | null>(null)
@@ -270,7 +278,16 @@ const DiaryPage = () => {
   const [entriesReady, setEntriesReady] = useState(false)
   const handledDiarySearchRef = useRef<string | null>(null)
   const selectionRequestRef = useRef(0)
+  const imageInsert = useRef<Promise<boolean> | null>(null)
+  const imageSave = useRef<Promise<boolean> | null>(null)
+  const unprotectedEntry = useRef<string | null>(null)
   const leaving = useRef(0)
+  useLayoutEffect(() => {
+    // A later route request supersedes an in-page switch waiting for a file.
+    if (!requestedKey) return
+    selectionRequestRef.current++
+    if (unprotectedEntry.current && !imageSave.current) navigate(location, { replace: true, state: location.state })
+  }, [requestedKey, navigate, location])
   const replayed = useRef(new WeakSet<DiaryEdit>())
 
   const writeDiaryUrl = useCallback((entryId: string | null, nextView: ViewMode, dateKey: string, options: {
@@ -395,12 +412,52 @@ const DiaryPage = () => {
     return () => { cancelled = true }
   }, [owner])
 
+  const handleImagePaste = (inserted: Promise<boolean>) => {
+    const entryId = selectedEntryRef.current?.id
+    selectionRequestRef.current++
+    onSaving?.(true)
+    // DiaryEditor flushes the inserted image synchronously before resolving.
+    // Keep the source editor mounted through its write, even for an empty draft.
+    const batch = imageInsert.current ? Promise.all([imageInsert.current, inserted]).then(results => results.every(Boolean)) : inserted
+    imageInsert.current = batch
+    const saving = batch.catch(() => false).then(async ok => {
+      if (imageInsert.current === batch) imageInsert.current = null
+      if (!entryId) return false
+      // More typing can queue a newer write while the image is saving.
+      let pending
+      do {
+        pending = entryWritesRef.current.get(entryId)
+        await pending?.catch(() => undefined)
+      } while (pending !== entryWritesRef.current.get(entryId))
+      return ok && !inflightWrites.current.has(entryId)
+    }).catch(() => false).then(ok => {
+      if (imageSave.current === saving) {
+        imageSave.current = null
+        const redirect = !ok && (window.location.pathname !== location.pathname || window.location.search !== location.search)
+        // Releasing before the redirect would unmount the editor and lose the
+        // error. If neither storage path worked, keep guarding the original.
+        const finish = () => {
+          if (redirect) navigate(location, { replace: true, state: location.state })
+          if (!unprotectedEntry.current) onSaving?.(false)
+        }
+        if (redirect) startTransition(finish)
+        else finish()
+      }
+      return ok
+    })
+    imageSave.current = saving
+  }
+
   const flushSave = useCallback(async (switching = false) => {
     if (switching) leaving.current++
     try {
-      flushEditorRef.current?.()
-      const id = selectedEntryRef.current?.id
-      if (id) await entryWritesRef.current.get(id)?.catch(() => undefined)
+      do {
+        if (imageSave.current && !await imageSave.current) return false
+        flushEditorRef.current?.()
+        const id = selectedEntryRef.current?.id
+        if (id) await entryWritesRef.current.get(id)?.catch(() => undefined)
+      } while (imageSave.current)
+      return !unprotectedEntry.current
     } finally {
       if (switching) leaving.current--
     }
@@ -417,10 +474,9 @@ const DiaryPage = () => {
   }, [])
 
   const selectEntry = useCallback(async (entry: DiaryEntry) => {
-    if (selectedEntryRef.current?.id === entry.id) return
     const request = ++selectionRequestRef.current
-    await flushSave(true)
-    if (request !== selectionRequestRef.current) return
+    if (selectedEntryRef.current?.id === entry.id) return
+    if (!await flushSave(true) || request !== selectionRequestRef.current) return
     setSelectedDateKey(entry.dateKey)
     showEntry(entry)
     writeDiaryUrl(entry.id, view, entry.dateKey)
@@ -474,6 +530,8 @@ const DiaryPage = () => {
 
   useEffect(() => {
     const onHistory = () => {
+      // The router replays its latest location when the paste settles.
+      if (imageSave.current || unprotectedEntry.current) return
       if (!entriesReady) {
         handledDiarySearchRef.current = null
         return
@@ -493,9 +551,18 @@ const DiaryPage = () => {
     if (!guard) return
     // Only compare against what the editor actually showed. A list refresh
     // may already contain a different version or a different editor's text.
-    const save = () => diaryRepo.update({
-      ...guard.base, contentMd: next.contentMd, contentJson: next.contentJson ?? null,
-    }, guard)
+    const save = async () => {
+      const updated = await diaryRepo.update({
+        ...guard.base, contentMd: next.contentMd, contentJson: next.contentJson ?? null,
+      }, guard)
+      // A conflict changes the editor key. Give the image time to enqueue
+      // its own write against this copy before remounting. Waiting for the
+      // write itself here would deadlock the per-entry queue.
+      if (updated.id !== entryId && selectedEntryRef.current?.id === entryId) {
+        while (imageInsert.current) await imageInsert.current.catch(() => false)
+      }
+      return updated
+    }
     const pending = entryWritesRef.current.get(entryId)
     const promise = pending ? pending.then(updated => {
       // Advance each link, even if a third edit arrived during the first.
@@ -520,6 +587,11 @@ const DiaryPage = () => {
       if (latest !== write) return
       inflightWrites.current.delete(entryId)
       if (!mounted.current) return
+      if (unprotectedEntry.current === entryId) {
+        unprotectedEntry.current = null
+        setBlockedImage(false)
+        if (!imageSave.current) onSaving?.(false)
+      }
       if (selectedEntryRef.current?.id === entryId) {
         selectedEntryRef.current = updated
         if (copied) {
@@ -548,11 +620,29 @@ const DiaryPage = () => {
       if (!inflightWrites.current.size && !unsavedDiaryEdits.list().length) setSaveError(null)
     }).catch(() => {
       if (inflightWrites.current.get(entryId) !== write) return
-      setSaveError(unsavedDiaryEdits.stash(write) ? 'backup' : 'failed')
+      const backedUp = unsavedDiaryEdits.stash(write)
+      if (!backedUp && imageSave.current && selectedEntryRef.current?.id === entryId) {
+        // Large images may exceed both the journal and database quota. Keep
+        // the only remaining copy mounted until a write actually succeeds.
+        unprotectedEntry.current = entryId
+        setBlockedImage(true)
+      }
+      setSaveError(backedUp ? 'backup' : 'failed')
     }).finally(() => {
       if (entryWritesRef.current.get(entryId) === promise) entryWritesRef.current.delete(entryId)
     })
-  }, [selectedDateKey, view, writeDiaryUrl])
+  }, [onSaving, selectedDateKey, view, writeDiaryUrl])
+
+  const retryImageSave = async () => {
+    flushEditorRef.current?.()
+    const id = unprotectedEntry.current
+    const edit = id && inflightWrites.current.get(id)
+    if (!edit) return
+    setRetrying(true)
+    if (!entryWritesRef.current.has(id)) persistEdit(edit)
+    await entryWritesRef.current.get(id)?.catch(() => undefined)
+    setRetrying(false)
+  }
 
   const handleEditorChange = useCallback((visibleEntry: DiaryEntry, next: DiaryEditorValue) => {
     const entryId = visibleEntry.id
@@ -572,6 +662,9 @@ const DiaryPage = () => {
   }, [owner, persistEdit])
 
   useEffect(() => onPrepareAppUpdate(async () => {
+    while (imageSave.current) {
+      if (!await imageSave.current) throw new Error('Diary image paste failed')
+    }
     flushEditorRef.current?.()
     // Retry settled failures from this editor without asking the user to
     // type again. A failed replay may still be owned by a different tab.
@@ -600,8 +693,7 @@ const DiaryPage = () => {
   const handleNewEntry = useCallback(async () => {
     const request = ++selectionRequestRef.current
     try {
-      await flushSave(true)
-      if (!mounted.current || request !== selectionRequestRef.current) return
+      if (!await flushSave(true) || !mounted.current || request !== selectionRequestRef.current) return
       const now = Date.now()
       const weatherSnapshot = captureWeatherSnapshot()
       const newEntry = await diaryRepo.add({
@@ -640,8 +732,9 @@ const DiaryPage = () => {
 
   const handleDeleteEntry = useCallback(async (id: string) => {
     const wasSelected = id === selectedIdRef.current
-    if (wasSelected) await flushSave()
-    else await entryWritesRef.current.get(id)?.catch(() => undefined)
+    if (wasSelected) {
+      if (!await flushSave()) return
+    } else await entryWritesRef.current.get(id)?.catch(() => undefined)
     // A failed save must not be replaced by a deletion. If the edit
     // just split, it no longer belongs to the row that was clicked.
     if (inflightWrites.current.has(id)) return
@@ -694,14 +787,25 @@ const DiaryPage = () => {
     if (selectedEntryId) rememberCurrentUserRecentCommandTarget({ kind: 'diary', id: selectedEntryId })
   }, [selectedEntryId])
 
-  const changePeriod = (dir: -1 | 1) => {
-    void flushSave()
+  const leaveEntry = async (nextView: ViewMode, nextDate: string, preferredDay?: number, focus?: HTMLButtonElement | null) => {
+    if (imageSave.current || unprotectedEntry.current) {
+      const request = ++selectionRequestRef.current
+      if (!await flushSave(true) || request !== selectionRequestRef.current || !mounted.current) return
+    } else {
+      // Period navigation remains synchronous when there is no file to read.
+      void flushSave()
+    }
     selectedEntryRef.current = null
     setSelectedId(null)
-    const preferredDay = preferredMonthDay(selectedDateKey, searchParams)
-    const nextDate = navigatePeriod(selectedDateKey, view, dir, preferredDay)
+    setView(nextView)
     setSelectedDateKey(nextDate)
-    writeDiaryUrl(null, view, nextDate, { preferredDay })
+    writeDiaryUrl(null, nextView, nextDate, { preferredDay })
+    if (focus) window.requestAnimationFrame(() => focus.focus({ preventScroll: true }))
+  }
+
+  const changePeriod = (dir: -1 | 1) => {
+    const preferredDay = preferredMonthDay(selectedDateKey, searchParams)
+    void leaveEntry(view, navigatePeriod(selectedDateKey, view, dir, preferredDay), preferredDay)
   }
 
   const isAtToday = selectedDateKey >= today && view === 'day'
@@ -775,7 +879,10 @@ const DiaryPage = () => {
   return (
     <div className="diary-page flex h-full flex-col overflow-hidden" data-diary-font={diaryFont} data-entry-open={!!selectedEntry}>
       <div className="diary-page__atmosphere" aria-hidden="true" />
-      {saveError && <p role="alert" className="relative px-5 py-2 text-sm">
+      {blockedImage ? <div role="alert" className="diary-page__recovery fg-reveal">
+        <span>{language === 'zh' ? '图片和正文尚未保存。请保持页面打开，腾出本机空间后重试。' : 'Your photo and text are unsaved. Keep this page open, free up device storage and try again.'}</span>
+        <button type="button" className="fg-action" aria-busy={retrying} disabled={retrying} onClick={retryImageSave}>{t('error.retry')}</button>
+      </div> : saveError && <p role="alert" className="relative px-5 py-2 text-sm">
         {saveError === 'backup'
           ? (language === 'zh' ? '日记保存失败，已保留本机草稿。重新打开日记时会重试。' : 'Diary save failed. A local draft will be retried when you reopen Diary.')
           : (language === 'zh' ? '日记读写失败，请保持页面打开并复制未保存的内容。' : 'Diary storage is unavailable. Keep this page open and copy any unsaved text.')}
@@ -817,11 +924,7 @@ const DiaryPage = () => {
                   className="diary-page__view-tab"
                   onClick={() => {
                     if (view === v && !selectedId) return
-                    void flushSave()
-                    selectedEntryRef.current = null
-                    setSelectedId(null)
-                    setView(v)
-                    writeDiaryUrl(null, v, selectedDateKey)
+                    void leaveEntry(v, selectedDateKey)
                   }}
                 >
                   {t(`diary.view.${v}` as const)}
@@ -1025,11 +1128,7 @@ const DiaryPage = () => {
                     const entryButton = document.querySelector<HTMLButtonElement>(
                       `.diary-page__rail [data-entry-id="${CSS.escape(selectedEntry.id)}"]`,
                     )
-                    void flushSave()
-                    selectedEntryRef.current = null
-                    setSelectedId(null)
-                    writeDiaryUrl(null, view, selectedDateKey)
-                    window.requestAnimationFrame(() => entryButton?.focus({ preventScroll: true }))
+                    void leaveEntry(view, selectedDateKey, undefined, entryButton)
                   }}
                 >
                   <ChevronLeft size={20} />
@@ -1098,6 +1197,7 @@ const DiaryPage = () => {
                 key={selectedEntry.id}
                 value={editorValue}
                 flushRef={flushEditorRef}
+                onImagePaste={handleImagePaste}
                 placeholder={t('diary.pagePlaceholder')}
                 onChange={(next) => handleEditorChange(selectedEntry, next)}
                 autoFocusKey={selectedId === focusEntryId ? focusEntryId : null}
