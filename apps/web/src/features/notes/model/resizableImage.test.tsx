@@ -64,6 +64,38 @@ describe('resizableImage', () => {
     expect(updateAttributes).toHaveBeenCalledWith({ width: 73, widthUnit: 'percent' })
   })
 
+  it('ends only the active drag and restores selection on cancellation, blur or unmount', () => {
+    const updateAttributes = vi.fn()
+    const node = { attrs: {} } as Parameters<typeof ResizableImageView>[0]['node']
+    const { unmount } = render(<ResizableImageView node={node} selected updateAttributes={updateAttributes} />)
+    const handle = screen.getByLabelText('Resize image ne')
+    const { style } = document.body
+    const { cursor, userSelect } = style
+    try {
+      style.cursor = 'text'
+      style.userSelect = 'auto'
+      fireEvent.pointerDown(handle, { pointerId: 2, clientX: 40 })
+      fireEvent.pointerMove(window, { pointerId: 3, clientX: 80 })
+      fireEvent.pointerUp(window, { pointerId: 3 })
+      expect(style.userSelect).toBe('none')
+      fireEvent.pointerCancel(window, { pointerId: 2 })
+      expect(style.userSelect).toBe('auto')
+      expect(style.cursor).toBe('text')
+      fireEvent.pointerDown(handle, { pointerId: 2, clientX: 40 })
+      fireEvent.blur(window)
+      expect(style.userSelect).toBe('auto')
+      fireEvent.pointerDown(handle, { pointerId: 2, clientX: 40 })
+      unmount()
+      fireEvent.pointerMove(window, { pointerId: 2, clientX: 80 })
+      expect(updateAttributes).not.toHaveBeenCalled()
+      expect(style.userSelect).toBe('auto')
+      expect(style.cursor).toBe('text')
+    } finally {
+      style.cursor = cursor
+      style.userSelect = userSelect
+    }
+  })
+
   it('updates image caption attributes', () => {
     const updateAttributes = vi.fn()
     const node = { attrs: { src: 'data:image/png;base64,1', alt: '', title: '', width: 50, widthUnit: 'percent', caption: '' } } as unknown as Parameters<typeof ResizableImageView>[0]['node']

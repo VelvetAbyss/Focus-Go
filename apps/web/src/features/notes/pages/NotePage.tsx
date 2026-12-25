@@ -1374,19 +1374,22 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   const copyId = availableCopies[0]
   const failedPreview = failedSave && previews.get(failedSave.id)
   const copyPreview = previews.get(copyId)
-  const restoreRecoveryFocus = () => {
-    const button = document.activeElement
-    if (!button?.closest('.note-recovery')) return
-    window.requestAnimationFrame(() => {
-      if (button.isConnected || document.activeElement !== document.body) return
-      const shell = editorSurfaceRef.current?.closest('.note-page-shell')
-      const target = shell?.querySelector<HTMLElement>('.note-recovery button')
-        ?? editorSurfaceRef.current?.querySelector<HTMLElement>('.ProseMirror')
-      target?.focus({ preventScroll: true })
-    })
-  }
+  // Capture focus at removal. An async retry can finish either side of
+  // React's commit, when the focused button may already be gone.
+  const recoveryPanelRef = useCallback((panel: HTMLDivElement | null) => {
+    if (!panel) return
+    return () => {
+      if (!panel.contains(document.activeElement)) return
+      const shell = panel.closest<HTMLElement>('.note-page-shell')
+      window.requestAnimationFrame(() => {
+        if (!shell?.isConnected || panel.isConnected || document.activeElement !== document.body) return
+        const target = shell.querySelector<HTMLElement>('.note-recovery button:not(:disabled)')
+          ?? editorSurfaceRef.current?.querySelector<HTMLElement>('.ProseMirror')
+        target?.focus({ preventScroll: true })
+      })
+    }
+  }, [])
   const dismissCopy = () => {
-    restoreRecoveryFocus()
     setRecoveredIds(ids => ids.filter(id => id !== copyId))
   }
   const handleRecovery = async (action: 'retry' | 'open') => {
@@ -1408,7 +1411,6 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
         await refresh().catch(error => console.error('[notes] recovery refresh failed', error))
       }
     } finally {
-      restoreRecoveryFocus()
       setRecoveryBusy(null)
     }
   }
@@ -1423,7 +1425,7 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
         ))}
       </nav>}
       {!isInitialLoading && recoveryError && (
-        <div className="note-recovery">
+        <div ref={recoveryPanelRef} className="note-recovery">
           <div className="note-recovery__message" role="alert">
             <strong>{recoveryError}</strong>
             {failedPreview && <span key={failedSave.id}>{failedPreview.title}</span>}
@@ -1433,7 +1435,7 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
         </div>
       )}
       {!isInitialLoading && copyPreview && (
-        <div className="note-recovery">
+        <div ref={recoveryPanelRef} className="note-recovery">
           <div className="note-recovery__message" role="status" aria-atomic="true">
             <strong>{t('notes.recovered')} · <AppNumber value={availableCopies.length} /></strong>
             <span key={copyId}>{[copyPreview.title, copyPreview.excerpt].filter(Boolean).join(' · ')}</span>

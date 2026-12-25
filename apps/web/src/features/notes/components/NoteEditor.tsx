@@ -347,7 +347,7 @@ const NoteEditor = ({
       Highlight.configure({ multicolor: true }),
       TextStyle,
       Color,
-      ResizableImage,
+      ResizableImage.configure({ maxInlineBytes: MAX_FILE_SIZE }),
       Typography,
       Superscript,
       Subscript,
@@ -417,6 +417,11 @@ const NoteEditor = ({
           event.preventDefault()
           event.stopPropagation()
           return toggleNoteMark(editor, mark)
+        }
+        // Native select-all can reach the DOM before the editor's selection.
+        // Copy and paste immediately following it must use the same range.
+        if (editor && key === 'a' && !event.shiftKey && event.target === view.dom) {
+          return editor.commands.selectAll()
         }
         if (editor && key === 'd' && !event.shiftKey) {
           event.preventDefault()

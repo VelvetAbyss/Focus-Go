@@ -19,6 +19,9 @@ const setup = async (page: Page, contentMd = 'First paragraph\n\nSecond paragrap
 const selectFirstParagraph = async (page: Page) => {
   const paragraph = page.locator('.ProseMirror p').first()
   await paragraph.click()
+  // Wait for the preceding selection to collapse before reselecting the
+  // same range. Otherwise the browser may coalesce both selection changes.
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true)
   await paragraph.evaluate((element) => {
     const range = document.createRange()
     range.selectNodeContents(element)

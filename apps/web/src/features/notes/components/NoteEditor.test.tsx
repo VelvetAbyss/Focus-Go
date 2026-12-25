@@ -67,7 +67,7 @@ vi.mock('@tiptap/extension-typography', () => ({ Typography: {} }))
 vi.mock('@tiptap/extension-underline', () => ({ Underline: {} }))
 vi.mock('@/components/tiptap-node/horizontal-rule-node/horizontal-rule-node-extension', () => ({ HorizontalRule: {} }))
 vi.mock('@/components/tiptap-node/image-upload-node/image-upload-node-extension', () => ({ ImageUploadNode: { configure: () => ({}) } }))
-vi.mock('../model/resizableImage', () => ({ ResizableImage: {} }))
+vi.mock('../model/resizableImage', () => ({ ResizableImage: { configure: () => ({}) } }))
 
 vi.mock('@/components/tiptap-ui/blockquote-button', () => ({ BlockquoteButton: () => <button type="button">blockquote</button> }))
 vi.mock('@/components/tiptap-ui/code-block-button', () => ({ CodeBlockButton: () => <button type="button">code</button> }))
