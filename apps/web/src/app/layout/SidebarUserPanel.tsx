@@ -1,3 +1,4 @@
+import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { formatPickedDate } from '../../shared/ui/datePicker/dateLocale'
 import { parseDateKeyToLocalDate } from '../../shared/ui/datePicker/dateKey'
 import { PolicyNotice } from '../../shared/legal/PolicyNotice'
@@ -188,7 +189,8 @@ const EditProfilePanel = ({ userId, displayName, email, initial, onDirtyChange }
           <div className="acct-edit-avatar-actions">
             <button
               type="button"
-              className="acct-edit-avatar-btn"
+              className="acct-edit-avatar-btn fg-action"
+              aria-busy={avatarBusy}
               onClick={() => fileInputRef.current?.click()}
               disabled={avatarBusy}
             >
@@ -310,7 +312,8 @@ const EditProfilePanel = ({ userId, displayName, email, initial, onDirtyChange }
       <div className="acct-profile-actions">
       <button
         type="button"
-        className="acct-save-btn"
+        className="acct-save-btn fg-action"
+        aria-busy={saveState === 'saving' && !dirty}
         onClick={handleSave}
         disabled={!dirty || !editName.trim() || avatarBusy}
       >
@@ -562,9 +565,10 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
         </div>
         {activePanel ? <div className="acct-center-layout">
           {navigation.some(item => item.key === activePanel) || activePanel === 'deleteAccount' ? <nav className="acct-center-nav" aria-label={copy('settings')}>
+            <ActiveIndicator />
             {navigation.map(({ key, label, icon: Icon }) => <button key={key} type="button" aria-current={activePanel === key ? 'page' : undefined} onClick={() => changePanel(key)}><Icon size={15} />{label}</button>)}
           </nav> : null}
-          <div className="acct-center-content" key={activePanel}>
+          <div className="acct-center-content fg-reveal" key={activePanel}>
             {activePanel === 'editProfile' && <EditProfilePanel userId={userId} displayName={displayName} email={email} initial={initial} onDirtyChange={setProfileDirty} />}
             {activePanel === 'emailLogin' && <EmailLoginPanel email={email} />}
             {activePanel === 'security' && <SecurityPanel />}
@@ -572,7 +576,7 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
             {activePanel === 'deleteAccount' && <DeleteAccountPanel beforeDelete={async () => { try { await prepareLocalDataRemoval() } catch (error) { setShowDataSafety(true); throw error } }} email={email} onDeleted={finishDeletion} />}
             {activePanel === 'data' && <div className="acct-subpanel-body acct-data-actions">
               <p className="acct-subpanel-hint">{copy('dataHint')}</p>
-              <button type="button" className="acct-help-btn" onClick={handleExport} disabled={exportState === 'exporting'}>{exportIcon()}{exportLabel()}</button>
+              <button type="button" className="acct-help-btn fg-action" aria-busy={exportState === 'exporting'} onClick={handleExport} disabled={exportState === 'exporting'}>{exportIcon()}{exportLabel()}</button>
               <hr />
               <p className="acct-subpanel-hint">{copy('deleteWarning')}</p>
               <button type="button" className="acct-footer-btn acct-footer-btn--danger" onClick={() => changePanel('deleteAccount')}>{copy('deleteTitle')}<ChevronRight size={14} /></button>

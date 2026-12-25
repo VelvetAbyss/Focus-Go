@@ -17671,10 +17671,10 @@ html .dashboard-widget-card--tasks .tasks-fg__status-group[data-active-indicator
 .acct-center-v2 .acct-subpanel-header { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 .acct-center-v2 .acct-subpanel-title { font-family: inherit; font-size: var(--fs-ui); font-weight: 600; }
 .acct-center-layout { display: flex; min-height: 360px; }
-.acct-center-nav { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; flex: 0 0 208px; border-right: 1px solid var(--border); }
+.acct-center-nav { --indicator-radius: 8px; --indicator-bg: var(--surface-hover); display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; flex: 0 0 208px; border-right: 1px solid var(--border); }
 .acct-center-nav button, .acct-quick-menu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; border: 0; background: transparent; border-radius: 8px; padding: 11px 12px; color: inherit; font: inherit; cursor: pointer; }
 .acct-center-nav button { white-space: nowrap; }
-.acct-center-nav button[aria-current], .acct-center-nav button:hover, .acct-quick-menu button:hover { background: var(--surface-hover); }
+.acct-center-nav button:hover:not([aria-current]), .acct-quick-menu button:hover { background: var(--surface-hover); }
 .acct-center-content { min-width: 0; flex: 1; }
 .acct-center-v2 .acct-subpanel-body { padding: 24px; }
 .acct-center-v2 h3 { margin: 0 0 16px; font-family: inherit; font-size: var(--fs-ui); font-weight: 600; line-height: 1.5; }

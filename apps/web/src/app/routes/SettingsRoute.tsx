@@ -704,6 +704,11 @@ const SettingsRoute = () => {
   } | null>(null)
   const [importStep, setImportStep] = useState<'saving' | 'restoring' | null>(null)
   const [discoveryResetDone, setDiscoveryResetDone] = useState(false)
+  useEffect(() => {
+    if (!discoveryResetDone) return
+    const reset = window.setTimeout(() => setDiscoveryResetDone(false), 3000)
+    return () => window.clearTimeout(reset)
+  }, [discoveryResetDone])
   const discoveryReset = useDiscoveryReset()
   const importInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -1446,7 +1451,9 @@ const SettingsRoute = () => {
                           <SettingRow
                             icon={Lightbulb}
                             title={t('settings.discovery.title')}
-                            description={discoveryResetDone ? t('settings.discovery.resetDone') : t('settings.discovery.description')}
+                            description={discoveryResetDone
+                              ? <span className="fg-reveal inline-block" role="status">{t('settings.discovery.resetDone')}</span>
+                              : t('settings.discovery.description')}
                           >
                             <Button
                               variant="outline"
@@ -1454,7 +1461,6 @@ const SettingsRoute = () => {
                               onClick={() => {
                                 discoveryReset()
                                 setDiscoveryResetDone(true)
-                                setTimeout(() => setDiscoveryResetDone(false), 3000)
                               }}
                             >
                               {t('settings.discovery.reset')}
