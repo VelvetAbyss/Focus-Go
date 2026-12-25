@@ -1,5 +1,6 @@
 import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useOpenRequest } from '../../../shared/navigation/openRequest'
 import { diaryRepo } from '../../../data/repositories/diaryRepo'
 import type { DiaryEntry, WeatherSnapshot as DiaryWeatherSnapshot } from '../../../data/models/types'
 import { useI18n } from '../../../shared/i18n/useI18n'
@@ -481,6 +482,12 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
     showEntry(entry)
     writeDiaryUrl(entry.id, view, entry.dateKey)
   }, [flushSave, showEntry, view, writeDiaryUrl])
+
+  // Reopening the current result should preserve the caret and unsaved text.
+  useOpenRequest('diary', entriesReady, id => {
+    if (id !== selectedEntryRef.current?.id) return
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>('.diary-page .ProseMirror')?.focus())
+  })
 
   const applyDiarySearch = useCallback((search: string) => {
     handledDiarySearchRef.current = search

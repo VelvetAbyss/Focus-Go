@@ -1555,15 +1555,25 @@ test('data safety: switching accounts leaves a usable outbox and private conflic
     }
     const firstId = await inspect(first, 'Private draft')
     await page.locator('.sidebar-user-panel').click()
-    // Initial preferences are written after the first cloud confirmation.
-    // Test switching a settled account, not the separate in-flight safety guard.
-    await expect.poll(() => page.evaluate(async () => {
+    // A single idle read can land between initial seeding and its queued sync.
+    // Require confirmation for this account after seeding and a quiet window
+    // spanning the 500 ms queue and 1 s change gate. Click exactly once.
+    await expect.poll(() => page.evaluate(async accountId => {
       const { syncedPreferencesRepo } = await import('/src/data/repositories/syncedPreferencesRepo.ts')
       const { readSyncSafety } = await import('/src/data/sync/safety.ts')
       const initialized = await syncedPreferencesRepo.getInitialSeedCompletedAt()
       const { state, pendingCount, conflictCount } = await readSyncSafety()
-      return { initialized: !!initialized, status: state?.status, pendingCount, conflictCount }
-    })).toEqual({ initialized: true, status: 'idle', pendingCount: 0, conflictCount: 0 })
+      return {
+        initialized: !!initialized,
+        status: state?.status,
+        pendingCount,
+        conflictCount,
+        confirmed: state?.cloudConfirmedAccountId === accountId && !!initialized &&
+          (state.lastCloudConfirmedAt ?? 0) >= initialized,
+        settled: !!state && !state.pendingRemoteRecordCount && !state.pendingBlobPush &&
+          !state.missingBlobPull && Date.now() - state.updatedAt >= 1500,
+      }
+    }, firstId)).toEqual({ initialized: true, status: 'idle', pendingCount: 0, conflictCount: 0, confirmed: true, settled: true })
     await page.getByRole('dialog').getByRole('button', { name: 'Switch Account', exact: true }).click()
     await expect.poll(owner).toBeNull()
     await expect(page.getByRole('dialog')).toHaveCount(0)

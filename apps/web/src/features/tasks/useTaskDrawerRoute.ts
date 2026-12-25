@@ -1,0 +1,52 @@
+import { useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useOpenRequest } from '../../shared/navigation/openRequest'
+import type { TaskItem } from './tasks.types'
+
+// Search and push notifications already navigate. Only the committed URL
+// selects the drawer, even if the user immediately goes Back or Forward.
+export function useTaskDrawerRoute(
+  ready: boolean,
+  tasks: TaskItem[],
+  active: TaskItem | null,
+  select: (task: TaskItem | null) => void,
+  reload: () => Promise<void>,
+) {
+  const [params, setParams] = useSearchParams()
+  const beforeLeave = useRef<(() => Promise<boolean>) | null>(null)
+  const activeId = active?.id
+  const previous = useRef(params)
+  useOpenRequest('task', ready, id => {
+    if (!tasks.some(task => task.id === id)) void reload()
+  })
+
+  useEffect(() => {
+    if (!ready) return
+    const id = params.get('task')
+    const next = id ? tasks.find(task => task.id === id) ?? null : null
+    let cancelled = false
+    const sync = async () => {
+      if (activeId && activeId !== id && beforeLeave.current) {
+        const saved = await beforeLeave.current()
+        if (cancelled) return
+        if (!saved) {
+          // Preserve the failed draft and its Retry action. Do not replace
+          // the history entry the user was trying to return to.
+          setParams(previous.current)
+          return
+        }
+      }
+      previous.current = params
+      select(next)
+      if (id && !next) {
+        const clean = new URLSearchParams(params)
+        clean.delete('task')
+        setParams(clean, { replace: true })
+      }
+    }
+    void sync()
+    return () => { cancelled = true }
+  }, [ready, activeId, params, setParams, tasks, select])
+
+  return beforeLeave
+}

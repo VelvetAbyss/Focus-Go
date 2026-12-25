@@ -46,6 +46,19 @@ test('command palette opens a diary entry by a durable URL', async ({ page }) =>
   await expect(page.locator('.diary-page .ProseMirror')).toContainText('Palette diary link')
   await expect(page.locator('.diary-page .ProseMirror')).toBeFocused()
 
+  // Reopening the same result returns to the current caret, without another history entry.
+  const editor = page.locator('.diary-page .ProseMirror')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowRight')
+  const offset = await editor.evaluate(() => window.getSelection()?.anchorOffset)
+  await page.keyboard.press('ControlOrMeta+K')
+  await page.locator('.command-palette__input-row input').fill('Palette diary link')
+  await page.locator('.command-palette__item--result').filter({ hasText: 'Palette diary link' }).click()
+  await expect(editor).toBeFocused()
+  expect(await editor.evaluate(() => window.getSelection()?.anchorOffset)).toBe(offset)
+  await page.goBack()
+  await expect(page).toHaveURL('/tasks')
+
   await page.goto('/diary?entry=missing-entry')
   await expect(page).toHaveURL('/diary')
   await expect(page.locator('.diary-page .ProseMirror')).toHaveCount(0)

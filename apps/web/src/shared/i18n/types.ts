@@ -382,6 +382,7 @@ export type TranslationKey =
   | 'commandPalette.aria'
   | 'commandPalette.search'
   | 'commandPalette.loading'
+  | 'commandPalette.noMatches'
   | 'commandPalette.partial'
   | 'commandPalette.error'
   | 'commandPalette.choose'

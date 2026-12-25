@@ -1,6 +1,6 @@
 import CrmTaskLink from '../crm/CrmTaskLink'
 import { playInteractionSound, playTaskStatusSound } from '../../shared/sound/interactionSounds'
-import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
+import { type Ref, useCallback, useEffect, useEffectEvent, useImperativeHandle, useId, useMemo, useRef, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, Check, Clock3, ExternalLink, Flag, Link2, LoaderCircle, MoreHorizontal, Pin, Play, Plus, Repeat, RotateCcw, Send, Target, Trash2, X } from 'lucide-react'
@@ -78,6 +78,7 @@ const RoutedTaskReturn = ({ taskId, beforeLeave }: { taskId: string; beforeLeave
 }
 
 type TaskDrawerProps = {
+  beforeLeaveRef?: Ref<() => Promise<boolean>>
   open: boolean
   task: TaskItem | null
   projects?: ProjectItem[]
@@ -194,6 +195,7 @@ const draftChanges = (draft: TaskItem, base: TaskItem): Partial<TaskItem> => {
 }
 
 const TaskDrawerSession = ({
+  beforeLeaveRef,
   open,
   task,
   projects = [],
@@ -564,6 +566,8 @@ const TaskDrawerSession = ({
     if (started !== visit.current) return false
     return await flushSave() && started === visit.current
   }
+
+  useImperativeHandle(beforeLeaveRef, () => beforeLeave)
 
   const requestClose = async () => {
     const started = visit.current

@@ -16,7 +16,7 @@ import { withChase } from '../domain/taskFollowUp'
 import { workStartMinutes } from '../reminderSnooze'
 import { formatTaskDate } from '../components/taskPresentation'
 import { ROUTES } from '../../../app/routes/routes'
-import { useOpenRequest } from '../../../shared/navigation/openRequest'
+import { useTaskDrawerRoute } from '../useTaskDrawerRoute'
 import { withReturnPath, withTaskContext } from '../../../shared/navigation/returnPath'
 import { subscribeTasksChanged, emitTasksChanged } from '../taskSync'
 import TaskDrawer from '../TaskDrawer'
@@ -35,7 +35,7 @@ import './task-flow.css'
 export type TaskWorkspaceView = 'today'|'list'|'analytics'
 export default function TaskWorkspace({ view, onViewChange }: { view: TaskWorkspaceView; onViewChange: (view: TaskWorkspaceView) => void }) {
   const { t } = useI18n(), toast = useToast(), { isGated, requireAuth } = useAuthGate()
-  const navigate = useNavigate(), location = useLocation(), [params,setParams] = useSearchParams()
+  const navigate = useNavigate(), location = useLocation(), [,setParams] = useSearchParams()
   const [tasks,setTasks] = useState<TaskItem[]>([]), [projects,setProjects] = useState<ProjectItem[]>([]), [sessions,setSessions] = useState<FocusSession[]>([])
   const [loaded,setLoaded] = useState(false), [loadFailed,setLoadFailed] = useState(false), [sessionsAvailable,setSessionsAvailable] = useState(true)
   const [composerProjectId,setComposerProjectId] = useState<string|undefined>(), [projectId,setProjectId] = useState(''), [query,setQuery] = useState(''), [tag,setTag] = useState('')
@@ -58,12 +58,14 @@ export default function TaskWorkspace({ view, onViewChange }: { view: TaskWorksp
   useEffect(()=> {const generations=reloadToken;void load();const unsubscribe=subscribeTasksChanged(()=>void load());const refresh=()=>{setNow(Date.now());void load()};window.addEventListener('focus:timer-updated',refresh);window.addEventListener('focus',refresh);return()=>{unsubscribe();window.removeEventListener('focus:timer-updated',refresh);window.removeEventListener('focus',refresh);generations.current++}},[load])
   useSyncDataRefresh(load,['tasks','projects','focusSessions'])
   useVisibleInterval(()=>setNow(Date.now()),60_000,{runOnVisible:true})
-  const linkedId=params.get('task')
-  useEffect(()=> {if(loaded&&linkedId) setActiveTask(tasks.find(task=>task.id===linkedId)??null)},[linkedId,loaded,tasks])
+  const beforeLeaveRef = useTaskDrawerRoute(loaded && !loadFailed, tasks, activeTask, setActiveTask, load)
   useEffect(()=> {if(projectId&&!projects.some(project=>project.id===projectId)) setProjectId('')},[projectId,projects])
   useEffect(()=> {const key=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;if(event.defaultPrevented||activeTask||waiting||view==='analytics'||target?.matches('input,textarea,select,[contenteditable=true]')) return;if(event.key.toLowerCase()==='n'&&!event.metaKey&&!event.ctrlKey&&!event.altKey){event.preventDefault();composer.current?.focus()}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[activeTask,view,waiting])
-  const open = (task:TaskItem) => {setActiveTask(task);setParams(current=>{const next=new URLSearchParams(current);next.set('task',task.id);return next})}
-  useOpenRequest('task',loaded,id=>{const task=tasks.find(item=>item.id===id);if(task) open(task)})
+  const open = (task: TaskItem) => setParams(current => {
+    const next = new URLSearchParams(current)
+    next.set('task', task.id)
+    return next
+  })
   const close = () => {setActiveTask(null);setParams(current=>{const next=new URLSearchParams(current);next.delete('task');return next},{replace:true})}
   const run = async (id:string,operation:()=>Promise<unknown>) => {
     if(pending.current.has(id)) return false
@@ -134,7 +136,7 @@ export default function TaskWorkspace({ view, onViewChange }: { view: TaskWorksp
       <button type="submit" className="flow-cta" disabled={actions.busy(waiting.task.id)}>{t('tasks.flow.waitingSave')}</button>
     </form>:null}
     {view!=='analytics'?<TaskAddComposer ref={composer} hero projects={projects.filter(project=>project.status!=='archived')} selectedProjectId={projectId||composerProjectId} projectLocked={Boolean(projectId)} onProjectChange={setComposerProjectId} placeholder={view==='today'?t('tasks.today.addPlaceholder'):undefined} onSubmit={add}/>:null}
-    <TaskDrawer open={Boolean(activeTask)} task={activeTask} projects={projects} onClose={close} onUpdated={updated=>setTasks(prev=>prev.map(task=>task.id===updated.id?updated:task))} onDeleted={id=>{setTasks(prev=>prev.filter(task=>task.id!==id));close()}} onRequestDelete={setDeleteTarget}/>
+    <TaskDrawer beforeLeaveRef={beforeLeaveRef} open={Boolean(activeTask)} task={activeTask} projects={projects} onClose={close} onUpdated={updated=>setTasks(prev=>prev.map(task=>task.id===updated.id?updated:task))} onDeleted={id=>{setTasks(prev=>prev.filter(task=>task.id!==id));close()}} onRequestDelete={setDeleteTarget}/>
     <Dialog open={Boolean(deleteTarget)} title={t('tasks.deleteTitle')} onClose={()=>setDeleteTarget(null)}><div className="dialog__body"><p>{t('tasks.deleteConfirm',{title:deleteTarget?.title??''})}</p><div className="dialog__actions"><button type="button" onClick={()=>setDeleteTarget(null)}>{t('tasks.cancel')}</button><button type="button" disabled={deleteTarget?actions.busy(deleteTarget.id):false} onClick={()=>{const target=deleteTarget;if(target) void run(target.id,()=>deleteTasks([target],'task-workspace')).then(success=>{if(success){setDeleteTarget(null);close()}})}}>{t('tasks.delete')}</button></div></div></Dialog>
   </section>
 }
