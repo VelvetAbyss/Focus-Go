@@ -1,3 +1,4 @@
+import { restoreEditorFocus, syncEditorSelection } from '../util/restoreEditorFocus'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Command } from 'cmdk'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -199,6 +200,7 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
       if (dialog && !dialog.matches('.command-palette, .task-drawer-panel')) return
       if (dialog?.matches('.task-drawer-panel') && event.target instanceof HTMLElement && event.target.isContentEditable) return
       event.preventDefault()
+      if (!open) syncEditorSelection(event.target)
       onOpenChange(!open)
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -406,7 +408,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
           }}
           onCloseAutoFocus={event => {
             event.preventDefault()
-            previouslyFocusedElement.current?.focus({ preventScroll: true })
+            restoreEditorFocus(previouslyFocusedElement.current)
           }}
           onEscapeKeyDown={event => {
             if (event.isComposing || event.keyCode === 229 || composing.current ||

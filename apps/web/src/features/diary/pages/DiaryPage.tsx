@@ -1,3 +1,4 @@
+import { restoreEditorFocus } from '../../../shared/util/restoreEditorFocus'
 import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOpenRequest } from '../../../shared/navigation/openRequest'
@@ -486,7 +487,7 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
   // Reopening the current result should preserve the caret and unsaved text.
   useOpenRequest('diary', entriesReady, id => {
     if (id !== selectedEntryRef.current?.id) return
-    window.requestAnimationFrame(() => document.querySelector<HTMLElement>('.diary-page .ProseMirror')?.focus())
+    window.requestAnimationFrame(() => restoreEditorFocus(document.querySelector<HTMLElement>('.diary-page .ProseMirror')))
   })
 
   const applyDiarySearch = useCallback((search: string) => {
@@ -516,7 +517,7 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
         if (request !== selectionRequestRef.current) return
         showEntry(entry)
         setFocusEntryId(entry.id)
-        window.requestAnimationFrame(() => document.querySelector<HTMLElement>('.diary-page .ProseMirror')?.focus())
+        window.requestAnimationFrame(() => restoreEditorFocus(document.querySelector<HTMLElement>('.diary-page .ProseMirror')))
       })
     } else if (selectedEntryRef.current) {
       void flushSave(true).then(() => {
