@@ -900,6 +900,8 @@ export const enMessages: TranslationMessages = {
   'tasks.reminder.enableDesktopButton': 'Allow notifications',
   'tasks.reminder.desktopBlocked': 'Notifications are blocked. Enable them in your browser settings.',
   'tasks.drawer.detailsPlaceholder': 'Write task details here.',
+  'tasks.drawer.subtaskChecked': 'Subtask completed',
+  'tasks.drawer.subtaskUnchecked': 'Subtask reopened',
   'tasks.drawer.createdIn': 'Created in {{scope}}',
   'tasks.onboarding.title': 'Create the first task that deserves your attention',
   'tasks.onboarding.description': 'The rest of the workspace can wait. Give today one concrete next step.',

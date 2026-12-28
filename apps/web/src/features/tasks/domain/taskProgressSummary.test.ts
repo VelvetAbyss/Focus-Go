@@ -174,3 +174,48 @@ describe('task progress summary', () => {
     expect(summary.projects[0]?.tasks[0]?.subtasks[0]).toMatchObject({ id: 'sub-1', precise: false })
   })
 })
+
+describe('subtask progress independent of parent close date', () => {
+  const at = (day: number) => new Date(2026, 11, day, 10).getTime()
+  const checked = (title: string, day: number, done = true) => ({
+    id: title + day, type: 'subtask' as const, subtaskId: title, subtaskTitle: title,
+    message: '子任务已完成', subtaskDone: done, createdAt: at(day),
+  })
+  const closed = { type: 'status' as const, id: 'end', message: '状态变更为已完成', createdAt: at(28) }
+  const report = (task: TaskItem, day: number, period: 'week' | 'month' = 'week') =>
+    buildTaskProgressSummary({ projects: [], tasks: [task], period, anchorAt: at(day), now: at(37) })
+
+  it('keeps the steps in the earlier week and counts only the parent next week', () => {
+    const subtasks = ['打样', '核价', '寄样'].map(title => ({ id: title, title, done: true }))
+    const task = createTask({ title: '新品评审', status: 'done', subtasks,
+      activityLogs: [...subtasks.map((item, index) => checked(item.title, 23 + index)), closed] })
+    const first = report(task, 23)
+    expect(first.totals).toMatchObject({ projectCount: 1, completedTaskCount: 0, completedSubtaskCount: 3 })
+    expect(first.trend.tasks.every(n => !n)).toBe(true)
+    expect(first.trend.subtasks).toEqual([0, 0, 1, 1, 1, 0, 0])
+    expect(first.reportText).toContain('新品评审 · 推进中')
+    expect(first.reportText).toContain('核价 · 12/24')
+    expect(report(task, 29).totals).toMatchObject({ completedTaskCount: 1, completedSubtaskCount: 0 })
+    expect(report(task, 29).reportText).not.toContain('核价')
+    expect(report(task, 29, 'month').totals).toMatchObject({ completedTaskCount: 1, completedSubtaskCount: 3 })
+  })
+
+  it('withdraws same-period undo, retains earlier periods and uses the last recheck', () => {
+    const task = createTask({ activityLogs: [checked('A', 23), checked('A', 23, false)] })
+    expect(report(task, 23).totals.projectCount).toBe(0)
+    task.activityLogs.push(checked('A', 24), checked('A', 25), checked('A', 32, false))
+    expect(report(task, 23).projects[0].inProgress[0].subtasks).toMatchObject([{ completedAt: at(25) }])
+    expect(report(task, 32, 'month').totals.projectCount).toBe(0)
+    task.activityLogs.push(checked('A', 33))
+    expect(report(task, 33, 'month').totals.completedSubtaskCount).toBe(1)
+  })
+
+  it('does not reopen closed work when another subtask is checked and does not redate undated work', () => {
+    const task = createTask({ activityLogs: [closed, checked('B', 36)],
+      subtasks: [{ id: 'A', title: 'A', done: true }, { id: 'B', title: 'B', done: true }] })
+    expect(report(task, 29).projects[0].fallbackSubtaskCount).toBe(1)
+    expect(report(task, 29).reportText).toContain('日期未知')
+    expect(report(task, 36).projects[0].inProgress).toEqual([])
+    expect(report(task, 36).projects[0].supplemental).toHaveLength(1)
+  })
+})

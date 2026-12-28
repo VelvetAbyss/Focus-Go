@@ -900,6 +900,8 @@ export const zhMessages: TranslationMessages = {
   'tasks.reminder.enableDesktopButton': '允许通知',
   'tasks.reminder.desktopBlocked': '通知权限已被阻止，请在浏览器设置中开启',
   'tasks.drawer.detailsPlaceholder': '在此输入任务详情',
+  'tasks.drawer.subtaskChecked': '子任务已完成',
+  'tasks.drawer.subtaskUnchecked': '子任务已取消完成',
   'tasks.drawer.createdIn': '创建于{{scope}}',
   'tasks.onboarding.title': '先写下今天最值得推进的一件事',
   'tasks.onboarding.description': '先把注意力落到一个真实任务上，其他模块稍后再看。',

@@ -50,18 +50,21 @@ export const morningOf = (dateKey: string, startMinutes = 9 * 60) => {
   return new Date(year, month - 1, day, Math.floor(startMinutes / 60), startMinutes % 60).getTime()
 }
 
+export type ChaseSchedule = { dueDate: string; reminderAt: number }
+
 /**
  * A follow-up just went out: remember when, note it in the progress history, and move the
  * chase date on, with a reminder that morning so the next chase isn't left to memory. The task
  * stays waiting; how long it has waited in all is kept.
  */
-export const withChase = (task: TaskItem, logText: string, now = Date.now(), startMinutes = 9 * 60): TaskItem => {
-  const dueDate = addWorkdays(new Date(now), CHASE_INTERVAL_WORKDAYS)
+export const withChase = (task: TaskItem, logText: string, now = Date.now(), startMinutes = 9 * 60, schedule?: ChaseSchedule): TaskItem => {
+  const dueDate = schedule?.dueDate ?? addWorkdays(new Date(now), CHASE_INTERVAL_WORKDAYS)
   return {
     ...task,
     chasedAt: [...(task.chasedAt ?? []), now].slice(-50),
     dueDate,
-    reminderAt: morningOf(dueDate, startMinutes),
+    reminderAt: schedule?.reminderAt ?? morningOf(dueDate, startMinutes),
+    reminderSnoozedUntil: undefined,
     reminderFiredAt: undefined,
     progressHistory: [
       { id: `chase-${now.toString(36)}`, text: logText, createdAt: now },

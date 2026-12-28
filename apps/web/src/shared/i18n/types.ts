@@ -903,6 +903,8 @@ export type TranslationKey =
   | 'tasks.reminder.enableDesktopButton'
   | 'tasks.reminder.desktopBlocked'
   | 'tasks.drawer.detailsPlaceholder'
+  | 'tasks.drawer.subtaskChecked'
+  | 'tasks.drawer.subtaskUnchecked'
   | 'tasks.drawer.createdIn'
   | 'tasks.onboarding.title'
   | 'tasks.onboarding.description'

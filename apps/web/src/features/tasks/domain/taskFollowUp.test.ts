@@ -44,12 +44,13 @@ describe('addWorkdays', () => {
 describe('withChase', () => {
   it('logs the chase, counts it and moves the chase date three workdays on', () => {
     const now = new Date(2026, 9, 9, 18).getTime()
-    const chased = withChase(task({ chasedAt: [1], progressHistory: [{ id: 'p', text: '寄了样品', createdAt: 5 }], waitingSince: 7 }), '10月9日 已催', now)
+    const chased = withChase(task({ reminderSnoozedUntil: now + 9999, chasedAt: [1], progressHistory: [{ id: 'p', text: '寄了样品', createdAt: 5 }], waitingSince: 7 }), '10月9日 已催', now)
     expect(chased.chasedAt).toEqual([1, now])
     expect(chased.dueDate).toBe('2026-10-14')
     // A reminder that morning, so the push reaches you on the chase day.
     expect(chased.reminderAt).toBe(new Date(2026, 9, 14, 9, 0).getTime())
     expect(chased.reminderFiredAt).toBeUndefined()
+    expect(chased.reminderSnoozedUntil).toBeUndefined()
     expect(chased.progressHistory?.map((entry) => entry.text)).toEqual(['10月9日 已催', '寄了样品'])
     expect(chased.status).toBe('waiting')
     expect(chased.waitingSince).toBe(7)

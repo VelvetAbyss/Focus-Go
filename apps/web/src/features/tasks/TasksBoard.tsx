@@ -947,11 +947,11 @@ const TasksBoard = ({
                           <span className="tasks-fg__project-dot" style={{ background: section.color }} aria-hidden />
                           <h3>{section.title}</h3>
                           <span>{section.tasks.length}</span>
-                          {'who' in section && typeof section.who==='string' && section.who && section.tasks.length>1 ?
+                          {'who' in section && typeof section.who==='string' && section.who && section.tasks.length>0 ?
                             <button type="button" className="task-inline-action" onClick={()=>{
                               const name=section.who
                               if(typeof name==='string')requireAuth(()=>setFollowUp({who:name,tasks:section.tasks}))
-                            }}>{language==='zh'?'合并跟进':'Follow up together'}</button> : null}
+                            }}>{section.tasks.length > 1 ? (language === 'zh' ? '合并跟进' : 'Follow up together') : (language === 'zh' ? '安排跟进' : 'Schedule follow-up')}</button> : null}
                         </header>
                       ) : null}
                       {overdueCollapsed ? null : (
