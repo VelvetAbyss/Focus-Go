@@ -121,10 +121,11 @@ export const readSalaryState = (): SalaryState => {
 }
 
 export const writeSalaryState = (state: SalaryState) => {
-  if (typeof window === 'undefined') return
+  if (typeof window === 'undefined') return false
   try {
     window.localStorage.setItem(SALARY_STORAGE_KEY, JSON.stringify(normalizeSalaryState(state)))
+    return true
   } catch {
-    // Storage full or blocked: the change is not kept.
+    return false
   }
 }

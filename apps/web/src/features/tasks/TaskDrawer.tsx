@@ -1,3 +1,4 @@
+import { useEditorExit } from '../../shared/navigation/useEditorExit'
 import CrmTaskLink from '../crm/CrmTaskLink'
 import { playInteractionSound, playTaskStatusSound } from '../../shared/sound/interactionSounds'
 import { type Ref, useCallback, useEffect, useEffectEvent, useImperativeHandle, useId, useMemo, useRef, useState } from 'react'
@@ -271,6 +272,11 @@ const TaskDrawerSession = ({
   const queuedDraftRef = useRef<TaskItem | null>(null)
   const activeWrite = useRef<Promise<boolean> | null>(null)
   const editingField = useRef<keyof TaskItem | null>(null)
+  const [editingDirect, setEditingDirect] = useState(false)
+  const editDirectField = (field: keyof TaskItem | null) => {
+    editingField.current = field
+    setEditingDirect(field !== null)
+  }
   const visit = useRef(0)
   const draftRef = useRef<TaskItem | null>(null)
 
@@ -282,7 +288,7 @@ const TaskDrawerSession = ({
 
   useEffect(() => {
     if (!open || !task || task.id === lastId) return
-    editingField.current = null
+    editDirectField(null)
     queuedDraftRef.current = null
     directPatchRef.current = {}
     setDraftState('saved')
@@ -569,6 +575,21 @@ const TaskDrawerSession = ({
 
   useImperativeHandle(beforeLeaveRef, () => beforeLeave)
 
+  // A cross-page navigation unmounts the workspace before its URL effect
+  // can run. Keep a pending or failed draft here until its final write settles.
+  const exit = useEditorExit(open && (editingDirect || draftState !== 'saved' || noteState !== 'saved'))
+  const requestedKey = exit?.requestedKey
+  const flushForExit = useEffectEvent(beforeLeave)
+  const keepDraft = useEffectEvent(() => exit?.stay())
+  useEffect(() => {
+    if (!requestedKey) return
+    let cancelled = false
+    void flushForExit().then(saved => {
+      if (!saved && !cancelled) keepDraft()
+    })
+    return () => { cancelled = true }
+  }, [requestedKey])
+
   const requestClose = async () => {
     const started = visit.current
     if (await beforeLeave()) onClose()
@@ -682,13 +703,13 @@ const TaskDrawerSession = ({
     if (editingField.current !== 'dropReason' && !('dropReason' in directPatchRef.current)) setDropReasonDraft(currentTask?.dropReason ?? '')
   }, [currentTask?.id, currentTask?.dropReason])
   const commitWaitingOn = () => {
-    editingField.current = null
+    editDirectField(null)
     const next = waitingOnDraft.trim()
     const current = 'waitingOn' in directPatchRef.current ? directPatchRef.current.waitingOn : currentTask?.waitingOn
     if (next !== (current ?? '')) commitDirect({ waitingOn: next || undefined })
   }
   const commitDropReason = () => {
-    editingField.current = null
+    editDirectField(null)
     const next = dropReasonDraft.trim()
     const current = 'dropReason' in directPatchRef.current ? directPatchRef.current.dropReason : currentTask?.dropReason
     if (next !== (current ?? '')) commitDirect({ dropReason: next || undefined })
@@ -713,7 +734,7 @@ const TaskDrawerSession = ({
     setEditingSource(false)
   }, [currentTask?.id, currentTask?.sourceUrl])
   const commitSource = () => {
-    editingField.current = null
+    editDirectField(null)
     setEditingSource(false)
     const next = sourceDraft.trim()
     const current = 'sourceUrl' in directPatchRef.current ? directPatchRef.current.sourceUrl : currentTask?.sourceUrl
@@ -1106,7 +1127,7 @@ const TaskDrawerSession = ({
                           <span className="shrink-0 font-semibold text-[color:var(--text-secondary)]">{t('tasks.drawer.waitingOn')}</span>
                           <Input
                             value={waitingOnDraft}
-                            onChange={(event) => { editingField.current = 'waitingOn'; setWaitingOnDraft(event.target.value) }}
+                            onChange={(event) => { editDirectField('waitingOn'); setWaitingOnDraft(event.target.value) }}
                             onBlur={commitWaitingOn}
                             onKeyDown={(event) => {
                               if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
@@ -1143,7 +1164,7 @@ const TaskDrawerSession = ({
                           <Input
                             autoFocus
                             value={sourceDraft}
-                            onChange={(event) => { editingField.current = 'sourceUrl'; setSourceDraft(event.target.value) }}
+                            onChange={(event) => { editDirectField('sourceUrl'); setSourceDraft(event.target.value) }}
                             onBlur={commitSource}
                             onKeyDown={(event) => {
                               if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
@@ -1186,7 +1207,7 @@ const TaskDrawerSession = ({
                         <span className="shrink-0 font-semibold text-[color:var(--text-secondary)]">{t('tasks.drawer.dropReason')}</span>
                         <Input
                           value={dropReasonDraft}
-                          onChange={(event) => { editingField.current = 'dropReason'; setDropReasonDraft(event.target.value) }}
+                          onChange={(event) => { editDirectField('dropReason'); setDropReasonDraft(event.target.value) }}
                           onBlur={commitDropReason}
                           onKeyDown={(event) => {
                             if (event.key !== 'Enter' || event.nativeEvent.isComposing) return

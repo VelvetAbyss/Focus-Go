@@ -227,6 +227,11 @@ test('Back keeps an unsaved task title available until the failed write is retri
   await page.goBack()
   await expect(page).toHaveURL(url)
   await expect(title).toHaveValue('Keep these edits')
+  await page.keyboard.press('ControlOrMeta+k')
+  await input.fill('Open Calendar')
+  await page.getByRole('option', { name: 'Open Calendar', exact: true }).click()
+  await expect(page).toHaveURL(url)
+  await expect(title).toHaveValue('Keep these edits')
   await page.evaluate(() => window.dispatchEvent(new Event('restore-storage')))
   await alert.getByRole('button').last().click()
   await expect(alert).toBeHidden()
@@ -234,4 +239,59 @@ test('Back keeps an unsaved task title available until the failed write is retri
   await expect(title).toBeHidden()
   await page.goForward()
   await expect(title).toHaveValue('Keep these edits')
+})
+
+test('a delayed timer cannot turn Enter into a task, and a failed pause can be retried', async ({ page }) => {
+  const menu = page.locator('.command-palette')
+  await page.keyboard.press('ControlOrMeta+k')
+  await menu.locator('[data-value="do:focus-start"]').click()
+  await expect(page.locator('.sidebar-timer-mini.is-running')).toBeVisible()
+  await page.evaluate(async () => {
+    const { focusRepo } = await import('/src/data/repositories/focusRepo.ts')
+    const read = focusRepo.get.bind(focusRepo)
+    const wait = new Promise<void>(resolve => window.addEventListener('release-read', () => resolve(), { once: true }))
+    focusRepo.get = async () => { await wait; return read() }
+    const update = focusRepo.updateTimer.bind(focusRepo)
+    focusRepo.updateTimer = async snapshot => {
+      focusRepo.updateTimer = update
+      throw new Error('Simulated write error for ' + snapshot.status)
+    }
+  })
+  await page.keyboard.press('ControlOrMeta+k')
+  const input = menu.locator('input')
+  await input.fill('Pause focus')
+  await expect(menu.getByRole('status')).toBeVisible()
+  await input.press('Enter')
+  await expect(menu.locator('.command-palette__item--create')).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event('release-read')))
+  const pause = menu.locator('[data-value="do:focus-pause"]')
+  await expect(pause).toHaveAttribute('data-selected', 'true')
+  await input.press('Enter')
+  await expect(menu.getByRole('alert')).toBeVisible()
+  await expect(input).toHaveValue('Pause focus')
+  await pause.click()
+  await expect(menu).toBeHidden()
+  await expect(page.locator('.sidebar-timer-mini.is-paused')).toBeVisible()
+})
+
+test('a break without pay settings stays available after local storage rejects Stop', async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('focusgo.salary', JSON.stringify({ activeBreakStartAt: Date.now() - 65000 }))
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key !== 'focusgo.salary') return set.call(this, key, value)
+      Storage.prototype.setItem = set
+      throw new DOMException('Test write failure', 'QuotaExceededError')
+    }
+  })
+  await page.keyboard.press('ControlOrMeta+k')
+  const menu = page.locator('.command-palette')
+  const end = menu.locator('[data-value="do:break-stop"]')
+  await end.click()
+  await expect(menu.getByRole('alert')).toBeVisible()
+  await end.click()
+  await expect(menu).toBeHidden()
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('focusgo.salary')!))
+  expect(saved.activeBreakStartAt).toBeNull()
+  expect(saved.breaks).toHaveLength(1)
 })

@@ -1,45 +1,59 @@
+import { useState } from 'react'
+import { BreakClock } from '../../features/salary/BreakClock'
+import { useVisibleInterval } from '../hooks/usePageActivity'
 import { Coffee, Pause, Play } from 'lucide-react'
 import { Command } from 'cmdk'
 import { useI18n } from '../i18n/useI18n'
-import { useAuthGate } from '../../features/auth/AuthGateContext'
-import { useSharedFocusTimer } from '../../features/focus/useSharedFocusTimer'
+import type { useSharedFocusTimer } from '../../features/focus/useSharedFocusTimer'
 import { startBreak, stopBreak, useSalaryState } from '../../features/salary/useSalaryState'
 
+type Timer = ReturnType<typeof useSharedFocusTimer>
+export type QuickActionHandler = (id: string, action: QuickAction['act']) => void
 type CommandQuickActionsProps = {
-  /** Lower-cased query; empty shows every action. */
   needle: string
-  /** Closes the palette, then runs the action. */
-  run: (fn: () => void) => void
+  timer: Pick<Timer, 'loadState' | 'startForTask' | 'pause' | 'resume'> & {
+    state: Pick<Timer['state'], 'running' | 'starting' | 'status' | 'durationMinutes'>
+  }
+  pending: string
+  run: QuickActionHandler
 }
 
-type QuickAction = { id: string; label: string; keywords: string; icon: typeof Play; act: () => void }
+type QuickAction = {
+  id: string
+  label: string
+  keywords: string
+  icon: typeof Play
+  act: () => boolean | Promise<boolean | void>
+}
 
-/**
- * Things ⌘K can do on the spot rather than go to: start or pause the focus timer, and start or
- * end a break when the pay widgets are set up. Mounted only while the palette is open, so the
- * timer's ticks don't re-render a closed palette.
- */
-const CommandQuickActions = ({ needle, run }: CommandQuickActionsProps) => {
+function ElapsedBreak({ start }: { start: number }) {
+  const [now, setNow] = useState(Date.now)
+  useVisibleInterval(() => setNow(Date.now()), 1000, { runOnVisible: true })
+  return <strong aria-hidden="true"><BreakClock elapsed={now - start} /></strong>
+}
+
+const CommandQuickActions = ({ needle, timer, pending, run }: CommandQuickActionsProps) => {
   const { t } = useI18n()
-  const { requireAuth } = useAuthGate()
-  const { state, start, pause, resume } = useSharedFocusTimer({ defaultDurationMinutes: 25 })
+  const { state, startForTask, pause, resume } = timer
   const { settings, activeBreakStartAt } = useSalaryState()
 
   const actions: QuickAction[] = []
-  if (state.running) {
-    actions.push({ id: 'focus-pause', label: t('commandPalette.do.pauseFocus'), keywords: 'pause focus timer 暂停 专注', icon: Pause, act: () => void pause() })
-  } else if (state.status === 'paused') {
-    actions.push({ id: 'focus-resume', label: t('commandPalette.do.resumeFocus'), keywords: 'resume focus timer 继续 专注', icon: Play, act: () => void resume() })
-  } else if (!state.starting) {
-    actions.push({
-      id: 'focus-start',
-      label: t('commandPalette.do.startFocus', { n: state.durationMinutes }),
-      keywords: 'start focus pomodoro timer 开始 专注 番茄',
-      icon: Play,
-      act: () => void start(state.durationMinutes),
-    })
+  if (timer.loadState === 'ready') {
+    if (state.running) {
+      actions.push({ id: 'focus-pause', label: t('commandPalette.do.pauseFocus'), keywords: 'pause focus timer 暂停 专注', icon: Pause, act: pause })
+    } else if (state.status === 'paused') {
+      actions.push({ id: 'focus-resume', label: t('commandPalette.do.resumeFocus'), keywords: 'resume focus timer 继续 专注', icon: Play, act: resume })
+    } else if (!state.starting || pending === 'focus-start') {
+      actions.push({
+        id: 'focus-start',
+        label: t('commandPalette.do.startFocus', { n: state.durationMinutes }),
+        keywords: 'start focus pomodoro timer 开始 专注 番茄',
+        icon: Play,
+        act: () => startForTask(state.durationMinutes),
+      })
+    }
   }
-  if (settings) {
+  if (settings || activeBreakStartAt) {
     actions.push(
       activeBreakStartAt
         ? { id: 'break-stop', label: t('commandPalette.do.stopBreak'), keywords: 'end break 结束 摸鱼 休息', icon: Coffee, act: () => stopBreak() }
@@ -58,11 +72,13 @@ const CommandQuickActions = ({ needle, run }: CommandQuickActionsProps) => {
           <Command.Item
             key={action.id}
             value={`do:${action.id}`}
-            className="command-palette__item"
-            onSelect={() => run(() => requireAuth(action.act))}
+            className="command-palette__item fg-action"
+            aria-busy={pending === action.id}
+            onSelect={() => run(action.id, action.act)}
           >
             <Icon className="size-4" />
             <span>{action.label}</span>
+            {action.id === 'break-stop' && activeBreakStartAt && <ElapsedBreak start={activeBreakStartAt} />}
           </Command.Item>
         )
       })}

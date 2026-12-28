@@ -31,6 +31,7 @@ import {
 } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../data/db'
+import { customerSearchBody } from '../../features/crm/crmModel'
 import { useLabs } from '../../features/labs/LabsContext'
 import { tasksRepo } from '../../data/repositories/tasksRepo'
 import { notesRepo } from '../../data/repositories/notesRepo'
@@ -46,7 +47,8 @@ import { buildDiaryEntryRoute, buildNoteDetailRoute, buildTaskDetailRoute, build
 import { emitTasksChanged, subscribeTasksChanged } from '../../features/tasks/taskSync'
 import { useToast } from './toast/toast'
 import { useTripCommandContext } from '../../features/trips/tripCommandRegistry'
-import CommandQuickActions from './CommandQuickActions'
+import { useSharedFocusTimer } from '../../features/focus/useSharedFocusTimer'
+import CommandQuickActions, { type QuickActionHandler } from './CommandQuickActions'
 import { tripsRepo } from '../../features/trips/tripsRepo'
 import type { TaskItem, TripRecord } from '../../data/models/types'
 import { useI18n } from '../i18n/useI18n'
@@ -148,7 +150,7 @@ const loadSearchDocs = async (untitled: string, crmInstalled: boolean) => {
     return Number.isNaN(day.getTime()) ? dateKey : dates.format(day)
   }
   const docs = [
-    ...customers.map((c): SearchDoc => ({ kind: 'customer', id: c.id, title: c.name, body: [c.email, c.phone, c.source, c.needs, c.owner, ...c.tags, ...c.contacts.flatMap(p => [p.name, p.email, p.phone])].join(' '), closed: !!c.archivedAt, updatedAt: c.updatedAt })),
+    ...customers.map((c): SearchDoc => ({ kind: 'customer', id: c.id, title: c.name, body: customerSearchBody(c), closed: !!c.archivedAt, updatedAt: c.updatedAt })),
     ...tasks.map(taskDoc),
     ...notes.map((note): SearchDoc => ({
       kind: 'note',
@@ -189,6 +191,10 @@ const CommandPalette = ({ open, onOpenChange }: CommandPaletteProps) => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) return
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      if (document.querySelector('[role="alertdialog"]:not([data-state="closed"])')) {
+        event.preventDefault()
+        return
+      }
       const dialog = event.target instanceof Element ? event.target.closest('[role="dialog"]') : null
       if (dialog && !dialog.matches('.command-palette, .task-drawer-panel')) return
       if (dialog?.matches('.task-drawer-panel') && event.target instanceof HTMLElement && event.target.isContentEditable) return
@@ -221,7 +227,14 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
   const previouslyFocusedElement = useRef<HTMLElement | null>(null)
 
   const inputRef = useRef<HTMLInputElement>(null)
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'partial'>('loading')
+  const timer = useSharedFocusTimer({ defaultDurationMinutes: 25 })
+  const [indexState, setIndexState] = useState<'loading' | 'ready' | 'partial'>('loading')
+  // The selected command must not fall through to “create task” while the timer loads.
+  const loadState = tripCtx || timer.loadState === 'ready' ? indexState
+    : timer.loadState === 'loading' || indexState === 'loading' ? 'loading' : 'partial'
+  const quickBusy = useRef(false)
+  const [pending, setPending] = useState('')
+  const [quickError, setQuickError] = useState<'salary.saveFailed' | 'tasks.flow.mutationFailed' | null>(null)
   const [saveFailed, setSaveFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [creatingQuery, setCreatingQuery] = useState('')
@@ -245,11 +258,11 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
         if (cancelled || version !== refresh) return
         setSearchIndex(docs => [...tasks.map(taskDoc), ...docs.filter(doc => doc.kind !== 'task')])
       } catch {
-        if (!cancelled && version === refresh) setLoadState('partial')
+        if (!cancelled && version === refresh) setIndexState('partial')
       }
     }
     const unsubscribe = subscribeTasksChanged(() => void refreshTasks())
-    setLoadState('loading')
+    setIndexState('loading')
     setSearchIndex([])
     setTrips([])
     void Promise.allSettled([loadSearchDocs(t('notes.trash.untitled'), crmInstalled), tripsRepo.list()])
@@ -257,7 +270,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
         if (cancelled) return
         if (docs.status === 'fulfilled') setSearchIndex(docs.value.docs)
         if (routes.status === 'fulfilled') setTrips(routes.value)
-        setLoadState(docs.status === 'fulfilled' && !docs.value.partial && routes.status === 'fulfilled' ? 'ready' : 'partial')
+        setIndexState(docs.status === 'fulfilled' && !docs.value.partial && routes.status === 'fulfilled' ? 'ready' : 'partial')
         if (refresh) void refreshTasks()
       })
     return () => {
@@ -296,10 +309,16 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
   const openHit = (hit: SearchDoc) => {
     const params = new URLSearchParams(location.search)
     const sameTask = hit.kind === 'task' && location.pathname === ROUTES.TASKS && params.get('task') === hit.id
-    if (!sameTask) previouslyFocusedElement.current = null
+    const sameCustomer = hit.kind === 'customer' && location.pathname === ROUTES.CRM && params.get('customer') === hit.id
+    if (!sameTask && !sameCustomer) previouslyFocusedElement.current = null
     onOpenChange(false)
+    if (hit.kind === 'customer') {
+      // CRM records the visit only after any unsaved editor has allowed it.
+      if (sameCustomer) navigate(location, { replace: true, state: { ...location.state, commandCustomer: hit.id } })
+      else navigate(`${ROUTES.CRM}?customer=${encodeURIComponent(hit.id)}`, { state: { commandCustomer: hit.id } })
+      return
+    }
     setRecentTargets(rememberCurrentUserRecentCommandTarget({ kind: hit.kind, id: hit.id }))
-    if (hit.kind === 'customer') { navigate(`${ROUTES.CRM}?customer=${encodeURIComponent(hit.id)}`); return }
     if (hit.kind === 'project') {
       navigate(`${ROUTES.PROJECTS}/${hit.id}`)
       return
@@ -329,6 +348,30 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
   }
 
   const trimmed = query.trim()
+  const runQuick: QuickActionHandler = (id, act) => {
+    if (quickBusy.current) return
+    if (isGated) onOpenChange(false)
+    requireAuth(async () => {
+      quickBusy.current = true
+      setPending(id)
+      setQuickError(null)
+      const sameSearch = () => mounted.current && inputRef.current?.value.trim() === trimmed
+      try {
+        const result = await act()
+        // startForTask already explains a failed start and retains the timer selection.
+        if (id === 'focus-start' && !result) return
+        if (result === false) throw new Error('Local write failed')
+        if (sameSearch()) onOpenChange(false)
+      } catch {
+        const key = id.startsWith('break-') ? 'salary.saveFailed' : 'tasks.flow.mutationFailed'
+        if (sameSearch()) setQuickError(key)
+        else toast.push({ variant: 'error', message: t(key) })
+      } finally {
+        quickBusy.current = false
+        if (mounted.current) setPending('')
+      }
+    })
+  }
   const needle = trimmed.toLowerCase()
   const hits = useMemo(() => searchDocs(searchIndex, trimmed), [searchIndex, trimmed])
   useLayoutEffect(() => {
@@ -385,6 +428,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                   }
                   userSelected.current = false
                   setQuery(value)
+                  setQuickError(null)
                   setSaveFailed(false)
                 }}
                 onCompositionStart={() => { composing.current = true }}
@@ -393,6 +437,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                   userSelected.current = false
                   setPreedit(null)
                   setQuery(event.currentTarget.value)
+                  setQuickError(null)
                   setSaveFailed(false)
                 }}
                 placeholder={tripCtx ? t('commandPalette.placeholderTrip') : t(window.innerWidth < 560 ? 'commandPalette.mobilePlaceholder' : 'commandPalette.placeholder')}
@@ -403,7 +448,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                   }
                   if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) userSelected.current = true
                   if (event.key !== 'Enter') return
-                  if (event.repeat || (trimmed && loadState === 'loading')) {
+                  if (event.repeat || quickBusy.current || (trimmed && indexState === 'loading')) {
                     // The selected day's command is local to this trip. It doesn't depend on the search index.
                     const day = !event.repeat && tripCtx?.trip.itinerary.find(item =>
                       activeResult === `add:${item.day}` && t('commandPalette.addActivity', { n: item.day }).toLowerCase() === needle)
@@ -415,18 +460,20 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
               />
               <Dialog.Close onKeyDown={keepButtonKeys} className="command-palette__close" aria-label={t('commandPalette.close')}><X size={17} /></Dialog.Close>
             </div>
-            {loadState !== 'ready' && trimmed && (
+            {loadState !== 'ready' && (trimmed || (!tripCtx && timer.loadState === 'failed')) && (
               <div className="command-palette__status fg-reveal" role="status">
                 <span>{t(loadState === 'loading' ? 'commandPalette.loading' : 'commandPalette.partial')}</span>
                 {loadState === 'partial' && (
                   <button type="button" onKeyDown={keepButtonKeys} onClick={() => {
                     userSelected.current = false
                     inputRef.current?.focus({ preventScroll: true })
+                    if (timer.loadState === 'failed') void timer.reload()
                     setAttempt(n => n + 1)
                   }}>{t('tasks.flow.retry')}</button>
                 )}
               </div>
             )}
+            {quickError && <p className="command-palette__status fg-reveal" role="alert">{t(quickError)}</p>}
             {saveFailed && <p className="command-palette__status" role="alert">{t('commandPalette.error')}</p>}
             <Command.List className="command-palette__list">
               {!trimmed && recentDocs.length > 0 ? (
@@ -442,7 +489,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                       >
                         <Icon className="size-4" />
                         <span>{doc.title}</span>
-                        <strong>{t(RESULT_LABEL_KEYS[doc.kind])}</strong>
+                        <strong>{doc.kind === 'customer' && doc.closed ? (language === 'zh' ? '已归档' : 'Archived') : t(RESULT_LABEL_KEYS[doc.kind])}</strong>
                       </Command.Item>
                     )
                   })}
@@ -475,7 +522,9 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                         >
                           <Icon className="size-4" />
                           <span>{hit.title}</span>
-                          {hit.snippet ? <strong>{hit.snippet}</strong> : null}
+                          {hit.kind === 'customer' && hit.closed
+                            ? <strong>{language === 'zh' ? '已归档' : 'Archived'}{hit.snippet && ' · ' + hit.snippet}</strong>
+                            : hit.snippet ? <strong>{hit.snippet}</strong> : null}
                         </Command.Item>
                         {hit.task && !hit.closed && <button type="button" aria-label={(language==='zh'?'任务操作 · ':'Actions · ')+hit.title}
                           aria-pressed={activeResult === 'task:' + hit.id}
@@ -580,7 +629,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                 </Command.Group>
               ) : null}
 
-              {!tripCtx && !trimmed && <CommandQuickActions needle={needle} run={run} />}
+              {!tripCtx && !trimmed && <CommandQuickActions needle={needle} timer={timer} pending={pending} run={runQuick} />}
               {visibleActions.length > 0 ? (
                 <Command.Group heading={t('commandPalette.group.navigate')} className="command-palette__group">
                   {visibleActions.map((action) => {
@@ -599,7 +648,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                   })}
                 </Command.Group>
               ) : null}
-              {!tripCtx && trimmed && <CommandQuickActions needle={needle} run={run} />}
+              {!tripCtx && trimmed && <CommandQuickActions needle={needle} timer={timer} pending={pending} run={runQuick} />}
               {trimmed && loadState === 'ready' && !hits.length && (
                 <span className="command-palette__empty fg-reveal" role="status">{t('commandPalette.noMatches')}</span>
               )}
@@ -622,7 +671,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
             </Command.List>
             {taskHit && (
               <div className="command-palette__actions fg-reveal">
-                <CommandTaskActions key={taskHit.id} task={taskHit} close={() => {
+                <CommandTaskActions timer={timer} key={taskHit.id} task={taskHit} close={() => {
                   if (inputRef.current?.value.trim() === trimmed) onOpenChange(false)
                 }} />
               </div>

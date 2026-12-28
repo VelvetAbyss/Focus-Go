@@ -122,7 +122,10 @@ const SalarySettingsDialog = ({ open, onClose }: SalarySettingsDialogProps) => {
       return
     }
     const next = parsed.settings
-    updateSalaryState((current) => ({ ...current, settings: next }))
+    if (!updateSalaryState((current) => ({ ...current, settings: next }))) {
+      setError('salary.saveFailed')
+      return
+    }
     onClose()
   }
 

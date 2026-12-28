@@ -1,8 +1,14 @@
+import { useEditorExit } from '../../shared/navigation/useEditorExit'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { AppNumber } from '../../shared/ui/AppNumber'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { rememberCurrentUserRecentCommandTarget } from '../../shared/ui/recentCommandTargets'
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { liveQuery } from 'dexie'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowUpRight, Archive, Building2, CalendarDays, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, Clock3, ContactRound, Download, FileText, History, LayoutGrid, ListFilter, Mail, MessageSquare, Phone, Play, Plus, RotateCcw, Search, TrendingUp, Users, X } from 'lucide-react'
 import { getAuth } from '../../store/auth'
 import { db } from '../../data/db'
@@ -43,6 +49,7 @@ export default function CrmPage() {
 export function CrmWorkspace() {
   const { language } = useI18n(); const zh = language === 'zh'; const t = (cn: string, en: string) => zh ? cn : en
   const navigate = useNavigate(); const [params, setParams] = useSearchParams()
+  const location = useLocation()
   const selectedId = params.get('customer') ?? ''
   const [data, setData] = useState<Data>(EMPTY); const [loading, setLoading] = useState(true); const [retry, setRetry] = useState(0)
   const mode: CrmMode = data.customers.find(c => c.id === selectedId)?.mode ?? (params.get('mode') === 'b2c' ? 'b2c' : 'b2b')
@@ -61,6 +68,9 @@ export function CrmWorkspace() {
   const [view, setView] = useState<View>('today'); const [filter, setFilter] = useState<Filter>('all'); const [query, setQuery] = useState('')
   const [editor, setEditor] = useState<Editor | null>(null); const [operation, setOperation] = useState<string | null>(null); const lock = useRef(false)
   const busy = operation !== null
+  const exit = useEditorExit(!!editor)
+  const leaving = useRef(false)
+  useLayoutEffect(() => { leaving.current = !!exit }, [exit])
   const [message, setMessage] = useState(''); const [error, setError] = useState(''); const [duplicateId, setDuplicateId] = useState<string>()
   const [checked, setChecked] = useState<string[]>([]); const [undoIds, setUndoIds] = useState<string[]>([])
   useEffect(() => {
@@ -79,6 +89,7 @@ export function CrmWorkspace() {
   const [today, setToday] = useState(dayKey())
   useEffect(() => { try { sessionStorage.setItem(draftKey, JSON.stringify(drafts)) } catch { /* The visible draft remains usable if session storage is full. */ } }, [draftKey, drafts])
   const detailRef = useRef<HTMLElement>(null)
+  const editorFocus = useRef<HTMLElement | null>(null)
   useEffect(() => { const timer = setInterval(() => setToday(dayKey()), 60_000); return () => clearInterval(timer) }, [])
   useEffect(() => {
     const subscription = liveQuery(async () => {
@@ -98,6 +109,8 @@ export function CrmWorkspace() {
       if (cause instanceof CrmError) setDuplicateId(cause.existingId)
     } finally { lock.current = false; setOperation(null) }
   }
+  // Order a quick “Back to list → New” with the router's pending list transition.
+  const newCustomer = () => startTransition(() => setEditor({ kind: 'customer' }))
   const selectCustomer = (c: CrmCustomer) => {
     setParams({ mode: c.mode, customer: c.id }); setEditor(null); setError(''); setDuplicateId(undefined)
     setDrafts(all => all[c.id] ? all : { ...all, [c.id]: freshDraft() })
@@ -114,17 +127,25 @@ export function CrmWorkspace() {
       pane.scrollTo({ top, behavior: 'instant' })
     } else target.scrollIntoView({ block: 'start' })
   }
+  useEffect(() => {
+    if (selectedId) setImportOpen(false)
+  }, [location.key, selectedId])
   const current = data.customers.find(c => c.id === selectedId)
   const selected = current?.mode === mode ? current : undefined
   // A new record can arrive through the live query after the URL has already changed.
   useEffect(() => {
-    if (!selected?.id || editor) return
+    if (!selected?.id || editor || importOpen) return
     const pane = detailRef.current
     if (!pane) return
     pane.focus({ preventScroll: true })
     if (window.matchMedia('(min-width: 701px)').matches) pane.scrollTop = 0
     else pane.scrollIntoView?.({ block: 'start', behavior: 'instant' })
-  }, [selected?.id, editor])
+  }, [selected?.id, editor, importOpen])
+  useEffect(() => {
+    if (selected?.id && location.state?.commandCustomer === selected.id) {
+      rememberCurrentUserRecentCommandTarget({ kind: 'customer', id: selected.id })
+    }
+  }, [location.key, location.state, selected?.id])
   const allCustomers = data.customers.filter(c => c.mode === mode)
   const active = allCustomers.filter(c => !c.archivedAt)
   const taskIndex = useMemo(() => {
@@ -177,12 +198,36 @@ export function CrmWorkspace() {
   })
   if (loading) return <BrandLoader variant="inline" />
   return <div data-first-customer={firstCustomer && view !== 'pipeline' || undefined} className={`module-page-shell crm-page ${headerCollapsed ? 'is-header-collapsed' : ''}`}>
+    <AlertDialog open={!!exit && !busy} onOpenChange={open => { if (!open) exit?.stay() }}>
+      <AlertDialogContent onCloseAutoFocus={event => {
+        const field = editorFocus.current
+        if (!field?.isConnected || document.querySelector('.command-palette')) return
+        event.preventDefault()
+        field.focus({ preventScroll: true })
+      }}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t('要放弃尚未保存的修改吗？', 'Discard unsaved changes?')}</AlertDialogTitle>
+          <AlertDialogDescription className="break-words">
+            {editor?.kind === 'deal'
+              ? t(`当前商机属于「${selected?.name}」。离开后，这次修改将丢失。`, `This opportunity belongs to ${selected?.name}. Leaving will discard your edits.`)
+              : t('这份客户资料尚未保存，离开后将丢失本次修改。', 'Leaving will discard your unsaved customer details.')}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t('继续编辑', 'Keep editing')}</AlertDialogCancel>
+          <AlertDialogAction onClick={event => {
+            event.preventDefault()
+            setEditor(null)
+          }}>{t('放弃修改并离开', 'Discard and leave')}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <div className="crm-topbar">
     <header className="crm-header">
       <div className="crm-heading-group"><ContactRound size={21} strokeWidth={1.6} aria-hidden="true" /><h1 className="type-page-title">{t('客户管理', 'Customers')}</h1>
         {message && !undoIds.length && !error && <span role="status" className="crm-confirmation fg-reveal"><Check className="fg-check" size={15} />{message}</span>}
       </div>
-      <div className="crm-header-actions"><div className="crm-segmented" aria-label={t('客户模式', 'Customer mode')}><ActiveIndicator />{(['b2b', 'b2c'] as const).map(m => <button key={m} disabled={!!editor || busy} aria-pressed={mode === m} onClick={() => { setParams({ mode: m }); setChecked([]); setFilter('all'); setQuery('') }}>{m === 'b2b' ? <Building2 size={15} /> : <Users size={15} />}{m === 'b2b' ? t('toB 企业', 'B2B · Companies') : t('toC 个人', 'B2C · People')}</button>)}</div><button className="crm-primary" disabled={!!editor || busy} onClick={() => setEditor({ kind: 'customer' })}><Plus size={16} />{t('新建客户', 'New customer')}</button><button className="crm-collapse-header" aria-expanded={!headerCollapsed} aria-controls="crm-overview" onClick={toggleHeader}>{headerCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}{headerCollapsed ? t('展开概览', 'Show overview') : t('收起概览', 'Hide overview')}</button></div>
+      <div className="crm-header-actions"><div className="crm-segmented" aria-label={t('客户模式', 'Customer mode')}><ActiveIndicator />{(['b2b', 'b2c'] as const).map(m => <button key={m} disabled={!!editor || busy} aria-pressed={mode === m} onClick={() => { setParams({ mode: m }); setChecked([]); setFilter('all'); setQuery('') }}>{m === 'b2b' ? <Building2 size={15} /> : <Users size={15} />}{m === 'b2b' ? t('toB 企业', 'B2B · Companies') : t('toC 个人', 'B2C · People')}</button>)}</div><button className="crm-primary" disabled={!!editor || busy} onClick={newCustomer}><Plus size={16} />{t('新建客户', 'New customer')}</button><button className="crm-collapse-header" aria-expanded={!headerCollapsed} aria-controls="crm-overview" onClick={toggleHeader}>{headerCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}{headerCollapsed ? t('展开概览', 'Show overview') : t('收起概览', 'Hide overview')}</button></div>
     </header>
     <div className="crm-summary" data-empty={!active.length} id="crm-overview" hidden={headerCollapsed}>
       <div className="crm-agenda-summary"><span className="crm-summary-caption"><CalendarDays size={15} />{t('今日行动', 'TODAY’S AGENDA')}</span><div>
@@ -199,7 +244,7 @@ export function CrmWorkspace() {
     </div>
     <div hidden={importOpen} className={`crm-workspace ${selected || editor ? 'has-detail' : ''} ${view === 'pipeline' ? 'is-pipeline' : ''}`}>
       <section className="crm-list-pane" aria-label={t('客户列表', 'Customer list')}>
-        <div className="crm-list-toolbar"><label className="crm-search"><Search size={16} /><input aria-label={t('搜索客户', 'Search customers')} placeholder={t('搜索客户', 'Search customers')} value={query} onChange={e => { setQuery(e.target.value); setChecked([]) }} /></label><label className="crm-filter"><ListFilter size={15} /><select aria-label={t('筛选客户', 'Filter customers')} value={filter} onChange={e => { setFilter(e.target.value as Filter); setChecked([]) }}>{Object.entries({ all: t('全部客户', 'All customers'), due: t('到期跟进', 'Due follow-ups'), unplanned: t('未安排下一步', 'No next step'), archived: t('已归档', 'Archived') }).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label></div>
+        <div className="crm-list-toolbar"><label className="crm-search"><Search size={16} /><input aria-label={t('搜索客户', 'Search customers')} placeholder={t('搜索客户', 'Search')} value={query} onChange={e => { setQuery(e.target.value); setChecked([]) }} /></label><label className="crm-filter"><ListFilter size={15} /><select aria-label={t('筛选客户', 'Filter customers')} value={filter} onChange={e => { setFilter(e.target.value as Filter); setChecked([]) }}>{Object.entries({ all: t('全部客户', 'All customers'), due: t('到期跟进', 'Due follow-ups'), unplanned: t('未安排下一步', 'No next step'), archived: t('已归档', 'Archived') }).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label></div>
         {checkedVisible.length > 0 && <div className="crm-bulk"><span>{t(`已选 ${checkedVisible.length} 位`, `${checkedVisible.length} selected`)}</span><button disabled={busy || !!editor} onClick={() => void archive(checkedVisible, filter !== 'archived')}>{filter === 'archived' ? t('恢复所选', 'Restore selected') : t('归档所选', 'Archive selected')}</button><button onClick={() => setChecked([])}>{t('取消选择', 'Clear')}</button></div>}
         {view === 'pipeline' ? <>
           <div className="crm-stage-nav">
@@ -218,14 +263,16 @@ export function CrmWorkspace() {
             <input type="checkbox" aria-label={`${t('选择', 'Select')} ${c.name}`} checked={checked.includes(c.id)} onChange={e => setChecked(ids => e.target.checked ? [...ids, c.id] : ids.filter(id => id !== c.id))} />
             <button className="crm-customer-select" disabled={!!editor} aria-pressed={selected?.id === c.id} onClick={() => selectCustomer(c)}><CustomerAvatar name={c.name} /><span className="crm-row-main"><strong>{c.name}</strong><span>{c.mode === 'b2b' ? c.contacts[0]?.name || c.industry || t('企业客户', 'Company') : wonCount > 1 ? t(`已购买 ${wonCount} 次`, `${wonCount} purchases`) : c.source || t('个人客户', 'Individual')}{c.owner && ` · ${c.owner}`}</span><small className={overdue ? 'crm-overdue' : ''}><Clock3 size={12} />{c.archivedAt ? t('已归档', 'Archived') : c.doNotContact ? t('已暂停联系', 'Do not contact') : next ? `${next.dueDate || t('未排期', 'Unscheduled')} · ${next.title.replace(`${c.name} · `, '')}` : t('待安排下一步', 'Plan the next step')}</small>{currentDeal && <span className="crm-row-stage"><StageChip stage={currentDeal.stage}>{stageLabel(currentDeal.stage, mode, zh)}</StageChip></span>}</span><ChevronRight className="crm-row-chevron" size={16} /></button>
           </div>
-        })}{filtered.length > rowLimit && <button className="crm-load-more" onClick={() => setRowLimit(n => n + 100)}>{t(`继续显示 · 还有 ${filtered.length - rowLimit} 位客户`, `Show more · ${filtered.length - rowLimit} remaining`)}</button>}{filtered.length > 0 && <button className="crm-list-add" disabled={!!editor || busy} onClick={() => setEditor({ kind: 'customer' })}><Plus size={15} />{t('添加客户', 'Add customer')}</button>}{!filtered.length && firstCustomer && <div className="crm-empty crm-empty--first">
+        })}{filtered.length > rowLimit && <button className="crm-load-more" onClick={() => setRowLimit(n => n + 100)}>{t(`继续显示 · 还有 ${filtered.length - rowLimit} 位客户`, `Show more · ${filtered.length - rowLimit} remaining`)}</button>}{filtered.length > 0 && <button className="crm-list-add" disabled={!!editor || busy} onClick={newCustomer}><Plus size={15} />{t('添加客户', 'Add customer')}</button>}{!filtered.length && firstCustomer && <div className="crm-empty crm-empty--first">
           <p>{t('保存后，客户将显示在这里。','Saved customers will appear here.')}</p>
-          {!editor && <button className="crm-primary" disabled={busy} onClick={()=>setEditor({kind:'customer'})}><Plus size={15}/>{t('添加第一位客户','Add your first customer')}</button>}
+          {!editor && <button className="crm-primary" disabled={busy} onClick={newCustomer}><Plus size={15}/>{t('添加第一位客户','Add your first customer')}</button>}
         </div>}{!filtered.length && !firstCustomer && <div className="crm-empty"><Users size={28} strokeWidth={1.3} /><h2>{todayComplete ? t('今天的跟进已安排妥当', 'You’re all set for today') : t('没有符合条件的客户', 'No matching customers')}</h2>
           <button disabled={!!editor} onClick={() => { setChecked([]); setQuery(''); setFilter('all'); if(todayComplete)setView('customers') }}>{todayComplete ? t('查看全部客户', 'View all customers') : t('清除筛选', 'Clear filters')}</button></div>}</>}
       </section>
-      <section className="crm-detail" ref={detailRef} tabIndex={-1} aria-label={t('客户工作台', 'Customer workspace')}>
-        {editor?.kind === 'customer' ? <CustomerForm key={editor.customer?.id ?? mode} mode={mode} customer={editor.customer} zh={zh} busy={busy} onCancel={() => setEditor(null)} onSave={value => void run(async () => { const c = await crmRepo.saveCustomer(value, editor.customer?.id); selectCustomer(c); setMessage(t('客户已保存。', 'Customer saved.')) })} /> : editor?.kind === 'deal' && selected ? <DealForm key={editor.deal?.id ?? 'new'} deal={editor.deal} customer={selected} zh={zh} busy={busy} onCancel={() => setEditor(null)} onSave={value => void run(async () => { await crmRepo.saveDeal(value, editor.deal?.id); setEditor(null); setMessage(t('商机已保存。', 'Opportunity saved.')) })} /> : selected ? <>
+      <section className="crm-detail" ref={detailRef} onFocusCapture={event => {
+        if (event.target.closest('.crm-editor')) editorFocus.current = event.target
+      }} tabIndex={-1} aria-label={t('客户工作台', 'Customer workspace')}>
+        {editor?.kind === 'customer' ? <CustomerForm key={editor.customer?.id ?? mode} mode={mode} customer={editor.customer} zh={zh} busy={busy} onCancel={() => setEditor(null)} onSave={value => void run(async () => { const c = await crmRepo.saveCustomer(value, editor.customer?.id); if (leaving.current) setEditor(null); else selectCustomer(c); setMessage(t('客户已保存。', 'Customer saved.')) })} /> : editor?.kind === 'deal' && selected ? <DealForm key={editor.deal?.id ?? selected.id} deal={editor.deal} customer={selected} zh={zh} busy={busy} onCancel={() => setEditor(null)} onSave={value => void run(async () => { await crmRepo.saveDeal(value, editor.deal?.id); setEditor(null); setMessage(t('商机已保存。', 'Opportunity saved.')) })} /> : selected ? <>
           <header className="crm-detail-header"><button className="crm-back" onClick={() => setParams({ mode })}><ArrowLeft size={15} />{view === 'pipeline' ? t('返回看板', 'Back to pipeline') : t('客户列表', 'Customer list')}</button>
             <div className="crm-detail-title"><CustomerAvatar name={selected.name} large /><div className="crm-detail-name"><span className="crm-eyebrow">{selected.mode === 'b2b' ? t('企业客户', 'COMPANY') : t('个人客户', 'PERSON')}{selected.archivedAt && ` · ${t('已归档', 'ARCHIVED')}`}</span><h2>{selected.name}</h2></div><button disabled={busy} onClick={() => setEditor({ kind: 'customer', customer: selected })}>{t('编辑资料', 'Edit details')}</button><button className="crm-close-detail" aria-label={t('关闭客户详情', 'Close customer details')} onClick={() => setParams({ mode })}><X size={17} /></button></div>
             <div className="crm-contact-links">{selected.email && <a href={`mailto:${selected.email}`}><Mail size={14} />{selected.email}</a>}{selected.phone && <a href={`tel:${selected.phone.replace(/[^\d+]/g, '')}`}><Phone size={14} />{selected.phone}</a>}</div><div className="crm-tags">{selected.tags.map(tag => <span key={tag}>{tag}</span>)}{selected.doNotContact && <span className="crm-paused">{t('暂停联系', 'Do not contact')}</span>}</div>
@@ -253,7 +300,7 @@ export function CrmWorkspace() {
           <p>{lastActivity ? t('最近跟进','Latest activity') : t('最近更新','Recent customer')} · {preview.name}</p>
           {lastActivity && <p>{new Date(lastActivity.occurredAt).toLocaleDateString(zh?'zh-CN':'en')} · {activityLabel(lastActivity.kind)} · {lastActivity.body.slice(0,140)}</p>}
           <button className="crm-primary" disabled={busy} onClick={()=>selectCustomer(preview)}>{t('查看客户','View customer')}<ArrowUpRight size={15}/></button>
-        </div> : !firstCustomer ? <div className="crm-detail-empty"><p>{t('选择列表中的客户查看详情。','Choose a customer from the list.')}</p></div> : <div className="crm-detail-empty"><div className="crm-empty-illustration" aria-hidden="true"><span className="crm-empty-tab" /><div><ContactRound size={35} strokeWidth={1.3} /><i /><i /></div><span className="crm-empty-note"><Check size={18} />{t('为沟通，留好下一步', 'Make room for the next step')}</span></div><span className="crm-eyebrow">{t('把关系经营好', 'MAKE ROOM FOR RELATIONSHIPS')}</span><h2>{t('好关系，从一次沟通开始', 'Good relationships start with a conversation')}</h2><p>{t('记录需求，安排下一次跟进', 'Record needs and plan the next follow-up.')}</p><button className="crm-primary" disabled={busy} onClick={() => setEditor({ kind: 'customer' })}>{t('新建客户', 'New customer')}<ArrowUpRight size={15} /></button><div className="crm-empty-flow"><span><MessageSquare size={15} />{t('沟通有记录', 'Context remembered')}</span><span><CalendarDays size={15} />{t('跟进有安排', 'Next steps planned')}</span><span><TrendingUp size={15} />{t('机会有进展', 'Opportunities moving')}</span></div></div>}
+        </div> : !firstCustomer ? <div className="crm-detail-empty"><p>{t('选择列表中的客户查看详情。','Choose a customer from the list.')}</p></div> : <div className="crm-detail-empty"><div className="crm-empty-illustration" aria-hidden="true"><span className="crm-empty-tab" /><div><ContactRound size={35} strokeWidth={1.3} /><i /><i /></div><span className="crm-empty-note"><Check size={18} />{t('为沟通，留好下一步', 'Make room for the next step')}</span></div><span className="crm-eyebrow">{t('把关系经营好', 'MAKE ROOM FOR RELATIONSHIPS')}</span><h2>{t('好关系，从一次沟通开始', 'Good relationships start with a conversation')}</h2><p>{t('记录需求，安排下一次跟进', 'Record needs and plan the next follow-up.')}</p><button className="crm-primary" disabled={busy} onClick={newCustomer}>{t('新建客户', 'New customer')}<ArrowUpRight size={15} /></button><div className="crm-empty-flow"><span><MessageSquare size={15} />{t('沟通有记录', 'Context remembered')}</span><span><CalendarDays size={15} />{t('跟进有安排', 'Next steps planned')}</span><span><TrendingUp size={15} />{t('机会有进展', 'Opportunities moving')}</span></div></div>}
 
       </section>
     </div>

@@ -491,3 +491,44 @@ test('CRM blocks duplicate submission and keeps the draft when a delayed write f
   await expect(notes).toHaveValue('')
   await expect(page.getByText('Conversation saved.')).toBeVisible()
 })
+
+test('CRM search respects an unsaved opportunity and opens the selected customer above import', async ({ page }) => {
+  await install(page, 'crm')
+  await page.goto('/crm')
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+  const find = async (query: string) => {
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.locator('.command-palette input').fill(query)
+    await page.locator('.command-palette [data-value^="customer:"]').click()
+  }
+  for (const name of ['Ocean West', 'Orchid East']) {
+    await click('New customer')
+    await page.getByLabel('Company name *').fill(name)
+    if (name === 'Ocean West') {
+      await page.locator('.crm-optional summary').click()
+      await page.getByLabel('Industry', { exact: true }).fill('Aeronautics')
+    }
+    await click('Save customer')
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+    if (name === 'Ocean West') await page.locator('.crm-close-detail:visible').click()
+  }
+  await click('Add opportunity')
+  const title = page.getByLabel('Name *', { exact: true })
+  await title.fill('Orange sky')
+  const url = page.url()
+  await find('Aeronautics')
+  await expect(page.getByRole('alertdialog')).toContainText('Orchid East')
+  await click('Keep editing')
+  await expect(page).toHaveURL(url)
+  await expect(title).toHaveValue('Orange sky')
+  await expect(title).toBeFocused()
+  await find('Ocean West')
+  await click('Discard and leave')
+  await expect(page.getByRole('heading', { name: 'Ocean West', exact: true })).toBeVisible()
+  await click('Import / export')
+  await expect(page.locator('.crm-import')).toBeVisible()
+  const length = await page.evaluate(() => history.length)
+  await find('Ocean West')
+  await expect(page.locator('.crm-import')).toHaveCount(0)
+  expect(await page.evaluate(() => history.length)).toBe(length)
+})
