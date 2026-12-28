@@ -1,16 +1,18 @@
 import { useWidgetSummary } from '../../dashboard/widgetPresentation'
-import { Check, ChevronLeft, ChevronRight, Clipboard, ListChecks, RotateCcw } from 'lucide-react'
+import { Check, CircleDashed, ChevronLeft, ChevronRight, Clipboard, ListChecks, RotateCcw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { ProjectItem } from '../../../data/models/types'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import type { TaskItem } from '../tasks.types'
 import {
   buildTaskProgressSummary,
+  reportDate,
   type TaskProgressDetailMode,
   type TaskProgressPeriod,
   type TaskProgressSummary,
 } from '../domain/taskProgressSummary'
 import { buildWeekGrid, weekGridDayIndex } from '../domain/weekGrid'
+import ReportPreview from './ReportPreview'
 import RecapWeekGrid from './RecapWeekGrid'
 import '../../../shared/ui/HeaderPill.css'
 import './TaskProgressSummaryCard.css'
@@ -131,7 +133,8 @@ const ProjectRow = ({
   t: Translator
   language: 'en' | 'zh'
 }) => {
-  const visibleTasks = compact ? project.tasks.slice(0, 2) : project.tasks
+  const rows = [...project.inProgress, ...project.supplemental, ...project.tasks]
+  const visibleTasks = compact ? rows.slice(0, 2) : rows
   const locale = language === 'zh' ? 'zh-CN' : 'en-US'
   const dateLabel = new Date(project.latestCompletedAt).toLocaleDateString(locale, {
     month: 'short',
@@ -162,21 +165,29 @@ const ProjectRow = ({
         <span>
           <b>{project.completedSubtaskCount}</b> {t('taskRecap.row.subtasks')}
         </span>
-        <span className="recap-card__row-pct">
+        {project.projectId && <span className="recap-card__row-pct">
+          <small>{language === 'zh' ? '当前' : 'Now'}</small>
           <span className="recap-card__pctbar">
             <i style={{ width: `${clampedPct}%` }} />
           </span>
           <b>{project.progress}%</b>
-        </span>
+        </span>}
       </div>
 
       {visibleTasks.length > 0 ? (
         <ul className="recap-card__row-tasks">
           {visibleTasks.map((task) => (
             <li key={task.id} className="recap-card__row-task">
-              <Check className="recap-card__row-task-check" strokeWidth={2.5} aria-hidden />
+              {'completionEvents' in task
+                ? <Check className="recap-card__row-task-check" strokeWidth={2.5} aria-hidden />
+                : <CircleDashed className="recap-card__row-task-check" aria-hidden />}
               <div className="recap-card__row-task-body">
-                <p className="recap-card__row-task-title">{task.title}</p>
+                <p className="recap-card__row-task-title">
+                  {!('completionEvents' in task) && <small>{project.supplemental.includes(task)
+                    ? (language === 'zh' ? '补记子任务' : 'Additional subtasks')
+                    : (language === 'zh' ? '推进中' : 'In progress')} · </small>}
+                  {task.title}
+                </p>
                 {mode === 'detailed' ? (
                   <div className="recap-card__row-subtasks">
                     {task.subtasks.length === 0 ? (
@@ -190,9 +201,10 @@ const ProjectRow = ({
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {subtask.title}
                           </span>
+                          {subtask.completedAt !== undefined && <time>{reportDate(subtask.completedAt)}</time>}
                           {!subtask.precise ? (
                             <span className="recap-card__row-subtask-tag">
-                              {t('taskRecap.row.currentState')}
+                              {language === 'zh' ? '旧记录，日期未知' : 'Undated'}
                             </span>
                           ) : null}
                         </div>
@@ -206,9 +218,9 @@ const ProjectRow = ({
         </ul>
       ) : null}
 
-      {compact && project.tasks.length > visibleTasks.length ? (
+      {compact && rows.length > visibleTasks.length ? (
         <p className="recap-card__row-more">
-          {t('taskRecap.row.more', { count: project.tasks.length - visibleTasks.length })}
+          {t('taskRecap.row.more', { count: rows.length - visibleTasks.length })}
         </p>
       ) : null}
     </article>
@@ -253,14 +265,13 @@ const addLocalMonths = (value: number, amount: number) => {
 }
 
 const shiftPeriodAnchor = (value: number, period: TaskProgressPeriod, offset: number) =>
-  period === 'week' ? value + offset * 7 * 24 * 60 * 60 * 1000 : addLocalMonths(value, offset)
+  period === 'week' ? new Date(value).setDate(new Date(value).getDate() + offset * 7) : addLocalMonths(value, offset)
 
 export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, now }: TaskProgressSummaryCardProps) => {
   const { t, language } = useI18n()
   const [period, setPeriod] = useState<TaskProgressPeriod>('week')
   const [mode, setMode] = useState<TaskProgressDetailMode>('compact')
   const [periodOffset, setPeriodOffset] = useState(0)
-  const [copied, setCopied] = useState(false)
   // Snapshot time at mount via useState lazy initializer — the canonical
   // React pattern for capturing a non-pure value once per component instance.
   const [nowAtMount] = useState(() => Date.now())
@@ -270,7 +281,9 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
     () => buildTaskProgressSummary({ tasks, projects, now: effectiveNow, anchorAt, period, mode }),
     [anchorAt, effectiveNow, mode, period, projects, tasks],
   )
-  const visibleProjects = compact ? summary.projects.slice(0, 3) : summary.projects
+  const openCount = summary.projects.reduce((count, project) => count + project.inProgress.length, 0)
+  const abbreviated = compact && mode === 'compact'
+  const visibleProjects = abbreviated ? summary.projects.slice(0, 3) : summary.projects
   // The brief week view shows the graph-paper week; the detailed view and the
   // month keep the per-project list.
   const showGrid = period === 'week' && mode === 'compact'
@@ -296,28 +309,6 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
     ],
     [t],
   )
-
-  const copyReport = async () => {
-    try {
-      if (globalThis.navigator?.clipboard?.writeText) {
-        await globalThis.navigator.clipboard.writeText(summary.reportText)
-      } else if (typeof document !== 'undefined') {
-        const textarea = document.createElement('textarea')
-        textarea.value = summary.reportText
-        textarea.setAttribute('readonly', 'true')
-        textarea.style.position = 'fixed'
-        textarea.style.opacity = '0'
-        document.body.appendChild(textarea)
-        textarea.select()
-        document.execCommand('copy')
-        document.body.removeChild(textarea)
-      }
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1400)
-    } catch {
-      setCopied(false)
-    }
-  }
 
   const headlineText =
     periodOffset === 0
@@ -349,16 +340,13 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
             eyebrow={<>{t('taskRecap.eyebrow')}</>}
             title={headlineText}
           />
-          <button
-            type="button"
-            className={`recap-card__copy${copied ? ' is-copied' : ''}`}
-            aria-label={t('taskRecap.copyAria')}
-            title={t('taskRecap.copyAria')}
-            onClick={copyReport}
-          >
-            {copied ? <Check aria-hidden /> : <Clipboard aria-hidden />}
-            <span>{copied ? t('taskRecap.copied') : t('taskRecap.copy')}</span>
-          </button>
+          <ReportPreview report={summary}>
+            <button type="button" className="recap-card__copy" disabled={!summary.projects.length}
+              aria-label={t('taskRecap.copyAria')} title={language === 'zh' ? '按项目复制' : 'Copy by project'}>
+              <Clipboard aria-hidden />
+              <span>{t('taskRecap.copy')}</span>
+            </button>
+          </ReportPreview>
         </header>
 
         <div className="recap-card__controls">
@@ -433,16 +421,13 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
             />
           </div>
 
-          {copied ? (
-            <div className="recap-card__toast">
-              <Check size={12} aria-hidden />
-              <span>{t('taskRecap.copyToast')}</span>
-            </div>
-          ) : null}
-
           {weekGrid ? (
             <><RecapWeekGrid key={summary.range.startAt} days={weekGrid} todayIndex={todayIndex} />
-            <small className="recap-legend">{language === 'zh' ? '每格一项 · 实心已完成 · 虚线未到' : 'One per task · Filled for done · Dashed for future days'}</small></>
+            {openCount ? (
+              <button type="button" className="recap-legend" onClick={() => setMode('detailed')}>
+                {language === 'zh' ? `推进中 ${openCount} 项 · 查看明细 →` : `In progress: ${openCount} · View details →`}
+              </button>
+            ) : <small className="recap-legend">{language === 'zh' ? '每格一项 · 实心已完成 · 虚线未到' : 'One per task · Filled for done · Dashed for future days'}</small>}</>
           ) : (
           <div className="recap-card__by-project">
             <div className="recap-card__bp-head">
@@ -465,7 +450,7 @@ export const TaskProgressSummaryCard = ({ tasks, projects, className, compact, n
                     key={project.projectId ?? '__unassigned'}
                     project={project}
                     mode={mode}
-                    compact={compact}
+                    compact={abbreviated}
                     t={t}
                     language={language}
                   />

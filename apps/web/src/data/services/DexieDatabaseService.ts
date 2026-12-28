@@ -292,14 +292,14 @@ const normalizeTask = (task: TaskItem): TaskItem => {
 const buildSubtaskCompletionLogs = (previous: TaskItem, next: TaskItem, createdAt = Date.now()): TaskActivityLog[] => {
   const previousById = new Map(previous.subtasks.map((subtask) => [subtask.id, subtask]))
   return next.subtasks
-    .filter((subtask) => subtask.done && previousById.get(subtask.id)?.done !== true)
+    .filter((subtask) => subtask.done !== (previousById.get(subtask.id)?.done ?? false))
     .map((subtask) => ({
       id: createId(),
       type: 'subtask' as const,
-      message: '子任务已完成',
+      message: subtask.done ? '子任务已完成' : '子任务已取消完成',
       subtaskId: subtask.id,
       subtaskTitle: subtask.title,
-      subtaskDone: true,
+      subtaskDone: subtask.done,
       createdAt,
     }))
 }

@@ -1,5 +1,5 @@
 import type { TaskItem } from '../tasks.types'
-import { withChase } from './taskFollowUp'
+import { withChase, type ChaseSchedule } from './taskFollowUp'
 import type { Edit } from './taskSchedule'
 export function followUpDraft(who: string, tasks: TaskItem[], english: boolean) {
   const lines = tasks
@@ -20,6 +20,7 @@ export function followUpEdits(
   text: string,
   now: number,
   workStart: number,
+  schedule?: ChaseSchedule,
 ): Edit[] {
   return tasks
     .filter((task) => task.status === 'waiting' && task.waitingOn?.trim().toLowerCase() === who.toLowerCase())
@@ -29,6 +30,7 @@ export function followUpEdits(
         text,
         now,
         workStart,
+        schedule,
       )
       return {
         task,

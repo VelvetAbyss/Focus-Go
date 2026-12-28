@@ -2,7 +2,12 @@ import { useState, useRef } from 'react'
 import { useToast } from '../../../shared/ui/toast/toast'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import Dialog from '../../../shared/ui/Dialog'
-import { workStartMinutes } from '../reminderSnooze'
+import { readWorldClockItems } from '../../../shared/prefs/preferences'
+import { isUsTimeZone } from '../../dashboard/worldClock/usHolidays'
+import { DEFAULT_WORK_HOURS } from '../../salary/salaryModel'
+import { readSalaryState } from '../../salary/salaryStorage'
+import { followUpPlan } from '../domain/followUpPlan'
+import { formatClockMinutes } from '../reminderSnooze'
 import { followUpDraft, followUpEdits } from '../domain/followUpDraft'
 import { applyEdits } from '../application/taskEdits'
 import { toRecurrenceDateKey } from '../domain/taskRecurrence'
@@ -11,6 +16,24 @@ import type { ProjectItem } from '../../../data/models/types'
 import type { TaskItem } from '../tasks.types'
 import './taskOperations.css'
 import './followUpLetter.css'
+
+const readSchedule = (now = Date.now()) => {
+  const { workEnd, workdays, overrides, workStart } = readSalaryState().settings ?? DEFAULT_WORK_HOURS
+  return {
+    now, cities: readWorldClockItems(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    hours: { workEnd, workdays, overrides }, start: workStart,
+  }
+}
+
+function planFor(settings: ReturnType<typeof readSchedule>, id: string) {
+  const city = settings.cities.find(item => item.id === id)
+  return city ? followUpPlan(settings.now, city, settings.zone, settings.hours) : null
+}
+
+const localTime = (time: number) => {
+  const date = new Date(time)
+  return toRecurrenceDateKey(date) + ' ' + formatClockMinutes(date.getHours() * 60 + date.getMinutes())
+}
 
 export default function FollowUpDialog({
   who,
@@ -42,6 +65,13 @@ export default function FollowUpDialog({
   const [folded, setFolded] = useState(false)
   const [collect, setCollect] = useState(true)
   const [edited, setEdited] = useState<string>()
+  const [settings, setSettings] = useState(() => readSchedule())
+  const [cityId, setCityId] = useState('')
+  const [early, setEarly] = useState(false)
+  const [changed, setChanged] = useState(false)
+  const city = settings.cities.find(item => item.id === cityId)
+  const plan = planFor(settings, cityId)
+  const defaultDue = addWorkdays(new Date(settings.now), CHASE_INTERVAL_WORKDAYS)
   const lock = useRef(false)
   const preview = useRef<HTMLTextAreaElement>(null)
   const selected = remaining.filter((task) => chosen.has(task.id))
@@ -59,6 +89,19 @@ export default function FollowUpDialog({
   }
   const record = async (now: number) => {
     if (lock.current || !selected.length) return
+    const fresh = readSchedule(now)
+    const updated = planFor(fresh, cityId)
+    const needsReview = cityId
+      ? !updated || updated.reminderAt !== plan?.reminderAt || updated.local !== plan.local ||
+        updated.remote !== plan.remote || updated.earlier !== plan.earlier ||
+        fresh.cities.find(item => item.id === cityId)?.timeZone !== city?.timeZone
+      : defaultDue !== addWorkdays(new Date(now), CHASE_INTERVAL_WORKDAYS) || fresh.start !== settings.start
+    if (needsReview) {
+      setSettings(fresh)
+      setEarly(false)
+      setChanged(true)
+      return
+    }
     lock.current = true
     setBusy(true)
     const edits = followUpEdits(
@@ -66,7 +109,8 @@ export default function FollowUpDialog({
       who,
       t('tasks.chase.logEntry', { date: toRecurrenceDateKey(new Date(now)) }),
       now,
-      workStartMinutes(),
+      fresh.start,
+      updated ? { dueDate: updated.dueDate, reminderAt: early && updated.earlier ? updated.earlier : updated.reminderAt } : undefined,
     )
     const { reverse, failed } = await applyEdits(edits)
     const skipped = failed.length || edits.length !== selected.length
@@ -96,10 +140,11 @@ export default function FollowUpDialog({
   return (
     <Dialog
       open
+      panelClassName="follow-panel"
       onClose={() => {
         if (!lock.current) close()
       }}
-      title={(zh ? '合并跟进 · ' : 'Follow up · ') + who}
+      title={(zh ? (tasks.length > 1 ? '合并跟进 · ' : '安排跟进 · ') : 'Follow up · ') + who}
     >
       <div className="task-ops follow-together">
         <div className="task-ops__rows">
@@ -222,19 +267,54 @@ export default function FollowUpDialog({
             {zh ? '无法自动复制，已选中文字，请手动复制。' : 'Copy the selected text manually.'}
           </p>
         )}
-        <small>
-          {zh
-            ? '仅复制文字，不会发送消息。确认已联系后，下次跟进为 '
-            : 'Nothing is sent. Confirm contact to set the next follow-up for '}
-          {addWorkdays(new Date(), CHASE_INTERVAL_WORKDAYS)}
-        </small>
-        <div className="task-ops__actions">
+        <div className="follow-next">
+          <label>
+            {zh ? '下次跟进 · 3 个工作日后' : 'Next follow-up · 3 working days later'}
+            <select value={cityId} disabled={busy} onChange={event => {
+              setSettings(readSchedule())
+              setCityId(event.target.value)
+              setChanged(false)
+              setEarly(false)
+            }}>
+              <option value="">{zh ? '我的上班时间' : 'My start of day'}</option>
+              {cityId && !city && <option value={cityId} disabled>{zh ? '城市已移除' : 'City removed'}</option>}
+              {settings.cities.map(item => (
+                <option key={item.id} value={item.id}>{[item.alias, item.label].filter(Boolean).join(' · ')}</option>
+              ))}
+            </select>
+          </label>
+          <div aria-live="polite">
+            {!cityId ? (
+              <span>{defaultDue} {formatClockMinutes(settings.start)}</span>
+            ) : city && plan ? (
+              <>
+                <div className="follow-next__times">
+                  <span>{zh ? '对方上班' : 'Their start'}<strong>{plan.remote}</strong></span>
+                  <span>{zh ? '我的时间' : 'My time'}<strong>{plan.local}</strong></span>
+                </div>
+                <small>
+                  {isUsTimeZone(city.timeZone)
+                    ? (zh ? '跳过周末和美国联邦假日，实际休假以对方为准。' : 'Skips weekends and US federal holidays. Office closures may vary.')
+                    : (zh ? '仅跳过周末，未计当地节假日。' : 'Skips weekends only. Local holidays are not included.')}
+                  {plan.skipped.map(item => ` ${item.dateKey} ${zh ? item.zh : item.en}`).join(' · ')}
+                </small>
+                {plan.earlier && <label className="follow-next__early">
+                  <input type="checkbox" disabled={busy} checked={early} onChange={event => setEarly(event.target.checked)} />
+                  {zh ? '改在我下班时提醒' : 'Remind me at my workday’s end instead'} · {localTime(plan.earlier)}
+                </label>}
+              </>
+            ) : <p role="alert">{zh ? '城市或工时无效，请重新选择。' : 'Invalid city or hours. Choose another option.'}</p>}
+            {changed && <p role="alert">{zh ? '时间有变化，请核对后再确认。' : 'Schedule changed. Review before confirming.'}</p>}
+          </div>
+          <small>{zh ? '仅复制文字，不会发送。确认已联系后才更新日期和提醒。' : 'Nothing is sent. Only logging contact changes dates and reminders.'}</small>
+        </div>
+        <div className="task-ops__actions follow-actions">
           <button disabled={busy} onClick={close}>
             {zh ? '关闭' : 'Close'}
           </button>
           <button
             className="is-primary"
-            disabled={busy || !selected.length}
+            disabled={busy || !selected.length || (!!cityId && !plan)}
             onClick={() => void record(Date.now())}
           >
             {busy ? '…' : zh ? `已联系，记录 ${selected.length} 项` : `Log contact for ${selected.length}`}

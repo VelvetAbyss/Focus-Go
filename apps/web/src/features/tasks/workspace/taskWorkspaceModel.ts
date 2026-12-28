@@ -1,6 +1,6 @@
 import type { FocusSession, TaskItem } from '../../../data/models/types'
 import { isTaskClosed, isTaskFollowUpDue, isTaskOverdue, rankNextActionTask, toLocalDayStart } from '../domain/taskRules'
-import { isTaskDoneActivityLog } from '../domain/taskProgressSummary'
+import { completionInRange, isTaskDoneActivityLog } from '../domain/taskProgressSummary'
 
 export type ReviewPeriod = 'day' | 'week' | 'month'
 export type ReviewRange = { start: number; end: number }
@@ -23,14 +23,8 @@ export const isWithin = (timestamp: number | undefined, range: ReviewRange): tim
 
 /** A done status is not a timestamp. Only actual completion logs establish when work finished. */
 export const completionRecords = (tasks: readonly TaskItem[], range: ReviewRange) => tasks.flatMap(task => {
-  // Reopening/undo within the same period withdraws that result. Later reopening
-  // does not rewrite an earlier period's outcome. Array order resolves equal timestamps.
-  const transitions = (task.activityLogs ?? []).map((log,index)=>({log,index}))
-    .filter(({log})=>log.type==='status' && Number.isFinite(log.createdAt) && log.createdAt<range.end
-      && (isTaskDoneActivityLog(log) || /^(status changed to|状态变更为)/i.test(log.message.trim())))
-    .sort((a,b)=>a.log.createdAt-b.log.createdAt || a.index-b.index)
-  const last = transitions.at(-1)?.log
-  return last && isTaskDoneActivityLog(last) && isWithin(last.createdAt,range) ? [{task,completedAt:last.createdAt}] : []
+  const result = completionInRange(task, range.start, range.end)
+  return result ? [{ task, completedAt: result.completedAt }] : []
 }).sort((a,b)=>b.completedAt-a.completedAt)
 
 /** Resolved dependencies stop blocking. Missing or dropped dependencies remain unresolved. */

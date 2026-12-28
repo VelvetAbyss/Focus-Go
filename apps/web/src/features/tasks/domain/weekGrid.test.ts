@@ -16,6 +16,8 @@ const summaryWith = (tasks: Array<{ id: string; completedAt: number }>): Pick<Ta
       completedTaskCount: tasks.length,
       completionEventCount: tasks.length,
       completedSubtaskCount: 0,
+      inProgress: [],
+      supplemental: [],
       preciseSubtaskCount: 0,
       fallbackSubtaskCount: 0,
       latestCompletedAt: 0,

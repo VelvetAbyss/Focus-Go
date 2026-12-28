@@ -423,6 +423,8 @@ describe('DexieDatabaseService', () => {
       subtaskTitle: 'Draft',
       subtaskDone: true,
     })
+    const reverted = await service.tasks.update({ ...updated, subtasks: created.subtasks })
+    expect(reverted.activityLogs.filter(item => item.type === 'subtask').map(item => item.subtaskDone)).toEqual([true, false])
   })
 
   it('does not bulk rewrite normalized tasks on repeated list calls', async () => {

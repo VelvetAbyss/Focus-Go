@@ -59,5 +59,9 @@ export const holidayFor = (timeZone: string, localDateKey: string): Holiday | nu
   if (!isUsTimeZone(timeZone)) return null
   const year = Number(localDateKey.slice(0, 4))
   if (!cache.has(year)) cache.set(year, usFederalHolidays(year))
-  return cache.get(year)!.find((holiday) => holiday.dateKey === localDateKey) ?? null
+  const match = cache.get(year)!.find((holiday) => holiday.dateKey === localDateKey)
+  // Saturday New Year's Day is observed on Friday of the previous year.
+  if (match || !localDateKey.endsWith('-12-31')) return match ?? null
+  if (!cache.has(year + 1)) cache.set(year + 1, usFederalHolidays(year + 1))
+  return cache.get(year + 1)!.find((holiday) => holiday.dateKey === localDateKey) ?? null
 }

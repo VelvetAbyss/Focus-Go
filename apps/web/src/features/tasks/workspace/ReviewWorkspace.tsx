@@ -4,6 +4,8 @@ import type { FocusSession, ProjectItem, TaskItem } from '../../../data/models/t
 import { useI18n } from '../../../shared/i18n/useI18n'
 import { useToast } from '../../../shared/ui/toast/toast'
 import { buildTaskReview, localDateKey, reviewRange, type ReviewPeriod } from './taskWorkspaceModel'
+import ReportPreview from '../components/ReportPreview'
+import { buildTaskProgressSummary, reportDate } from '../domain/taskProgressSummary'
 import { TASK_STATUS_CONFIG } from '../components/taskPresentation'
 import type { WorkspaceActions } from './WorkspaceTask'
 
@@ -20,6 +22,12 @@ export default function ReviewWorkspace({ tasks, allTasks, projects, sessions, s
   const range = useMemo(()=>reviewRange(period,offset,now),[now,offset,period]), previousRange = useMemo(()=>reviewRange(period,offset-1,now),[now,offset,period])
   const review = useMemo(() => buildTaskReview(tasks,sessions,range,now,allTasks),[allTasks,now,range,sessions,tasks])
   const previous = useMemo(() => buildTaskReview(tasks,sessions,previousRange,now,allTasks),[allTasks,now,previousRange,sessions,tasks])
+  const report = useMemo(() => period === 'day' ? null : buildTaskProgressSummary({
+    tasks, projects, now, period, anchorAt: range.start,
+  }), [tasks, projects, now, period, range.start])
+  const pending = report?.projects.flatMap(project => project.inProgress.map(row => ({
+    ...row, projectTitle: project.projectId ? project.projectTitle : t('taskRecap.unassigned'),
+  }))) ?? []
   const dateFormat = new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN':'en-US',{month:'short',day:'numeric'})
   const rangeLabel = `${dateFormat.format(range.start)} – ${dateFormat.format(range.end-1)}`
   const peak = Math.max(1,...review.days.map(day => day[metric]))
@@ -49,6 +57,11 @@ export default function ReviewWorkspace({ tasks, allTasks, projects, sessions, s
     <header className="flow-review-controls">
       <div role="group" aria-label={t('tasks.flow.reviewTitle')} className="flow-segmented">{(['day','week','month'] as const).map(option=><button type="button" key={option} aria-pressed={period===option} onClick={()=>changePeriod(option)}>{t(`tasks.flow.${option}`)}</button>)}</div>
       <div className="flow-period-nav"><button type="button" className="flow-icon" aria-label={t('tasks.flow.previous')} onClick={()=>changeOffset(offset-1)}><ChevronLeft size={16}/></button><span>{rangeLabel}</span><button type="button" className="flow-icon" aria-label={t('tasks.flow.nextPeriod')} disabled={offset>=0} onClick={()=>changeOffset(offset+1)}><ChevronRight size={16}/></button>{offset!==0?<button type="button" onClick={()=>changeOffset(0)}>{t('tasks.flow.current')}</button>:null}</div>
+      {report && (
+        <ReportPreview report={report}>
+          <button type="button" className="flow-text-button" disabled={!report.projects.length}><Copy size={14}/>{language === 'zh' ? '按项目复制' : 'Copy by project'}</button>
+        </ReportPreview>
+      )}
       <button type="button" className="flow-text-button" onClick={()=>void copy()}><Copy size={14}/>{t('tasks.flow.copyReview')}</button>
     </header>
     <div className="flow-review-columns">
@@ -57,6 +70,17 @@ export default function ReviewWorkspace({ tasks, allTasks, projects, sessions, s
         <p className="flow-caption">{t('tasks.flow.metricsMethod')}</p>
         {review.undatedFocusSessions>0?<p className="flow-caption">{t('tasks.flow.focusUndated',{n:review.undatedFocusSessions})}</p>:null}
         {review.unmeasuredSessions>0?<p className="flow-caption">{t('tasks.flow.minutesUnknown',{n:review.unmeasuredSessions})}</p>:null}
+        {pending.length > 0 && <section className="flow-review-records">
+          <header className="flow-section-heading">
+            <h2>{language === 'zh' ? '推进中' : 'In progress'}</h2>
+            <span>{pending.length}</span>
+          </header>
+          {pending.map(row => (
+            <button type="button" key={row.id} className="flow-record" onClick={() => actions.open(taskMap.get(row.id)!)}>
+              <span>{row.title}<small>{row.projectTitle} · {row.subtasks.map(item => `✓ ${item.title} ${item.completedAt === undefined ? '' : reportDate(item.completedAt)}`).join(' · ')}</small></span>
+            </button>
+          ))}
+        </section>}
         <section className="flow-review-trend"><header className="flow-section-heading"><h2>{t('tasks.flow.trend')}</h2><div className="flow-segmented"><button type="button" aria-pressed={metric==='completed'} onClick={()=>setMetric('completed')}>{t('tasks.flow.taskTrend')}</button><button type="button" aria-pressed={metric==='minutes'} disabled={!sessionsAvailable} onClick={()=>setMetric('minutes')}>{t('tasks.flow.focusTrend')}</button></div></header>
           {review.days.some(day => day[metric] > 0) ? <><div className="flow-chart">{review.days.map((day,index)=><button type="button" key={day.key} aria-pressed={selectedDay===day.key} aria-label={`${dateFormat.format(day.at)} · ${day[metric]} ${t(metric==='completed'?'tasks.flow.taskTrend':'tasks.flow.focusTrend')}`} title={`${day.key} · ${day[metric]}`} onClick={()=>setSelectedDay(selectedDay===day.key?null:day.key)}>
             <span className="flow-chart-value">{Math.round(day[metric])}</span><span className="flow-chart-track"><span className="flow-chart-bar" style={{height:`${day[metric]/peak*100}%`}}/></span><span className="flow-chart-date">{review.days.length<=7 || index%4===0 || index===review.days.length-1 ? dateFormat.format(day.at):''}</span>

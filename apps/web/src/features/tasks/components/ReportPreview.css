@@ -1,0 +1,65 @@
+.report-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 11000;
+  background: rgb(20 20 18 / 32%);
+}
+
+.report-preview {
+  position: fixed;
+  z-index: 11001;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(540px, 94vw);
+  max-height: 92dvh;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: var(--paper-raised);
+  box-shadow: 0 16px 70px rgb(0 0 0 / 18%);
+  overflow: auto;
+  color: var(--ink-1);
+  font: 14px/1.55 var(--font-body);
+}
+
+.report-preview :is(header, footer, label, .report-pick, button) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.report-preview :is(header, footer) { justify-content: space-between; }
+.report-preview h2 { font-size: 18px; font-weight: 600; margin: 0; }
+.report-preview :is(p, small, [role=status], legend) { margin: 0; font-size: 13px; color: var(--ink-2); }
+.report-preview button { padding: 6px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.report-preview button:disabled { opacity: .5; cursor: default; }
+.report-preview button:enabled:hover, .report-preview label:hover { background: var(--paper-sunken); }
+.report-preview fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.report-preview legend { line-height: 36px; }
+.report-pick { justify-content: flex-end; margin-top: -36px; font-size: 13px; }
+.report-list { max-height: min(22dvh, 188px); overflow: auto; overscroll-behavior: contain; }
+.report-list label { min-height: 38px; cursor: pointer; border-top: 1px solid var(--rule); }
+.report-list input { flex: none; width: 16px; height: 16px; accent-color: var(--cta-bg); }
+.report-list span { flex: 1; overflow-wrap: anywhere; }
+.report-preview textarea {
+  width: 100%;
+  height: clamp(154px, 34dvh, 340px);
+  min-height: 125px;
+  resize: none;
+  padding: 14px;
+  background: var(--paper-sunken);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  color: inherit;
+  font: inherit;
+  line-height: 1.8;
+}
+.report-preview footer button { padding: 10px 16px; border-radius: 99px; background: var(--cta-bg); color: var(--cta-fg); }
+.report-preview footer button:enabled:hover { background: var(--cta-bg-hover); }
+.report-preview :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 400px) {
+  .report-preview .report-pick { margin-top: 0; justify-content: flex-start; }
+  .report-preview textarea { font-size: 16px; }
+}

@@ -158,6 +158,8 @@ const localizeActivityMessage = (
   message: string,
   t: ReturnType<typeof useI18n>['t'],
 ) => {
+  if (message === '子任务已完成') return t('tasks.drawer.subtaskChecked')
+  if (message === '子任务已取消完成') return t('tasks.drawer.subtaskUnchecked')
   if (message.startsWith('Created in Todo')) return t('tasks.drawer.createdIn', { scope: t('tasks.status.todo') })
   if (message.startsWith('Created in Doing')) return t('tasks.drawer.createdIn', { scope: t('tasks.status.doing') })
   if (message.startsWith('Created in Done')) return t('tasks.drawer.createdIn', { scope: t('tasks.status.done') })
