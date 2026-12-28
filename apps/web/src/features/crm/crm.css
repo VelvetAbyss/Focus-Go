@@ -64,6 +64,7 @@
 .crm-view-nav > button[aria-current] span { background: var(--crm-green); color: var(--accent); }
 .crm-nav-end { margin-left: auto; }
 .crm-nav-end button { font-size: .8125rem; }
+.crm-page .crm-nav-end button[aria-expanded="true"]:not(:disabled) { color: var(--accent); font-weight: 600; background: transparent; }
 .crm-feedback:empty { display: none; }
 .crm-feedback > span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: .8125rem; border-radius: 8px; background: var(--crm-green); color: var(--accent); }
 .crm-feedback button { text-decoration: underline; }
@@ -229,12 +230,31 @@
 .crm-deal-card b { font-size: 1.125rem; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .crm-deal-card small { display: flex; align-items: center; gap: 5px; font-size: .6875rem; color: var(--ink-3); border-top: 1px solid var(--rule); padding-top: 10px; }
 .crm-stage-empty { text-align: center; font-size: .75rem; color: var(--ink-3); padding: 24px 6px; border-top: 1px dashed color-mix(in srgb, var(--stage-color) 22%, var(--rule)); }
-.crm-import { margin-bottom: 18px; border: 1px solid var(--rule); padding: 20px; border-radius: 12px; background: var(--paper-raised); }
-.crm-import p { font-size: .8125rem; color: var(--ink-3); line-height: 1.7; }
-.crm-import-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: .8125rem; }
-.crm-import-actions button, .crm-file-button { border: 1px solid var(--rule-strong); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.crm-import { border: 1px solid var(--rule); padding: clamp(14px, 2vw, 24px); border-radius: 12px; background: var(--paper-raised); }
+.crm-import p { font-size: .8125rem; color: var(--ink-2); line-height: 1.65; margin: 6px 0 14px; }
+.crm-import .crm-section-head { border-bottom: 1px solid var(--rule); padding-bottom: 12px; margin-bottom: 18px; }
+.crm-transfer-grid { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.crm-transfer-grid h3 { display: flex; align-items: center; gap: 8px; font-size: .9375rem; }
+.crm-transfer-grid > div + div { border-top: 1px solid var(--rule); padding-top: 18px; }
+.crm-import-actions, .crm-import-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .8125rem; }
+.crm-import-actions button, .crm-file-button, .crm-import .crm-export { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--rule-strong); border-radius: 8px; padding: 8px 12px; cursor: pointer; line-height: 1.4; }
+.crm-file-button { position: relative; color: var(--ink-1); background: var(--crm-green); }
 .crm-file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .crm-file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.crm-import-choice { scroll-margin-block: 16px; margin-top: 12px; padding: 10px; border-radius: 8px; background: var(--paper-sunken); }
+.crm-import-choice span { min-width: 0; flex: 1 1 150px; overflow-wrap: anywhere; }
+.crm-import .crm-feedback > span { margin: 12px 0 0; }
+/* A fresh installation can still have a bottom notification over the confirm button. */
+body:has(.toast-viewport > .toast) .crm-import :is(.crm-import-choice, .crm-feedback) {
+  scroll-margin-block-end: calc(84px + env(safe-area-inset-bottom));
+}
+@media (min-width: 701px) {
+  .crm-page .crm-topbar:has(.crm-import) { max-height: 100%; }
+}
+@media (min-width: 1050px) {
+  .crm-transfer-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; }
+  .crm-transfer-grid > div + div { border-top: none; padding-top: 0; border-left: 1px solid var(--rule); padding-left: 24px; }
+}
 @media (max-width: 1100px) {
   .crm-header { align-items: flex-start; padding: 24px; }
   .crm-header-actions { gap: 10px; max-width: 320px; }
@@ -442,7 +462,6 @@ html[data-motion="reduce"] .crm-page button.crm-deal-card:hover { transform: non
 .crm-stage-nav > * { flex: none; white-space: nowrap; }
 .crm-stage-nav button { background: var(--paper-sunken); padding: 6px 10px; border-radius: 8px; }
 .crm-board-hint { padding: 8px 14px; font-size: 14px; color: var(--text-secondary); }
-.crm-export { margin-top: 18px; border-top: 1px solid var(--rule); padding-top: 16px; }
 @media(min-width:701px) {
   .crm-page .crm-empty--first button.crm-primary { display: none; }
   .crm-page .crm-detail-title { gap: 10px; }

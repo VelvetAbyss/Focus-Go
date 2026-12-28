@@ -4,7 +4,7 @@ import { createTask } from '../tasks/application/taskActions'
 import { tasksRepo } from '../../data/repositories/tasksRepo'
 import { notesRepo } from '../../data/repositories/notesRepo'
 import { emitTasksChanged } from '../tasks/taskSync'
-import { CURRENCIES, CSV_HEADERS, customerRoute, duplicateCustomer, parseCsv, STAGES } from './crmModel'
+import { CURRENCIES, EXPORT_HEADERS, customerRoute, duplicateCustomer, parseCsv, STAGES } from './crmModel'
 
 export type CustomerInput = Omit<CrmCustomer, 'id' | 'createdAt' | 'updatedAt' | 'archivedAt'>
 export type DealInput = Omit<CrmDeal, 'id' | 'createdAt' | 'updatedAt' | 'closedAt'>
@@ -24,6 +24,29 @@ const validateCustomer = (input: CustomerInput): CustomerInput => {
   if (input.contacts.some(c => c.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email.trim()))) throw new CrmError('invalidEmail')
   return { mode: input.mode, doNotContact: input.doNotContact === true, name: text(input.name, 160), email: text(input.email).toLowerCase(), phone: text(input.phone, 80), source: text(input.source), industry: text(input.industry), needs: text(input.needs, 10000), owner: text(input.owner), tags: [...new Set(input.tags.map(t => text(t, 50)).filter(Boolean))].slice(0, 20), contacts: input.contacts.map(c => ({ id: c.id, name: text(c.name, 160), role: text(c.role), email: text(c.email), phone: text(c.phone, 80) })).filter(c => c.name) }
 }
+export class NamesakeError extends Error {
+  rows: number[]
+  constructor(rows: number[]) {
+    super('confirmNamesakes')
+    this.rows = rows
+  }
+}
+
+export type ArchiveVersion = Pick<CrmCustomer, 'id' | 'updatedAt' | 'archivedAt'>
+
+function importContacts(value?: string): CrmCustomer['contacts'] {
+  if (!value?.trim()) return []
+  const rows: unknown = JSON.parse(value)
+  if (!Array.isArray(rows)) throw new CrmError('invalidData')
+  return rows.map(row => {
+    if (!row || typeof row.name !== 'string' || !row.name.trim() ||
+      [row.role, row.email, row.phone].some(field => field !== undefined && typeof field !== 'string')) {
+      throw new CrmError('invalidData')
+    }
+    return { id: crypto.randomUUID(), name: row.name, role: row.role ?? '', email: row.email ?? '', phone: row.phone ?? '' }
+  })
+}
+
 export const crmRepo = {
   async saveCustomer(input: CustomerInput, id?: string) {
     const clean = validateCustomer(input)
@@ -32,14 +55,27 @@ export const crmRepo = {
       if (id && !previous) throw new CrmError('notFound')
       const duplicate = duplicateCustomer(clean, (await db.crmCustomers.toArray()).filter(c => c.id !== id))
       if (duplicate) throw new CrmError('duplicate', duplicate.id)
-      const row: CrmCustomer = { ...(previous ?? { ...base(), archivedAt: null }), ...clean, updatedAt: Date.now() }
+      const row: CrmCustomer = { ...(previous ?? { ...base(), archivedAt: null }), ...clean, updatedAt: previous ? Math.max(Date.now(), previous.updatedAt + 1) : Date.now() }
       await db.crmCustomers.put(row)
       return row
     })
   },
-  async archive(ids: string[], archived: boolean) {
-    await db.transaction('rw', db.crmCustomers, async () => {
-      for (const id of ids) await db.crmCustomers.update(id, { archivedAt: archived ? Date.now() : null, updatedAt: Date.now() })
+  async archive(ids: string[], archived: boolean, expected?: ArchiveVersion[]) {
+    const versions = expected && new Map(expected.map(row => [row.id, row]))
+    return db.transaction('rw', db.crmCustomers, async () => {
+      const changed: ArchiveVersion[] = []
+      for (const id of new Set(ids)) {
+        const current = await db.crmCustomers.get(id)
+        if (!current || !!current.archivedAt === archived) continue
+        // Undo must not restore a record that was changed or re-archived in another tab.
+        const previous = versions?.get(id)
+        if (versions && (!previous || previous.updatedAt !== current.updatedAt || previous.archivedAt !== current.archivedAt)) continue
+        const updatedAt = Math.max(Date.now(), current.updatedAt + 1)
+        const archivedAt = archived ? updatedAt : null
+        await db.crmCustomers.update(id, { archivedAt, updatedAt })
+        changed.push({ id, archivedAt, updatedAt })
+      }
+      return changed
     })
   },
   async saveDeal(input: DealInput, id?: string) {
@@ -97,25 +133,56 @@ export const crmRepo = {
       return note
     })
   },
-  async importCustomers(source: string) {
+  async customersForExport(mode: CrmCustomer['mode']) {
+    // Read at click time, independently of a failed or not-yet-refreshed live query.
+    return db.transaction('r', db.crmCustomers, async () =>
+      (await db.crmCustomers.toArray()).filter(customer => customer.mode === mode))
+  },
+  async importCustomers(source: string, confirmedRows: number[] = []) {
     if (source.length > 2_000_000) throw new CrmError('importTooLarge')
     let rows: string[][]
     try { rows = parseCsv(source) } catch { throw new CrmError('invalidCsv') }
     const headers = rows.shift()?.map(s => s.trim()) ?? []
-    if (!headers.includes('name') || !headers.includes('mode') || headers.some(h => !CSV_HEADERS.includes(h)) || new Set(headers).size !== headers.length) throw new CrmError('csvHeaders')
+    if (!headers.includes('name') || !headers.includes('mode') || headers.some(h => !EXPORT_HEADERS.includes(h)) || new Set(headers).size !== headers.length) throw new CrmError('csvHeaders')
+    if (!rows.length) throw new CrmError('emptyCsv')
     if (rows.length > 5000) throw new CrmError('importTooLarge')
     const inputs = rows.map((row, i) => {
       if (row.length !== headers.length) throw new CrmError(`csvRow:${i + 2}`)
       const data = Object.fromEntries(headers.map((h, index) => [h, row[index].replace(/^'(?=[\s]*[=+\-@\t\r])/, '')]))
-      const consent = (data.doNotContact ?? '').trim().toLowerCase()
-      if (!['', 'true', 'false', '1', '0'].includes(consent)) throw new CrmError(`csvRow:${i + 2}`)
-      try { return validateCustomer({ mode: data.mode as CrmCustomer['mode'], name: data.name, email: data.email ?? '', phone: data.phone ?? '', source: data.source ?? '', industry: data.industry ?? '', needs: data.needs ?? '', owner: data.owner ?? '', tags: (data.tags ?? '').split(';').filter(Boolean), contacts: [], doNotContact: consent === 'true' || consent === '1' }) } catch { throw new CrmError(`csvRow:${i + 2}`) }
+      const flag = (value?: string) => {
+        const normalized = (value ?? '').trim().toLowerCase()
+        if (!['', 'true', 'false', '1', '0'].includes(normalized)) throw new CrmError('invalidData')
+        return normalized === 'true' || normalized === '1'
+      }
+      try {
+        const customer = validateCustomer({
+          mode: data.mode as CrmCustomer['mode'], name: data.name, email: data.email ?? '', phone: data.phone ?? '',
+          source: data.source ?? '', industry: data.industry ?? '', needs: data.needs ?? '', owner: data.owner ?? '',
+          tags: (data.tags ?? '').split(';').filter(Boolean), contacts: importContacts(data.contacts),
+          doNotContact: flag(data.doNotContact),
+        })
+        return { ...customer, archivedAt: flag(data.archived) ? Date.now() : null }
+      } catch { throw new CrmError(`csvRow:${i + 2}`) }
     })
     return db.transaction('rw', db.crmCustomers, async () => {
-      const existing = await db.crmCustomers.toArray(); let added = 0; let skipped = 0
+      const existing = await db.crmCustomers.toArray()
+      // Names alone cannot safely identify a person. Ask before adding a possible
+      // repeat, including repeats within the file. Recheck on every retry.
+      const names = new Set(existing.filter(c => c.mode === 'b2c').map(c => c.name.trim().toLowerCase()))
+      const ambiguous: number[] = []
+      inputs.forEach((input, index) => {
+        if (input.mode !== 'b2c') return
+        const name = input.name.toLowerCase()
+        if (!input.email && !/\d/.test(input.phone) && names.has(name)) ambiguous.push(index + 2)
+        names.add(name)
+      })
+      const confirmed = new Set(confirmedRows)
+      if (ambiguous.some(row => !confirmed.has(row))) throw new NamesakeError(ambiguous)
+
+      let added = 0; let skipped = 0
       for (const input of inputs) {
         if (duplicateCustomer(input, existing)) { skipped++; continue }
-        const row = { ...base(), ...input, archivedAt: null }
+        const row = { ...base(), ...input }
         await db.crmCustomers.add(row); existing.push(row); added++
       }
       return { added, skipped }

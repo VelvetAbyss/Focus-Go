@@ -1,3 +1,4 @@
+import CrmTransfer from './CrmTransfer'
 import { useMediaQuery } from '../../shared/hooks/useMediaQuery'
 import { useEditorExit } from '../../shared/navigation/useEditorExit'
 import {
@@ -10,7 +11,7 @@ import { rememberCurrentUserRecentCommandTarget } from '../../shared/ui/recentCo
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { liveQuery } from 'dexie'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, Archive, Building2, CalendarDays, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, Clock3, ContactRound, Download, FileText, History, LayoutGrid, ListFilter, Mail, MessageSquare, Phone, Play, Plus, RotateCcw, Search, TrendingUp, Users, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Archive, Building2, CalendarDays, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, Clock3, ContactRound, Download, Info, FileText, History, LayoutGrid, ListFilter, Mail, MessageSquare, Phone, Play, Plus, RotateCcw, Search, TrendingUp, Users, X } from 'lucide-react'
 import { getAuth } from '../../store/auth'
 import { db } from '../../data/db'
 import type { CrmActivity, CrmCustomer, CrmDeal, CrmMode, CrmStage } from '../../data/models/crm'
@@ -22,8 +23,8 @@ import { buildNoteRouteWithReturn, withReturnPath } from '../../shared/navigatio
 import { setFocusTaskId } from '../focus/focusTask'
 import BrandLoader from '../../shared/ui/loading/BrandLoader'
 import { ActivityComposer, CustomerForm, DealForm } from './CrmForms'
-import { crmRepo, CrmError } from './crmRepo'
-import { freshDraft, type ActivityDraft, CSV_HEADERS, STAGES, customerRoute, dayKey, exportCustomers, isOpenDeal, isOpenTask, matchesCustomer, stageLabel, totalsByCurrency } from './crmModel'
+import { crmRepo, CrmError, type ArchiveVersion } from './crmRepo'
+import { freshDraft, type ActivityDraft, STAGES, customerRoute, dayKey, isOpenDeal, isOpenTask, matchesCustomer, stageLabel, totalsByCurrency } from './crmModel'
 import { CustomerAvatar, StageChip } from './CrmVisuals'
 import './crm.css'
 
@@ -35,12 +36,7 @@ const EMPTY: Data = { customers: [], deals: [], activities: [], tasks: [], notes
 const errorMessages: Record<string, [string, string]> = {
   taskChanged: ['这项跟进已被修改或移除，请核对后再操作。', 'This follow-up changed or was removed. Review it before trying again.'],
   contactNameRequired: ['请为填写了资料的联系人补充姓名。', 'Enter a name for each contact with details.'],
-  nameRequired: ['请填写客户名称。', 'Enter a customer name.'], invalidEmail: ['请检查电子邮箱格式。', 'Check the email address.'], duplicate: ['已存在相同公司、邮箱或电话的客户，请打开已有记录。', 'A matching company, email or phone already exists. Open the existing record.'], notFound: ['记录已归档或不可用，请重新选择。', 'This record is archived or unavailable. Select it again.'], invalidDeal: ['请检查商机名称、金额和币种。', 'Check the opportunity name, amount and currency.'], lossReasonRequired: ['请填写未成交原因，以便以后复盘。', 'Enter a loss reason for future reviews.'], activityRequired: ['请填写沟通记录或下一步。', 'Enter a note or a next step.'], dateRequired: ['请设置跟进日期。', 'Set a follow-up date.'], invalidDate: ['请使用有效日期。', 'Use a valid date.'], futureReminder: ['提醒时间需要晚于现在。', 'The reminder must be in the future.'], doNotContact: ['该客户已暂停联系，请先更新联系偏好。', 'This customer has requested no contact. Update their preference first.'], invalidCsv: ['CSV 格式不完整，请检查引号与分隔符。', 'Invalid CSV. Check quotes and separators.'], csvHeaders: ['请使用模板列名，至少保留 mode、name 两列。', 'Use the template headers, including mode and name.'], importTooLarge: ['单次最多导入 5,000 行、2 MB。', 'Import up to 5,000 rows and 2 MB at a time.'], invalidData: ['请检查输入内容。', 'Check the entered values.'],
-}
-function download(content: string, filename: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
-  const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename; anchor.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  nameRequired: ['请填写客户名称。', 'Enter a customer name.'], invalidEmail: ['请检查电子邮箱格式。', 'Check the email address.'], duplicate: ['已存在相同公司、邮箱或电话的客户，请打开已有记录。', 'A matching company, email or phone already exists. Open the existing record.'], notFound: ['记录已归档或不可用，请重新选择。', 'This record is archived or unavailable. Select it again.'], invalidDeal: ['请检查商机名称、金额和币种。', 'Check the opportunity name, amount and currency.'], lossReasonRequired: ['请填写未成交原因，以便以后复盘。', 'Enter a loss reason for future reviews.'], activityRequired: ['请填写沟通记录或下一步。', 'Enter a note or a next step.'], dateRequired: ['请设置跟进日期。', 'Set a follow-up date.'], invalidDate: ['请使用有效日期。', 'Use a valid date.'], futureReminder: ['提醒时间需要晚于现在。', 'The reminder must be in the future.'], doNotContact: ['该客户已暂停联系，请先更新联系偏好。', 'This customer has requested no contact. Update their preference first.'], invalidData: ['请检查输入内容。', 'Check the entered values.'],
 }
 export default function CrmPage() {
   const { ready, catalog } = useLabs()
@@ -73,7 +69,7 @@ export function CrmWorkspace() {
   // Keep the composer mounted until the write and its draft reset finish.
   // If the write fails, wait for the attempted navigation to roll back.
   const [returning, setReturning] = useState(false)
-  const exit = useEditorExit(!!editor || operation?.startsWith('activity-') === true || returning)
+  const exit = useEditorExit(!!editor || operation === 'import' || operation?.startsWith('activity-') === true || returning)
   const leaving = useRef<typeof exit>(null)
   const rollbackKey = useRef<string | undefined>(undefined)
   useLayoutEffect(() => {
@@ -91,15 +87,16 @@ export function CrmWorkspace() {
       setReturning(false)
     }
   }, [exit, returning, location.pathname, location.search])
+  const [unchanged, setUnchanged] = useState(false)
   const [failedAction, setFailedAction] = useState('')
   const feedbackRef = useRef<HTMLDivElement>(null)
   const [message, setMessage] = useState(''); const [error, setError] = useState(''); const [duplicateId, setDuplicateId] = useState<string>()
-  const [checked, setChecked] = useState<string[]>([]); const [undoIds, setUndoIds] = useState<string[]>([])
+  const [checked, setChecked] = useState<string[]>([]); const [undoRows, setUndoRows] = useState<ArchiveVersion[]>([])
   useEffect(() => {
-    if (!message || undoIds.length) return
+    if (!message || undoRows.length) return
     const timer = window.setTimeout(() => setMessage(''), 3200)
     return () => window.clearTimeout(timer)
-  }, [message, undoIds.length])
+  }, [message, undoRows.length])
   const draftKey = `focusgo:crm-drafts:${getAuth()?.user?.id || 'guest'}`
   const [drafts, setDrafts] = useState<Record<string, ActivityDraft>>(() => {
     try {
@@ -107,7 +104,20 @@ export function CrmWorkspace() {
       return Object.fromEntries(Object.entries(value).filter(([, d]) => d && typeof d.body === 'string' && typeof d.nextAction === 'string' && typeof d.dueDate === 'string' && typeof d.requestId === 'string' && typeof d.reminderTime === 'string' && ['call', 'email', 'meeting', 'note'].includes(d.kind)))
     } catch { return {} }
   }); const [noteRequests, setNoteRequests] = useState<Record<string, string>>({})
-  const [importOpen, setImportOpen] = useState(false); const [importFile, setImportFile] = useState<{ name: string; text: string } | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const transferTrigger = useRef<HTMLButtonElement>(null)
+  const restoreTransferFocus = useRef(false)
+  const toggleTransfer = () => {
+    if (busy) return
+    restoreTransferFocus.current = importOpen
+    if (!importOpen) {
+      setUndoRows([])
+      setMessage('')
+      if (failedAction !== 'load') setError('')
+      setDuplicateId(undefined)
+    }
+    setImportOpen(!importOpen)
+  }
   const narrow = useMediaQuery('(max-width: 700px)')
   const [today, setToday] = useState(dayKey())
   useEffect(() => { try { sessionStorage.setItem(draftKey, JSON.stringify(drafts)) } catch { /* The visible draft remains usable if session storage is full. */ } }, [draftKey, drafts])
@@ -127,25 +137,38 @@ export function CrmWorkspace() {
       const taskRows = retry ? db.transaction('r', db.tasks, () => db.tasks.toArray()) : db.tasks.toArray()
       const [customers, deals, activities, tasks, notes, sessions] = await Promise.all([db.crmCustomers.toArray(), db.crmDeals.toArray(), db.crmActivities.toArray(), taskRows, db.notes.toArray(), db.focusSessions.toArray()])
       return { customers, deals, activities, tasks, notes, sessions }
-    }).subscribe({ next: value => { setData(value); setLoading(false) }, error: () => { setFailedAction(''); setError(t('客户数据读取失败，请重试。', 'Could not load customer data. Please retry.')); setLoading(false) } })
+    }).subscribe({ next: value => { setData(value); setLoading(false) }, error: () => { setFailedAction('load'); setError(t('客户数据读取失败，请重试。', 'Could not load customer data. Please retry.')); setLoading(false) } })
     return () => subscription.unsubscribe()
   // The query itself is locale-independent.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retry])
   const run = async (action: () => Promise<void>, key = 'update') => {
     if (lock.current) return
-    lock.current = true; setOperation(key); setError(''); setMessage(''); setDuplicateId(undefined)
+    lock.current = true
+    setOperation(key)
+    setError('')
+    if (key !== 'undo') {
+      setUndoRows([])
+      setMessage('')
+    }
+    setUnchanged(false)
+    setDuplicateId(undefined)
     try { await action() } catch (cause) {
       if (key.startsWith('activity-')) setReturning(true)
       setFailedAction(key)
       const code = cause instanceof CrmError ? cause.code : ''
-      setError(code.startsWith('csvRow:') ? t(`CSV 第 ${code.split(':')[1]} 行无效，尚未导入任何客户。`, `Invalid CSV row ${code.split(':')[1]}. No customers were imported.`) : errorMessages[code]?.[zh ? 0 : 1] ?? t('保存未完成，请重试。输入内容仍保留。', 'Could not save. Your input is still here; please retry.'))
+      setError(key === 'undo'
+        ? t('撤销未完成，客户仍在归档中。请重试。', 'Could not undo the archive. Please retry.')
+        : errorMessages[code]?.[zh ? 0 : 1] ?? t('保存未完成，请重试。输入内容仍保留。', 'Could not save. Your input is still here; please retry.'))
       if (code === 'taskChanged') setRetry(n => n + 1)
       if (cause instanceof CrmError) setDuplicateId(cause.existingId)
     } finally { lock.current = false; setOperation(null) }
   }
   // Order a quick “Back to list → New” with the router's pending list transition.
-  const newCustomer = () => startTransition(() => setEditor({ kind: 'customer' }))
+  const newCustomer = () => startTransition(() => {
+    setImportOpen(false)
+    setEditor({ kind: 'customer' })
+  })
   const selectCustomer = (c: CrmCustomer) => {
     setParams({ mode: c.mode, customer: c.id }); setEditor(null); setError(''); setDuplicateId(undefined)
     setDrafts(all => all[c.id] ? all : { ...all, [c.id]: freshDraft() })
@@ -169,6 +192,11 @@ export function CrmWorkspace() {
   const selected = current?.mode === mode ? current : undefined
   // A new record can arrive through the live query after the URL has already changed.
   useEffect(() => {
+    if (!importOpen && restoreTransferFocus.current) {
+      restoreTransferFocus.current = false
+      transferTrigger.current?.focus()
+      return
+    }
     if (!selected?.id || editor || importOpen) return
     const pane = detailRef.current
     if (!pane) return
@@ -243,10 +271,23 @@ export function CrmWorkspace() {
       setDrafts(all => all[selected.id] === draft ? { ...all, [selected.id]: freshDraft() } : all); setMessage(draft.nextAction.trim() && !selected.doNotContact ? t('已记录沟通，并安排下一步跟进。', 'Conversation logged and next step scheduled.') : t('沟通记录已保存。', 'Conversation saved.'))
     }, 'activity-' + selected.id)
   }
-  const archive = (ids: string[], archived: boolean) => run(async () => {
-    await crmRepo.archive(ids, archived); setUndoIds(archived ? ids : []); setChecked([])
-    setMessage(archived ? t('已归档。关联任务与笔记仍保留。', 'Archived. Linked tasks and notes are retained.') : t('已恢复客户。', 'Customer restored.'))
-  })
+  const archive = (ids: string[], archived: boolean, undo?: ArchiveVersion[]) => run(async () => {
+    const changed = await crmRepo.archive(ids, archived, undo ?? data.customers)
+    const skipped = ids.length - changed.length
+    setUnchanged(!changed.length)
+    setUndoRows(archived ? changed : [])
+    setChecked([])
+    if (skipped) {
+      setMessage(t(
+        `已${archived ? '归档' : '恢复'} ${changed.length} 位客户，跳过 ${skipped} 位已变更的客户。`,
+        `${archived ? 'Archived' : 'Restored'} ${changed.length}. Skipped ${skipped} because the data changed.`,
+      ))
+    } else if (archived) {
+      setMessage(t('已归档。关联任务与笔记仍保留。', 'Archived. Linked tasks and notes are retained.'))
+    } else {
+      setMessage(t(`已恢复 ${changed.length} 位客户。`, `Restored ${changed.length}.`))
+    }
+  }, undo ? 'undo' : 'archive')
   // Mobile details scroll with the page. Keep a failure beside the action
   // that produced it so it never covers navigation or another form.
   useEffect(() => {
@@ -266,10 +307,14 @@ export function CrmWorkspace() {
     return 'workspace'
   }
   const placement = feedbackPlacement()
+  const resultIcon = unchanged ? <Info size={15} /> : <Check className="fg-check" size={15} />
+  const undoFailed = !!error && failedAction === 'undo'
+  const undoButton = undoRows.length > 0 && <button type="button" className="fg-action" aria-busy={operation === 'undo'}
+    disabled={busy} onClick={() => void archive(undoRows.map(row => row.id), false, undoRows)}>{t('撤销归档', 'Undo archive')}</button>
   const feedback = <div className="crm-feedback" aria-live="polite" ref={feedbackRef}>
-    {message && (undoIds.length > 0 || error || placement !== 'header') && <span role="status" className="fg-reveal">
-      <Check className="fg-check" size={15} />{message}
-      {undoIds.length > 0 && <button type="button" disabled={busy} onClick={() => void archive(undoIds, false)}>{t('撤销归档', 'Undo archive')}</button>}
+    {message && !undoFailed && (undoRows.length > 0 || error || placement !== 'header') && <span role="status" className="fg-reveal">
+      {resultIcon}{message}
+      {undoButton}
     </span>}
     {error && <span role="alert" className="crm-error fg-reveal">
       {error}
@@ -277,7 +322,7 @@ export function CrmWorkspace() {
         const customer = data.customers.find(c => c.id === duplicateId)
         if (customer) selectCustomer(customer)
       }}>{t('打开已有客户', 'Open existing customer')}</button>}
-      <button type="button" onClick={() => { setRetry(n => n + 1); setError('') }}>{t('重试读取', 'Reload')}</button>
+      {undoFailed ? undoButton : <button type="button" onClick={() => { setRetry(n => n + 1); setError('') }}>{t('重试读取', 'Reload')}</button>}
     </span>}
   </div>
   return <div data-first-customer={firstCustomer && view !== 'pipeline' || undefined} className={`module-page-shell crm-page ${headerCollapsed ? 'is-header-collapsed' : ''}`}>
@@ -308,28 +353,50 @@ export function CrmWorkspace() {
     <div className="crm-topbar">
     <header className="crm-header">
       <div className="crm-heading-group"><ContactRound size={21} strokeWidth={1.6} aria-hidden="true" /><h1 className="type-page-title">{t('客户管理', 'Customers')}</h1>
-        {placement === 'header' && message && !undoIds.length && !error && <span role="status" className="crm-confirmation fg-reveal"><Check className="fg-check" size={15} />{message}</span>}
+        {placement === 'header' && message && !undoRows.length && !error && <span role="status" className="crm-confirmation fg-reveal">{resultIcon}{message}</span>}
       </div>
-      <div className="crm-header-actions"><div className="crm-segmented" aria-label={t('客户模式', 'Customer mode')}><ActiveIndicator />{(['b2b', 'b2c'] as const).map(m => <button key={m} disabled={!!editor || busy} aria-pressed={mode === m} onClick={() => { setParams({ mode: m }); setChecked([]); setFilter('all'); setQuery('') }}>{m === 'b2b' ? <Building2 size={15} /> : <Users size={15} />}{m === 'b2b' ? t('toB 企业', 'B2B · Companies') : t('toC 个人', 'B2C · People')}</button>)}</div><button className="crm-primary" disabled={!!editor || busy} onClick={newCustomer}><Plus size={16} />{t('新建客户', 'New customer')}</button><button className="crm-collapse-header" aria-expanded={!headerCollapsed} aria-controls="crm-overview" onClick={toggleHeader}>{headerCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}{headerCollapsed ? t('展开概览', 'Show overview') : t('收起概览', 'Hide overview')}</button></div>
+      <div className="crm-header-actions"><div className="crm-segmented" aria-label={t('客户模式', 'Customer mode')}><ActiveIndicator />{(['b2b', 'b2c'] as const).map(m => <button key={m} disabled={!!editor || busy} aria-pressed={mode === m} onClick={() => { setImportOpen(false); setParams({ mode: m }); setChecked([]); setFilter('all'); setQuery('') }}>{m === 'b2b' ? <Building2 size={15} /> : <Users size={15} />}{m === 'b2b' ? t('toB 企业', 'B2B · Companies') : t('toC 个人', 'B2C · People')}</button>)}</div><button className="crm-primary" disabled={!!editor || busy} onClick={newCustomer}><Plus size={16} />{t('新建客户', 'New customer')}</button><button className="crm-collapse-header" aria-expanded={!headerCollapsed} aria-controls="crm-overview" onClick={toggleHeader}>{headerCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}{headerCollapsed ? t('展开概览', 'Show overview') : t('收起概览', 'Hide overview')}</button></div>
     </header>
     <div className="crm-summary" data-empty={!active.length} id="crm-overview" hidden={headerCollapsed}>
       <div className="crm-agenda-summary"><span className="crm-summary-caption"><CalendarDays size={15} />{t('今日行动', 'TODAY’S AGENDA')}</span><div>
-        <button disabled={!!editor} onClick={() => { setChecked([]); setFilter('due'); setView('today'); setParams({ mode }) }}><strong>{due.length}</strong><span>{t('到期需跟进', 'Due to follow up')}<ArrowUpRight size={13} /></span></button>
-        <button disabled={!!editor} onClick={() => { setChecked([]); setFilter('unplanned'); setView('today'); setParams({ mode }) }}><strong>{unplanned.length}</strong><span>{t('待安排下一步', 'No next step')}<ArrowUpRight size={13} /></span></button>
+        <button disabled={!!editor || busy} onClick={() => { setImportOpen(false); setChecked([]); setFilter('due'); setView('today'); setParams({ mode }) }}><strong>{due.length}</strong><span>{t('到期需跟进', 'Due to follow up')}<ArrowUpRight size={13} /></span></button>
+        <button disabled={!!editor || busy} onClick={() => { setImportOpen(false); setChecked([]); setFilter('unplanned'); setView('today'); setParams({ mode }) }}><strong>{unplanned.length}</strong><span>{t('待安排下一步', 'No next step')}<ArrowUpRight size={13} /></span></button>
       </div></div>
       <div className="crm-sales-summary"><span className="crm-summary-caption"><TrendingUp size={15} />{mode === 'b2b' ? t('进行中商机', 'OPEN OPPORTUNITIES') : t('进行中购买意向', 'OPEN PURCHASES')}</span><div><strong>{deals.filter(isOpenDeal).length}</strong><span>{totals(deals.filter(isOpenDeal))}</span></div></div>
       <div className="crm-won-summary"><span className="crm-summary-caption"><CircleCheck size={15} />{mode === 'b2b' ? t('已赢单 · 累计', 'WON · ALL TIME') : t('已成交 · 累计', 'PURCHASED · ALL TIME')}</span><div><strong className="crm-summary-money">{totals(lifetimeWon)}</strong></div></div>
     </div>
-    <nav className="crm-view-nav fg-underline" aria-label={t('客户工作台视图', 'CRM views')}><ActiveIndicator />{(['today', 'customers', 'pipeline'] as const).map(v => { const Icon = { today: CalendarDays, customers: Users, pipeline: LayoutGrid }[v]; return <button key={v} disabled={!!editor} aria-current={view === v ? 'page' : undefined} onClick={() => { setView(v); setChecked([]); setFilter('all'); setParams({ mode }) }}><Icon size={16} />{({ today: t('今日跟进', 'Follow-ups'), customers: t('全部客户', 'Customers'), pipeline: t('销售看板', 'Pipeline') })[v]}<span>{v === 'today' ? due.length + unplanned.length : v === 'customers' ? active.length : deals.length}</span></button> })}<div className="crm-nav-end"><button onClick={() => setImportOpen(v => !v)}><Download size={14} />{t('导入 / 导出', 'Import / export')}</button></div></nav>
+    <nav className="crm-view-nav fg-underline" aria-label={t('客户工作台视图', 'CRM views')}>
+      <ActiveIndicator selector=':scope > [aria-current="page"], :scope > .crm-nav-end > [aria-expanded="true"]' />
+      {(['today', 'customers', 'pipeline'] as const).map(v => { const Icon = { today: CalendarDays, customers: Users, pipeline: LayoutGrid }[v]; return <button key={v} disabled={!!editor || busy} aria-current={!importOpen && view === v ? 'page' : undefined} onClick={() => { setImportOpen(false); setView(v); setChecked([]); setFilter('all'); setParams({ mode }) }}><Icon size={16} />{({ today: t('今日跟进', 'Follow-ups'), customers: t('全部客户', 'Customers'), pipeline: t('销售看板', 'Pipeline') })[v]}<span><AppNumber value={v === 'today' ? due.length + unplanned.length : v === 'customers' ? active.length : deals.length} /></span></button> })}
+      <div className="crm-nav-end"><button ref={transferTrigger} aria-expanded={importOpen} aria-controls={importOpen ? 'crm-transfer' : undefined} disabled={busy} onClick={toggleTransfer}><Download size={14} />{t('导入 / 导出', 'Import / export')}</button></div>
+    </nav>
     {placement === 'header' && feedback}
-    {importOpen && <section className="crm-import"><div className="crm-section-head"><h2>{t('客户数据', 'Customer data')}</h2><button onClick={() => setImportOpen(false)} aria-label={t('关闭导入导出', 'Close import/export')}><X size={16} /></button></div><p>{t('CSV 导入只新增客户，重复记录会跳过。', 'CSV import adds new customers and skips duplicates.')}</p><div className="crm-import-actions"><span>{t('导入客户','Import customers')}</span><button onClick={() => download('\uFEFF' + CSV_HEADERS.join(',') + '\r\n', 'crm-template.csv')}>{t('下载 CSV 模板', 'Download CSV template')}</button><span>{t('填写客户资料 →','Fill in the details →')}</span><label className="crm-file-button">{t('选择 CSV', 'Choose CSV')}<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => { const file = e.target.files?.[0]; if (file) void run(async () => { if (file.size > 2_000_000) throw new CrmError('importTooLarge'); setImportFile({ name: file.name, text: await file.text() }) }); e.target.value = '' }} /></label>{importFile && <><span>{importFile.name}</span><button disabled={busy} onClick={() => void run(async () => { const result = await crmRepo.importCustomers(importFile.text); setMessage(t(`已导入 ${result.added} 位客户，跳过 ${result.skipped} 条重复记录。`, `Imported ${result.added}; skipped ${result.skipped} duplicates.`)); setImportFile(null) })}>{t('确认导入', 'Import customers')}</button></>}</div>
-      <div className="crm-import-actions crm-export">{t('导出当前模式的全部客户，含归档，不受筛选影响。','Exports all customers in this mode, including archived records, regardless of filters.')}<button onClick={() => download(exportCustomers(allCustomers), `crm-${mode}-${today}.csv`)}>{t('导出此模式客户', 'Export this mode')}</button></div></section>}
+    {importOpen && <CrmTransfer
+      mode={mode}
+      today={today}
+      zh={zh}
+      busy={busy}
+      onClose={toggleTransfer}
+      onImport={async (source, confirmedRows) => {
+        lock.current = true
+        setOperation('import')
+        try {
+          return await crmRepo.importCustomers(source, confirmedRows)
+        } catch (cause) {
+          setReturning(true)
+          throw cause
+        } finally {
+          lock.current = false
+          setOperation(null)
+        }
+      }}
+    />}
     </div>
     {placement === 'workspace' && feedback}
     <div hidden={importOpen} className={`crm-workspace ${selected || editor ? 'has-detail' : ''} ${view === 'pipeline' ? 'is-pipeline' : ''}`}>
       <section className="crm-list-pane" aria-label={t('客户列表', 'Customer list')}>
         <div className="crm-list-toolbar"><label className="crm-search"><Search size={16} /><input aria-label={t('搜索客户', 'Search customers')} placeholder={t('搜索客户', 'Search')} value={query} onChange={e => { setQuery(e.target.value); setChecked([]) }} /></label><label className="crm-filter"><ListFilter size={15} /><select aria-label={t('筛选客户', 'Filter customers')} value={filter} onChange={e => { setFilter(e.target.value as Filter); setChecked([]) }}>{Object.entries({ all: t('全部客户', 'All customers'), due: t('到期跟进', 'Due follow-ups'), unplanned: t('未安排下一步', 'No next step'), archived: t('已归档', 'Archived') }).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label></div>
-        {checkedVisible.length > 0 && <div className="crm-bulk"><span>{t(`已选 ${checkedVisible.length} 位`, `${checkedVisible.length} selected`)}</span><button disabled={busy || !!editor} onClick={() => void archive(checkedVisible, filter !== 'archived')}>{filter === 'archived' ? t('恢复所选', 'Restore selected') : t('归档所选', 'Archive selected')}</button><button onClick={() => setChecked([])}>{t('取消选择', 'Clear')}</button></div>}
+        {checkedVisible.length > 0 && <div className="crm-bulk fg-reveal"><span>{t(`已选 ${checkedVisible.length} 位`, `${checkedVisible.length} selected`)}</span><button className="fg-action" aria-busy={operation === 'archive'} disabled={busy || !!editor} onClick={() => void archive(checkedVisible, filter !== 'archived')}>{filter === 'archived' ? t('恢复所选', 'Restore selected') : t('归档所选', 'Archive selected')}</button><button onClick={() => setChecked([])}>{t('取消选择', 'Clear')}</button></div>}
         {view === 'pipeline' ? <>
           <div className="crm-stage-nav">
             <span><span className="crm-pipeline-scroll-hint">{t('横向滚动或','Scroll or ')}</span>{t('跳至阶段 →','Jump to a stage →')}</span>
