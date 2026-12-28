@@ -64,9 +64,18 @@ export default function TaskWorkspace({ view, onViewChange }: { view: TaskWorksp
   const open = (task: TaskItem) => setParams(current => {
     const next = new URLSearchParams(current)
     next.set('task', task.id)
+    next.delete('from')
     return next
   })
-  const close = () => {setActiveTask(null);setParams(current=>{const next=new URLSearchParams(current);next.delete('task');return next},{replace:true})}
+  const close = () => {
+    setActiveTask(null)
+    setParams(current => {
+      const next = new URLSearchParams(current)
+      next.delete('task')
+      next.delete('from')
+      return next
+    }, { replace: true })
+  }
   const run = async (id:string,operation:()=>Promise<unknown>) => {
     if(pending.current.has(id)) return false
     if(isGated){requireAuth(()=>undefined);return false}

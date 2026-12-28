@@ -43,7 +43,7 @@ describe('CRM working data', () => {
     const changes = await db.pendingSyncChanges.toArray()
     expect(changes.map(c => c.entityType)).toEqual(expect.arrayContaining(['crmCustomers', 'crmActivities', 'tasks']))
     expect(nextTasks(c.id, [a], tasks)).toHaveLength(1)
-    await crmRepo.completeTask(tasks[0].id)
+    await crmRepo.completeTask(tasks[0].id, tasks[0].updatedAt)
     expect(nextTasks(c.id, [a], await db.tasks.toArray())).toHaveLength(0)
   })
   it('rolls back the task and event when its CRM activity fails to save', async () => {
@@ -68,6 +68,28 @@ describe('CRM working data', () => {
     await expect(crmRepo.logActivity({ ...input, dueDate: '2027-01-12' })).rejects.toMatchObject({ code: 'doNotContact' })
     await crmRepo.logActivity({ ...input, dueDate: undefined, nextAction: '' })
     await expect(crmRepo.saveDeal({ customerId: c.id, title: 'New deal', amount: 10, currency: 'USD', stage: 'lost', lossReason: '', expectedCloseDate: '' })).rejects.toMatchObject({ code: 'lossReasonRequired' })
+  })
+  it('keeps a changed follow-up open until the current version is confirmed', async () => {
+    const c = await crmRepo.saveCustomer(customer())
+    const activity = await crmRepo.logActivity({ customerId: c.id, kind: 'call', body: 'Reply', nextAction: 'Call', dueDate: '2027-06-01', requestId: 'follow' })
+    const task = (await db.tasks.get(activity.taskId!))!
+    await db.tasks.update(task.id, { title: 'Revised', updatedAt: task.updatedAt + 1 })
+    await expect(crmRepo.completeTask(task.id, task.updatedAt)).rejects.toMatchObject({ code: 'taskChanged' })
+    expect(await db.tasks.get(task.id)).toMatchObject({ title: 'Revised', status: 'todo' })
+    await crmRepo.completeTask(task.id, task.updatedAt + 1)
+    expect(await db.tasks.get(task.id)).toMatchObject({ title: 'Revised', status: 'done' })
+  })
+  it('rolls back the note and pending changes when linking fails', async () => {
+    const c = await crmRepo.saveCustomer(customer())
+    const before = await db.pendingSyncChanges.count()
+    vi.spyOn(db.crmActivities, 'put').mockRejectedValueOnce(new Error('disk full'))
+    await expect(crmRepo.createNote(c.id, 'Call notes', 'uncommitted')).rejects.toThrow('disk full')
+    expect(await db.notes.count()).toBe(0)
+    expect(await db.crmActivities.count()).toBe(0)
+    expect(await db.pendingSyncChanges.count()).toBe(before)
+    await crmRepo.createNote(c.id, 'Call notes', 'after-reload')
+    expect(await db.notes.count()).toBe(1)
+    expect(await db.crmActivities.count()).toBe(1)
   })
   it('links notes idempotently and uninstall/restore retains working records', async () => {
     const c = await crmRepo.saveCustomer(customer())

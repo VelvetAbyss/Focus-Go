@@ -149,6 +149,22 @@ describe('dashboard header scene integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '夜航' }))
     expect(JSON.parse(localStorage.getItem(HEADER_SCENE_KEY)!)).toEqual({ ...DEFAULT_HEADER_SCENE, palette: 'night', paused: true })
   })
+  it.each(['cloudtrain', 'spring'] as const)('resumes only the active %s scene from zero speed', mode => {
+    useWideHeader()
+    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({
+      ...DEFAULT_HEADER_SCENE, mode, speed: 0, spring: { ...SPRING_DEFAULTS, speed: 0 },
+    }))
+    const { container } = renderHeader()
+    const name = mode === 'spring' ? '播放田野动画' : '播放列车动画'
+    expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true')
+    click(name)
+    expect(container.querySelector('.scenic-art')).toHaveAttribute('data-playing', 'true')
+    expect(readHeaderScene()).toMatchObject({
+      speed: mode === 'spring' ? 0 : TRAIN_DEFAULTS.speed,
+      spring: { speed: mode === 'spring' ? SPRING_DEFAULTS.speed : 0 },
+    })
+  })
+
   it('recovers from invalid or unavailable preference storage', () => {
     localStorage.setItem(HEADER_SCENE_KEY, '{broken')
     expect(readHeaderScene()).toEqual(DEFAULT_HEADER_SCENE)

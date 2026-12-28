@@ -1,3 +1,4 @@
+import { notifyEditorCommit } from '../../../shared/navigation/editorCommits'
 import { restoreEditorFocus } from '../../../shared/util/restoreEditorFocus'
 import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -595,6 +596,7 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
       if (latest !== write) return
       inflightWrites.current.delete(entryId)
       if (!mounted.current) return
+      notifyEditorCommit({ kind: 'diary', record: updated })
       if (unprotectedEntry.current === entryId) {
         unprotectedEntry.current = null
         setBlockedImage(false)

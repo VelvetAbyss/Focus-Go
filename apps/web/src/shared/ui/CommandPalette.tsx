@@ -1,3 +1,4 @@
+import { subscribeEditorCommits } from '../navigation/editorCommits'
 import { restoreEditorFocus, syncEditorSelection } from '../util/restoreEditorFocus'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Command } from 'cmdk'
@@ -51,7 +52,7 @@ import { useTripCommandContext } from '../../features/trips/tripCommandRegistry'
 import { useSharedFocusTimer } from '../../features/focus/useSharedFocusTimer'
 import CommandQuickActions, { type QuickActionHandler } from './CommandQuickActions'
 import { tripsRepo } from '../../features/trips/tripsRepo'
-import type { TaskItem, TripRecord } from '../../data/models/types'
+import type { DiaryEntry, NoteItem, TaskItem, TripRecord } from '../../data/models/types'
 import { useI18n } from '../i18n/useI18n'
 import type { TranslationKey } from '../i18n/types'
 import { readCurrentUserRecentCommandTargets, rememberCurrentUserRecentCommandTarget, resolveRecentCommandTargets } from './recentCommandTargets'
@@ -128,7 +129,23 @@ const fitCommandMenu = (panel: HTMLDivElement | null) => {
   }
 }
 
-const loadSearchDocs = async (untitled: string, crmInstalled: boolean) => {
+const editorDocs = (untitled: string) => {
+  const dates = new Intl.DateTimeFormat(appIntlLocale(), { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
+  return {
+    note: (note: NoteItem): SearchDoc => ({
+      kind: 'note', id: note.id, title: note.title.trim() || untitled, body: note.contentMd, updatedAt: note.updatedAt,
+    }),
+    diary: (entry: DiaryEntry): SearchDoc => {
+      const day = new Date(entry.dateKey + 'T12:00:00')
+      return {
+        kind: 'diary', id: entry.id, title: Number.isNaN(day.getTime()) ? entry.dateKey : dates.format(day),
+        body: entry.contentMd, updatedAt: entry.updatedAt,
+      }
+    },
+  }
+}
+
+const loadSearchDocs = async (editors: ReturnType<typeof editorDocs>, crmInstalled: boolean) => {
   let partial = false
   const read = async <T,>(request: Promise<T[]>): Promise<T[]> => {
     try {
@@ -145,30 +162,11 @@ const loadSearchDocs = async (untitled: string, crmInstalled: boolean) => {
     read(projectsRepo.list()),
     crmInstalled ? read(db.crmCustomers.toArray()) : [],
   ])
-  const dates = new Intl.DateTimeFormat(appIntlLocale(), { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
-  const dayLabel = (dateKey: string) => {
-    const day = new Date(dateKey + 'T12:00:00')
-    return Number.isNaN(day.getTime()) ? dateKey : dates.format(day)
-  }
   const docs = [
     ...customers.map((c): SearchDoc => ({ kind: 'customer', id: c.id, title: c.name, body: customerSearchBody(c), closed: !!c.archivedAt, updatedAt: c.updatedAt })),
     ...tasks.map(taskDoc),
-    ...notes.map((note): SearchDoc => ({
-      kind: 'note',
-      id: note.id,
-      title: note.title.trim() || untitled,
-      body: note.contentMd,
-      updatedAt: note.updatedAt,
-    })),
-    ...diary
-      .filter((entry) => entry.contentMd.trim())
-      .map((entry): SearchDoc => ({
-        kind: 'diary',
-        id: entry.id,
-        title: dayLabel(entry.dateKey),
-        body: entry.contentMd,
-        updatedAt: entry.updatedAt,
-      })),
+    ...notes.map(editors.note),
+    ...diary.filter(entry => entry.contentMd.trim()).map(editors.diary),
     ...projects.map((project): SearchDoc => ({
       kind: 'project',
       id: project.id,
@@ -264,13 +262,32 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
       }
     }
     const unsubscribe = subscribeTasksChanged(() => void refreshTasks())
+    // A debounced editor write may commit after the palette takes its
+    // snapshot. Merge only that record, including commits during the read.
+    const editors = editorDocs(t('notes.trash.untitled'))
+    const pending: SearchDoc[] = []
+    let loaded = false
+    const mergeCommit = (docs: SearchDoc[], saved: SearchDoc) => {
+      const same = (doc: SearchDoc) => doc.kind === saved.kind && doc.id === saved.id
+      if (docs.some(doc => same(doc) && doc.updatedAt > saved.updatedAt)) return docs
+      const next = docs.filter(doc => !same(doc))
+      if (saved.kind !== 'diary' || saved.body.trim()) next.push(saved)
+      return next
+    }
+    const unsubscribeEditors = subscribeEditorCommits(commit => {
+      const saved = commit.kind === 'note' ? editors.note(commit.record) : editors.diary(commit.record)
+      if (loaded) setSearchIndex(docs => mergeCommit(docs, saved))
+      else pending.push(saved)
+    })
     setIndexState('loading')
     setSearchIndex([])
     setTrips([])
-    void Promise.allSettled([loadSearchDocs(t('notes.trash.untitled'), crmInstalled), tripsRepo.list()])
+    void Promise.allSettled([loadSearchDocs(editors, crmInstalled), tripsRepo.list()])
       .then(([docs, routes]) => {
         if (cancelled) return
-        if (docs.status === 'fulfilled') setSearchIndex(docs.value.docs)
+        loaded = true
+        setSearchIndex(pending.reduce(mergeCommit, docs.status === 'fulfilled' ? docs.value.docs : []))
+        pending.length = 0
         if (routes.status === 'fulfilled') setTrips(routes.value)
         setIndexState(docs.status === 'fulfilled' && !docs.value.partial && routes.status === 'fulfilled' ? 'ready' : 'partial')
         if (refresh) void refreshTasks()
@@ -278,6 +295,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
     return () => {
       cancelled = true
       unsubscribe()
+      unsubscribeEditors()
     }
   }, [t, crmInstalled, attempt])
 
