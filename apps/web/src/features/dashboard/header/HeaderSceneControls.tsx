@@ -1,45 +1,29 @@
 import { useId } from 'react'
-import { Columns3, Stamp, CloudSun, Move, Image, LampDesk, Pause, Play, RotateCcw, TrainFront, Flower2 } from 'lucide-react'
+import { Columns3, Stamp, CloudSun, Image, LampDesk, Pause, Play, RotateCcw, TrainFront, Flower2 } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../../shared/ui/popover'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import type { HeaderScene } from './useHeaderScene'
-import { TRAIN_DEFAULTS, TRAIN_RANGES, SPRING_DEFAULTS, SPRING_RANGES, type TrainSetting, type SpringNumericSetting, type HeaderScenePatch, type SceneFraming } from './sceneSettings'
+import { TRAIN_DEFAULTS, TRAIN_RANGES, SPRING_DEFAULTS, SPRING_RANGES, type TrainSetting, type SpringNumericSetting, type HeaderScenePatch, DEFAULT_HEADER_SCENE } from './sceneSettings'
 
-export default function HeaderSceneControls({ scene, update, reduced, deskFits, wide, framing }: {
-  scene: HeaderScene; update: (patch: HeaderScenePatch) => void; reduced: boolean; deskFits: boolean; wide: boolean; framing: SceneFraming
+export default function HeaderSceneControls({ scene, update, reduced, deskFits, wide }: {
+  scene: HeaderScene; update: (patch: HeaderScenePatch) => void; reduced: boolean; deskFits: boolean; wide: boolean
 }) {
   const { language } = useI18n()
   const zh = language === 'zh'
   const id = useId()
   const spring = scene.mode === 'spring'
   const active = spring ? scene.spring : scene
-  const custom = framing === 'custom'
-  const choose = (choice: SceneFraming) => update(spring ? { spring: { framing: choice } } : { framing: choice })
   // All numeric fields have explicit ranges; only the active scene's controls render.
   const values = spring ? { ...scene, ...scene.spring } : { ...scene.spring, ...scene }
   const ranges = spring ? { ...TRAIN_RANGES, ...SPRING_RANGES } : { ...SPRING_RANGES, ...TRAIN_RANGES }
   const updateActive = (patch: Partial<typeof TRAIN_DEFAULTS & Omit<typeof SPRING_DEFAULTS, 'palette'>>) => update(spring ? { spring: patch } : patch)
   const slider = (key: TrainSetting | SpringNumericSetting, label: string) => {
     const value = values[key]
-    const direction = key === 'sceneX'
-      ? (value < 0 ? (zh ? '左移' : 'Left') : (zh ? '右移' : 'Right'))
-      : (value < 0 ? (zh ? '上移' : 'Up') : (zh ? '下移' : 'Down'))
     const formatted = key === 'speed' ? `${value.toFixed(2)}×`
-      : key === 'sceneHeight' ? `${value}px`
-      : key === 'height' ? (value === 80 ? (zh ? '原尺寸' : 'Original') : `${value}px`)
-      : key === 'sceneX' || key === 'sceneY' ? (value === 0 ? (zh ? '原位' : 'Original') : `${direction} ${Math.abs(value)}%`)
       : key === 'railOffset' ? (value === 0 ? (zh ? '居中' : 'Centered') : `${value > 0 ? '+' : ''}${value}%`)
       : `${value}%`
     return <div className="dash-scene-slider" key={key} data-centered={ranges[key].min < 0}>
-      <span><label htmlFor={`${id}-${key}`}>{label}</label>{key === 'width' || key === 'sceneHeight' ? <span className="dash-scene-dimension">
-        <input key={value} type="number" defaultValue={value} {...ranges[key]} aria-label={`${zh ? '输入' : 'Enter '}${label}`} onBlur={event => {
-          const next = event.currentTarget.valueAsNumber
-          const bounded = Number.isFinite(next) ? Math.min(ranges[key].max, Math.max(ranges[key].min, next)) : value
-          event.currentTarget.value = String(bounded)
-          if (Number.isFinite(next)) updateActive({ [key]: bounded })
-        }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = String(value); event.currentTarget.blur() } }} />
-        <span aria-hidden="true">{key === 'width' ? '%' : 'px'}</span>
-      </span> : <output htmlFor={`${id}-${key}`}>{formatted}</output>}</span>
+      <span><label htmlFor={`${id}-${key}`}>{label}</label><output htmlFor={`${id}-${key}`}>{formatted}</output></span>
       <input id={`${id}-${key}`} type="range" {...ranges[key]} value={value} aria-valuetext={formatted} onChange={event => updateActive({ [key]: Number(event.target.value) })} />
     </div>
   }
@@ -83,45 +67,23 @@ export default function HeaderSceneControls({ scene, update, reduced, deskFits, 
                 {([['auto', zh ? '跟随主题' : 'Match theme'], ['day', zh ? '春日' : 'Daylight'], ['dusk', zh ? '晚霞' : 'Dusk'], ['night', zh ? '月色' : 'Moonlight']] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={scene.spring.palette === value} onClick={() => update({ spring: { palette: value } })}><span className="dash-scene-swatch" data-palette={`spring-${value}`} aria-hidden="true" />{label}</button>)}
               </div>
             </>}
-            {wide ? <>
+            {wide && <>
               <div className="dash-scene-popover__label">{zh ? '画面构图' : 'Framing'}</div>
-              <div className="dash-scene-framing dash-scene-framing--mini" role="group" aria-label={zh ? '画面构图' : 'Scenery framing'}>
+              <div className="dash-scene-framing" role="group" aria-label={zh ? '画面构图' : 'Scenery framing'}>
                 {([
                   ['window', Columns3, zh ? '连景车窗' : 'Windows'],
                   ['stamp', Stamp, zh ? '今日邮票' : 'Postage'],
                   ['paper', CloudSun, zh ? '纸上风景' : 'On paper'],
-                  ['custom', Move, zh ? '自由摆放' : 'Free placement'],
                 ] as const).map(([value, Icon, label]) =>
-                  <button type="button" key={value} aria-pressed={framing === value} onClick={() => choose(value)}>
+                  <button type="button" key={value} aria-pressed={active.framing === value} onClick={() => updateActive({ framing: value })}>
                     <Icon size={16} aria-hidden="true" /><span>{label}</span>
                   </button>)}
               </div>
-            </> : <div className="dash-scene-framing" role="group" aria-label={zh ? '画面构图' : 'Scenery framing'}>
-              <button type="button" aria-pressed={!custom} onClick={() => { if (custom) choose('panorama') }}>
-                <span>{zh ? '全景铺满' : 'Panorama'}</span><small>{zh ? '铺满原有顶栏' : 'Fill the existing header'}</small>
-              </button>
-              <button type="button" aria-pressed={custom} onClick={() => updateActive({ framing: 'custom' })}>
-                <span>{zh ? '自由摆放' : 'Free placement'}</span><small>{zh ? '自己调整尺寸与位置' : 'Your size & position'}</small>
-              </button>
-            </div>}
-            <details className="dash-scene-section" open={custom || undefined}>
-              <summary>{zh ? (custom ? '尺寸与位置' : '画面细节') : (custom ? 'Size & placement' : 'Scene details')}</summary>
-              {custom && <>
-              <div className="dash-scene-anchor" role="group" aria-label={zh ? '动画对齐方式' : 'Scenery alignment'}>
-                <button type="button" aria-pressed={active.sceneAnchor === 'bottom' && active.sceneY === 0} onClick={() => updateActive({ sceneAnchor: 'bottom', sceneY: 0 })}>{zh ? '贴紧顶栏底部' : 'Pin to header bottom'}</button>
-                <button type="button" aria-pressed={active.sceneAnchor === 'top' && active.sceneY === 0} onClick={() => updateActive({ sceneAnchor: 'top', sceneY: 0 })}>{zh ? '靠顶部' : 'Align to top'}</button>
-              </div>
-              {slider('width', zh ? '动画宽度' : 'Scenery width')}
-              {slider('sceneHeight', zh ? '动画高度' : 'Scenery height')}
-              {slider('sceneX', zh ? '动画左右位置' : 'Scenery horizontal position')}
-              {slider('sceneY', zh ? '动画上下位置' : 'Scenery vertical position')}
-              <div className="dash-scene-position-reset"><button type="button" onClick={() => updateActive({ sceneX: 0, sceneY: 0, sceneAnchor: 'bottom' })}>{zh ? '动画位置归位' : 'Reset scenery position'}</button></div>
-              <p className="dash-scene-hint">{zh ? '贴底时调整高度会向上展开。宽高可直接输入，放大时顶栏自动留出空间。' : 'Pinned scenery grows upward. Enter a width or height; the header makes room as needed.'}</p>
-              </>}
+            </>}
+            <details className="dash-scene-section">
+              <summary>{zh ? '画面细节' : 'Scene details'}</summary>
               {spring ? slider('zoom', zh ? '景物大小' : 'Landscape scale') : <>{slider('trainScale', zh ? '列车大小' : 'Train size')}{slider('railOffset', zh ? '列车上下位置' : 'Train vertical position')}</>}
               {slider('opacity', zh ? '风景浓度' : 'Scenery opacity')}
-              {custom && slider('height', zh ? '顶栏高度' : 'Header height')}
-              {custom && <p className="dash-scene-hint">{zh ? '切换构图时会保留你的尺寸与位置。' : 'Your size and position are kept when switching layouts.'}</p>}
             </details>
             <details className="dash-scene-section">
               <summary>{zh ? (spring ? '田野与动画' : '云海与动画') : (spring ? 'Fields & motion' : 'Clouds & motion')}</summary>
@@ -135,7 +97,7 @@ export default function HeaderSceneControls({ scene, update, reduced, deskFits, 
             </details>
             <div className="dash-scene-footer">
               <span>{zh ? '各场景分别保存在此设备' : 'Saved separately for each scene'}</span>
-              <button type="button" onClick={() => update(spring ? { spring: { ...SPRING_DEFAULTS } } : { ...TRAIN_DEFAULTS, palette: 'auto', sceneAnchor: 'bottom', paused: false, framing: 'panorama' })}><RotateCcw size={12} aria-hidden="true" />{zh ? '恢复默认' : 'Reset defaults'}</button>
+              <button type="button" onClick={() => update(spring ? { spring: { ...SPRING_DEFAULTS } } : { ...TRAIN_DEFAULTS, palette: 'auto', paused: false, framing: DEFAULT_HEADER_SCENE.framing })}><RotateCcw size={12} aria-hidden="true" />{zh ? '恢复默认' : 'Reset defaults'}</button>
             </div>
           </>}
         </PopoverContent>

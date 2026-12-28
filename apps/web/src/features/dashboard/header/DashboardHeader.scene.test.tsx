@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DashboardHeader from '../DashboardHeader'
 import { ToastContext } from '../../../shared/ui/toast/toast'
@@ -23,131 +23,95 @@ const onSetPage = vi.fn(), onToggleLayoutEdit = vi.fn()
 const renderHeader = () => render(<ToastContext.Provider value={{ push: vi.fn() }}><DashboardHeader layoutEdit={false} widgetsPanelOpen={false} onToggleLayoutEdit={onToggleLayoutEdit} onToggleWidgetsPanel={vi.fn()} onSetPage={onSetPage} /></ToastContext.Provider>)
 
 describe('dashboard header scene integration', () => {
-  it('frames both landscapes on wide screens and keeps their framing and free placement independent', () => {
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('min-width'), addEventListener() {}, removeEventListener() {} }))
-    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({
-      framing: 'panorama', height: 160, sceneHeight: 180, width: 65, sceneX: 12,
-      spring: { framing: 'panorama', zoom: 120, plane: false },
-    }))
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const useWideHeader = () => vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width'), addEventListener() {}, removeEventListener() {},
+  }))
+
+  it.each([undefined, 'panorama', 'custom', 'invalid'])('defaults both landscapes to a dated stamp from %s', framing => {
+    useWideHeader()
+    if (framing !== undefined) {
+      const previous = { framing, width: 65, height: 160, sceneHeight: 180, sceneX: 12 }
+      localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ ...previous, spring: previous }))
+    }
+    const { container } = renderHeader()
+    const header = container.querySelector('.dash-header')!
+    click('选择顶栏场景')
+    for (const name of ['云间列车', '春日田野']) {
+      click(name)
+      const group = screen.getByRole('group', { name: '画面构图' })
+      expect(within(group).getAllByRole('button').map(button => button.textContent)).toEqual(['连景车窗', '今日邮票', '纸上风景'])
+      expect(within(group).getByRole('button', { pressed: true })).toHaveTextContent('今日邮票')
+      expect(header).toHaveAttribute('data-scene-framing', 'stamp')
+      expect(header.querySelector('.scenic-postmark')).toHaveTextContent(header.querySelector('time')!.dateTime.replaceAll('-', '.'))
+      expect(header.getAttribute('style')).toBeNull()
+      expect(screen.queryByText(/自由摆放|尺寸与位置|动画宽度|顶栏高度/)).toBeNull()
+    }
+    expect(JSON.parse(localStorage.getItem(HEADER_SCENE_KEY)!)).toMatchObject({ framing: 'stamp', spring: { framing: 'stamp' } })
+  })
+
+  it('keeps framing, palette and motion independent across reloads and resets only the active scene', () => {
+    useWideHeader()
     const first = renderHeader()
     const header = first.container.querySelector('.dash-header')!
-    expect(header).toHaveAttribute('data-scene-framing', 'window')
-    expect(header.querySelector('.scenic-glass')?.children).toHaveLength(3)
-    expect(header.getAttribute('style')).toBeNull()
-    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
     click('选择顶栏场景')
-    expect(screen.queryByRole('button', { name: /全景铺满/ })).toBeNull()
     click('纸上风景')
     expect(header.querySelector('.scenic-birds')).toBeTruthy()
+    click('夜航')
+    fireEvent.change(screen.getByLabelText('列车大小'), { target: { value: '140' } })
+    fireEvent.change(screen.getByLabelText('行进速度'), { target: { value: '1.2' } })
     click('春日田野')
-    expect(header).toHaveAttribute('data-scene-framing', 'stamp')
-    expect(header.querySelector('.scenic-postmark')).toHaveTextContent(header.querySelector('time')!.dateTime.replaceAll('-', '.'))
+    expect(screen.getByRole('button', { name: '今日邮票' })).toHaveAttribute('aria-pressed', 'true')
     click('连景车窗')
-    click('云间列车')
-    expect(screen.getByRole('button', { name: '纸上风景' })).toHaveAttribute('aria-pressed', 'true')
-    click('自由摆放')
-    expect(header.querySelector('.scenic-view')).toBeNull()
-    expect(header).toHaveStyle({ minHeight: '180px' })
-    click('今日邮票')
+    expect(header.querySelector('.scenic-glass')?.children).toHaveLength(3)
+    click('晚霞')
+    fireEvent.change(screen.getByLabelText('云影浓度'), { target: { value: '25' } })
     expect(readHeaderScene()).toMatchObject({
-      framing: 'stamp', height: 160, sceneHeight: 180, width: 65, sceneX: 12,
-      spring: { framing: 'window', zoom: 120, plane: false },
+      framing: 'paper', palette: 'night', trainScale: 140, speed: 1.2,
+      spring: { framing: 'window', palette: 'dusk', clouds: 25 },
     })
     first.unmount()
     const second = renderHeader()
-    expect(second.container.querySelector('.dash-header')).toHaveAttribute('data-scene-framing', 'stamp')
+    const restored = second.container.querySelector('.dash-header')!
+    expect(restored).toHaveAttribute('data-scene-framing', 'window')
+    click('选择顶栏场景')
+    click('云间列车')
+    expect(restored).toHaveAttribute('data-scene-framing', 'paper')
+    click('恢复默认')
+    expect(restored).toHaveAttribute('data-scene-framing', 'stamp')
+    expect(readHeaderScene().spring).toMatchObject({ framing: 'window', palette: 'dusk', clouds: 25 })
+    click('春日田野')
+    click('恢复默认')
+    expect(restored).toHaveAttribute('data-scene-framing', 'stamp')
+    expect(readHeaderScene()).toEqual({ ...DEFAULT_HEADER_SCENE, mode: 'spring' })
+    click('云间列车')
+    fireEvent.keyDown(document, { key: 'Escape' })
     click('暂停列车动画')
-    expect(second.container.querySelector('.scenic-art')).toHaveAttribute('data-playing', 'false')
+    expect(restored.querySelector('.scenic-art')).toHaveAttribute('data-playing', 'false')
   })
-  it('uses the narrow layout without overwriting desktop framing', () => {
-    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ framing: 'paper', spring: { framing: 'stamp' } }))
+
+  it('fits narrow headers without exposing free placement or changing the saved framing', () => {
+    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({
+      framing: 'paper', sceneHeight: 320, height: 240, spring: { framing: 'custom', sceneHeight: 220 },
+    }))
     const { container } = renderHeader()
-    expect(container.querySelector('.dash-header')).toHaveAttribute('data-scene-framing', 'panorama')
-    fireEvent.click(screen.getByRole('button', { name: '暂停列车动画' }))
-    fireEvent.click(screen.getByRole('button', { name: '选择顶栏场景' }))
-    fireEvent.click(screen.getByRole('button', { name: /全景铺满/ }))
+    click('选择顶栏场景')
+    for (const name of ['云间列车', '春日田野']) {
+      click(name)
+      expect(container.querySelector('.dash-header')).toHaveAttribute('data-scene-framing', 'panorama')
+      expect(container.querySelector('.dash-header')).not.toHaveAttribute('style')
+      expect(container.querySelector('.dash-hero')).not.toHaveAttribute('style')
+      expect(screen.queryByRole('group', { name: '画面构图' })).toBeNull()
+      expect(screen.queryByText('自由摆放')).toBeNull()
+    }
     expect(readHeaderScene()).toMatchObject({ framing: 'paper', spring: { framing: 'stamp' } })
   })
-  it('fills legacy scenes by default and restores saved placement when opting into free placement', () => {
-    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ height: 180, width: 82, sceneHeight: 110, sceneX: 5, spring: { height: 160, width: 65, sceneHeight: 150 } }))
-    const first = renderHeader()
-    expect(first.container.querySelector('.dash-header')).toHaveAttribute('data-scene-framing', 'panorama')
-    expect(first.container.querySelector('.dash-header')).toHaveStyle({ minHeight: '110px' })
-    expect(first.container.querySelector('.dash-hero')).toHaveStyle({ minHeight: '180px' })
-    fireEvent.click(screen.getByRole('button', { name: '选择顶栏场景' }))
-    expect(screen.queryByRole('slider', { name: '动画宽度' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /自由摆放/ }))
-    expect(screen.getByRole('slider', { name: '动画宽度' })).toHaveValue('82')
-    expect(screen.getByRole('slider', { name: '动画高度' })).toHaveValue('110')
-    expect(first.container.querySelector('.dash-header')).toHaveStyle({ minHeight: '110px' })
-    fireEvent.click(screen.getByRole('button', { name: '春日田野' }))
-    expect(first.container.querySelector('.dash-header')).toHaveAttribute('data-scene-framing', 'panorama')
-    fireEvent.click(screen.getByRole('button', { name: /自由摆放/ }))
-    expect(screen.getByRole('slider', { name: '动画宽度' })).toHaveValue('65')
-    expect(first.container.querySelector('.dash-header')).toHaveStyle({ minHeight: '150px' })
-    expect(first.container.querySelector('.dash-hero')).toHaveStyle({ minHeight: '160px' })
-    fireEvent.click(screen.getByRole('button', { name: /全景铺满/ }))
-    first.unmount()
-    const second = renderHeader()
-    expect(second.container.querySelector('.dash-header')).toHaveAttribute('data-scene-framing', 'panorama')
-    expect(second.container.querySelector('.dash-header')).toHaveStyle({ minHeight: '150px' })
-    expect(second.container.querySelector('.dash-hero')).toHaveStyle({ minHeight: '160px' })
-    expect(readHeaderScene()).toMatchObject({ framing: 'custom', width: 82, sceneHeight: 110, spring: { framing: 'panorama', width: 65, sceneHeight: 150 } })
-  })
-  it('keeps numeric dimensions consistent when repeated out-of-range entries normalize to the same value', () => {
-    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ ...DEFAULT_HEADER_SCENE, mode: 'spring', spring: { ...SPRING_DEFAULTS, framing: 'custom', width: 150, sceneHeight: 32 } }))
-    renderHeader()
-    fireEvent.click(screen.getByRole('button', { name: '选择顶栏场景' }))
-    const width = screen.getByRole('spinbutton', { name: '输入动画宽度' })
-    fireEvent.change(width, { target: { value: '999' } }); fireEvent.blur(width)
-    expect(width).toHaveValue(150)
-    const height = screen.getByRole('spinbutton', { name: '输入动画高度' })
-    fireEvent.change(height, { target: { value: '-10' } }); fireEvent.blur(height)
-    expect(height).toHaveValue(32)
-    expect(readHeaderScene().spring).toMatchObject({ width: 150, sceneHeight: 32 })
-  })
-  it('preserves independent train and spring settings across switching, remounting and current-scene resets', () => {
-    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ ...DEFAULT_HEADER_SCENE, framing: 'custom', width: 70, sceneHeight: 160, sceneX: -10, steam: 125, palette: 'night', paused: true }))
-    const first = renderHeader()
-    fireEvent.click(screen.getByRole('button', { name: '选择顶栏场景' }))
-    fireEvent.click(screen.getByRole('button', { name: '春日田野' }))
-    expect(screen.getByTestId('spring')).toBeInTheDocument()
-    expect(screen.queryByTestId('train')).toBeNull()
-    expect(screen.queryByTestId('desk')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /自由摆放/ }))
-    fireEvent.change(screen.getByRole('spinbutton', { name: '输入动画宽度' }), { target: { value: '65' } })
-    fireEvent.blur(screen.getByRole('spinbutton', { name: '输入动画宽度' }))
-    fireEvent.change(screen.getByRole('slider', { name: '动画高度' }), { target: { value: '220' } })
-    fireEvent.change(screen.getByRole('slider', { name: '动画左右位置' }), { target: { value: '12' } })
-    fireEvent.change(screen.getByRole('slider', { name: '动画上下位置' }), { target: { value: '-5' } })
-    fireEvent.change(screen.getByRole('slider', { name: '云影浓度', hidden: true }), { target: { value: '25' } })
-    fireEvent.click(screen.getByRole('button', { name: '晚霞' }))
-    expect(first.container.querySelector('.dash-header')).toHaveStyle({ minHeight: '220px' })
-    expect(readHeaderScene()).toMatchObject({ width: 70, sceneHeight: 160, sceneX: -10, steam: 125, palette: 'night', paused: true,
-      spring: { width: 65, sceneHeight: 220, sceneX: 12, sceneY: -5, clouds: 25, palette: 'dusk' } })
-    fireEvent.click(screen.getByRole('button', { name: '云间列车' }))
-    expect(screen.getByRole('slider', { name: '动画宽度' })).toHaveValue('70')
-    expect(screen.queryByTestId('spring')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
-    expect(readHeaderScene().spring).toMatchObject({ width: 65, sceneHeight: 220, sceneX: 12, clouds: 25 })
-    fireEvent.click(screen.getByRole('button', { name: '春日田野' }))
-    first.unmount()
-    const second = renderHeader()
-    expect(screen.getByTestId('spring')).toBeInTheDocument()
-    expect(second.container.querySelector('.dash-header')).toHaveStyle({ minHeight: '220px' })
-    fireEvent.click(screen.getByRole('button', { name: '选择顶栏场景' }))
-    fireEvent.click(screen.getByRole('button', { name: '动画位置归位' }))
-    expect(readHeaderScene().spring).toMatchObject({ width: 65, sceneHeight: 220, sceneX: 0, sceneY: 0, sceneAnchor: 'bottom' })
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
-    expect(readHeaderScene()).toEqual({ ...DEFAULT_HEADER_SCENE, mode: 'spring' })
-    fireEvent.click(screen.getByRole('button', { name: '桌面摆件' }))
-    expect(second.container.querySelector('.dash-header')?.getAttribute('style')).not.toContain('min-height')
-  })
-  it('adds separate spring defaults to legacy train preferences and sanitizes damaged spring settings', () => {
+
+  it('ignores old placement fields while sanitizing and preserving valid scene preferences', () => {
     localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ width: 77, sceneX: -1, trainScale: 65, sceneAnchor: 'bottom' }))
-    expect(readHeaderScene()).toMatchObject({ width: 77, sceneX: -1, trainScale: 65, spring: SPRING_DEFAULTS })
+    expect(readHeaderScene()).toEqual({ ...DEFAULT_HEADER_SCENE, trainScale: 65 })
     localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ mode: 'spring', spring: { width: 999, sceneHeight: -9, sceneY: -999, zoom: 'big', clouds: 140, plane: false, palette: 'sunset' } }))
-    expect(readHeaderScene().spring).toEqual({ ...SPRING_DEFAULTS, width: 150, sceneHeight: 32, sceneY: -50, clouds: 100, plane: false })
+    expect(readHeaderScene().spring).toEqual({ ...SPRING_DEFAULTS, clouds: 100, plane: false })
     localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ mode: 'spring', spring: null }))
     expect(readHeaderScene().spring).toEqual(SPRING_DEFAULTS)
   })
@@ -193,40 +157,10 @@ describe('dashboard header scene integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '暂停列车动画' }))
     expect(screen.getByRole('button', { name: '播放列车动画' })).toBeInTheDocument()
   })
-  it('previews custom dimensions, preserves them on reload and restores the original layout', () => {
-    const first = renderHeader()
-    fireEvent.click(screen.getByRole('button', { name: '选择顶栏场景' }))
-    fireEvent.click(screen.getByRole('button', { name: /自由摆放/ }))
-    fireEvent.change(screen.getByLabelText('顶栏高度', { selector: 'input' }), { target: { value: '160' } })
-    fireEvent.change(screen.getByLabelText('动画宽度', { selector: 'input[type="range"]' }), { target: { value: '70' } })
-    fireEvent.change(screen.getByLabelText('动画高度', { selector: 'input[type="range"]' }), { target: { value: '200' } })
-    fireEvent.change(screen.getByLabelText('动画左右位置', { selector: 'input' }), { target: { value: '-20' } })
-    fireEvent.change(screen.getByLabelText('动画上下位置', { selector: 'input' }), { target: { value: '25' } })
-    fireEvent.change(screen.getByLabelText('列车大小', { selector: 'input' }), { target: { value: '140' } })
-    fireEvent.change(screen.getByLabelText('行进速度', { selector: 'input' }), { target: { value: '1.2' } })
-    expect(first.container.querySelector('.dash-hero')).toHaveStyle({ minHeight: '160px' })
-    expect(first.container.querySelector('.dash-header')).toHaveStyle({ minHeight: '200px' })
-    expect(readHeaderScene()).toMatchObject({ height: 160, sceneHeight: 200, width: 70, trainScale: 140, speed: 1.2, sceneX: -20, sceneY: 25 })
-    first.unmount()
-    const second = renderHeader()
-    expect(second.container.querySelector('.dash-hero')).toHaveStyle({ minHeight: '160px' })
-    fireEvent.click(screen.getByRole('button', { name: '选择顶栏场景' }))
-    expect(screen.getByLabelText('动画左右位置', { selector: 'input' })).toHaveValue('-20')
-    expect(screen.getByLabelText('动画上下位置', { selector: 'input' })).toHaveValue('25')
-    fireEvent.click(screen.getByRole('button', { name: '贴紧顶栏底部' }))
-    expect(readHeaderScene()).toMatchObject({ sceneAnchor: 'bottom', sceneY: 0, sceneHeight: 200, width: 70, sceneX: -20 })
-    fireEvent.click(screen.getByRole('button', { name: '动画位置归位' }))
-    expect(readHeaderScene()).toMatchObject({ sceneX: 0, sceneY: 0, height: 160, width: 70, trainScale: 140, speed: 1.2 })
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
-    expect(readHeaderScene()).toEqual(DEFAULT_HEADER_SCENE)
-    expect(second.container.querySelector('.dash-hero')?.getAttribute('style')).not.toContain('min-height')
-  })
   it('upgrades old preferences and bounds invalid sizes without discarding valid choices', () => {
     localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ palette: 'night', paused: true }))
     expect(readHeaderScene()).toEqual({ ...DEFAULT_HEADER_SCENE, palette: 'night', paused: true })
     localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ height: 9000, sceneHeight: 9999, width: -20, speed: 'fast', steam: null, trainScale: 1000, sceneX: -900, sceneY: 900, sceneAnchor: 'bottom' }))
-    expect(readHeaderScene()).toMatchObject({ height: 240, sceneHeight: 320, width: 10, speed: TRAIN_DEFAULTS.speed, steam: TRAIN_DEFAULTS.steam, trainScale: 170, sceneX: -40, sceneY: 50 })
-    localStorage.setItem(HEADER_SCENE_KEY, JSON.stringify({ sceneX: -20, sceneY: 50, width: 70, steam: 125 }))
-    expect(readHeaderScene()).toMatchObject({ sceneAnchor: 'bottom', sceneHeight: 80, sceneX: -20, sceneY: 0, width: 70, steam: 125 })
+    expect(readHeaderScene()).toMatchObject({ speed: TRAIN_DEFAULTS.speed, steam: TRAIN_DEFAULTS.steam, trainScale: 170 })
   })
 })

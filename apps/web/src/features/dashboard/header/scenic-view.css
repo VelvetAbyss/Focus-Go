@@ -12,9 +12,7 @@
 .scenic-stencil { position: absolute; }
 .scenic-sheet, .scenic-landscape, .scenic-glass { position: absolute; inset: 0; }
 .scenic-art .dash-cloudtrain-frame { inset: 0; z-index: 0; }
-.scenic-art :is(.dash-cloudtrain, .dash-springfield)[data-anchor] {
-  inset: 0; width: 100%; height: 100%; transform: none; mask-image: none;
-}
+.scenic-art :is(.dash-cloudtrain, .dash-springfield) { mask-image: none; }
 .scenic-art .dash-cloudtrain__still { inset: 0; width: 100%; height: 100%; max-height: none; transform: none; }
 .scenic-art[data-shape='window'] .scenic-sheet { inset: 5% 1.5%; }
 .scenic-glass { display: grid; grid-template-columns: 18% 59.6% 18%; gap: 2.2%; }
@@ -56,8 +54,6 @@ html[data-theme='dark'] .scenic-postmark { color: #eba580; }
   100% { opacity: .8; transform: rotate(4deg); }
 }
 .dash-scene-popover .dash-scene-palettes + .dash-scene-popover__label { margin-top: 16px; }
-.dash-scene-framing.dash-scene-framing--mini { margin-top: 6px; }
-.dash-scene-framing.dash-scene-framing--mini button { flex-direction: row; align-items: center; gap: 8px; }
 .dash-header--mini .dash-hero__quote-by,
 .dash-header--mini .dash-hero__quote-text { min-width: 0; max-width: 100%; }
 .dash-header--mini .dash-hero__quote-phrase { max-width: 100%; overflow-wrap: anywhere; }
