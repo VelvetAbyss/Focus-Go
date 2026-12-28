@@ -7,8 +7,13 @@ import { prepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
 import { unsavedNoteEdits } from '../../notes/model/unsavedNoteEdits'
 import TaskNotesPanel from './TaskNotesPanel'
 
-const { listByTask, update, push } = vi.hoisted(() => ({ listByTask: vi.fn(), update: vi.fn(), push: vi.fn() }))
-vi.mock('../../../data/repositories/taskNoteLinksRepo', () => ({ taskNoteLinksRepo: { listByTask } }))
+const { listByTask, createForTask, update, push } = vi.hoisted(() => ({
+  listByTask: vi.fn(), createForTask: vi.fn(), update: vi.fn(), push: vi.fn(),
+}))
+vi.mock('../../../shared/ui/AppNumber', () => ({
+  AppNumber: ({ value }: { value: number }) => <span>{value}</span>,
+}))
+vi.mock('../../../data/repositories/taskNoteLinksRepo', () => ({ taskNoteLinksRepo: { listByTask, createForTask } }))
 vi.mock('../../../data/repositories/notesRepo', () => ({ notesRepo: { update } }))
 vi.mock('../../../shared/ui/toast/toast', () => ({ useToast: () => ({ push }) }))
 vi.mock('../../../shared/i18n/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key, language: 'en' }) }))
@@ -19,12 +24,35 @@ const open = () => render(<TaskNotesPanel taskId="task" taskTitle="Project" />)
 describe('task note recovery', () => {
   beforeEach(() => {
     listByTask.mockReset().mockResolvedValue([{ note, link: { id: 'task:n' } }])
+    createForTask.mockReset()
     update.mockReset()
     push.mockReset()
     sessionStorage.clear()
     localStorage.clear()
   })
   afterEach(cleanup)
+
+  it('shows a single creation in progress and unlocks on failure for retry', async () => {
+    let fail!: (reason: Error) => void
+    createForTask.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      .mockResolvedValueOnce({ link: { id: 'task:next' }, note: { ...note, id: 'next', title: 'New note' } })
+    open()
+    await screen.findByText(note.title)
+    const create = screen.getByRole('button', { name: 'tasks.notes.createNote' })
+    fireEvent.click(create)
+    fireEvent.click(create)
+    expect(create).toBeDisabled()
+    expect(create).toHaveAttribute('aria-busy', 'true')
+    await waitFor(() => expect(createForTask).toHaveBeenCalledTimes(1))
+    await act(async () => { fail(new Error('Write failed')) })
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }))
+    expect(create).toBeEnabled()
+    fireEvent.click(create)
+    expect(await screen.findByDisplayValue('New note')).toBeVisible()
+    expect(create).toHaveAttribute('aria-busy', 'false')
+    expect(createForTask).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: 'tasks.notes.viewFocus' })).toHaveAttribute('aria-pressed', 'true')
+  })
 
   it('retries a failed list read without reporting a save failure', async () => {
     listByTask.mockRejectedValueOnce(new Error('Read failed'))

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import {
   ChevronLeft,
   ExternalLink,
@@ -12,6 +12,8 @@ import {
   Maximize2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import ActiveIndicator from '../../../shared/motion/ActiveIndicator'
+import { AppNumber } from '../../../shared/ui/AppNumber'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '../../../shared/ui/popover'
 import { cn } from '@/lib/utils'
@@ -62,6 +64,11 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
   const toast = useToast()
   const [items, setItems] = useState<LinkedNote[]>([])
   const [loading, setLoading] = useState(true)
+  const [creating, setCreating] = useState(false)
+  const [retrying, setRetrying] = useState<'load' | 'save' | null>(null)
+  const createLock = useRef(false)
+  const panel = useRef<HTMLElement>(null)
+  const newNote = useRef<string | null>(null)
   const [view, setView] = useState<ViewMode>(() => readStoredView())
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
   const [expandedStackIds, setExpandedStackIds] = useState<Set<string>>(new Set())
@@ -244,6 +251,17 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
     }
   }, [loadItems, copyId])
 
+  const retry = async (action: 'load' | 'save') => {
+    if (retrying) return
+    setRetrying(action)
+    try {
+      if (action === 'load') await loadItems()
+      else await flushSaves()
+    } finally {
+      setRetrying(null)
+    }
+  }
+
   const scheduleSave = useCallback((id: string, patch: { title?: string; contentMd?: string }) => {
     const prior = pending.current.get(id)
     const previous = prior?.patch
@@ -288,16 +306,33 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
     onOpenInNotes?.(target)
   }
 
+  useLayoutEffect(() => {
+    if (!newNote.current || newNote.current !== focusedNoteId) return
+    newNote.current = null
+    if (view === 'focus' && document.activeElement === document.body) {
+      const editor = panel.current?.querySelector('textarea')
+      editor?.focus({ preventScroll: true })
+      editor?.scrollIntoView?.({ block: 'center', behavior: 'instant' })
+    }
+  }, [focusedNoteId, view])
+
   const handleCreate = async () => {
-    if (!await flushSaves()) return
+    if (createLock.current || loading) return
+    createLock.current = true
+    setCreating(true)
     try {
+      if (!await flushSaves() || !mounted.current) return
       const { link, note } = await taskNoteLinksRepo.createForTask(taskId, taskTitle)
       revision.current++
       setItems(prev => [...prev.filter(item => item.note.id !== note.id), { link, note }])
+      newNote.current = note.id
       setFocusedNoteId(note.id)
       setView('focus')
     } catch {
       toast.push({ variant: 'error', title: t('tasks.notes.createNote'), message: t('tasks.drawer.retryHint') })
+    } finally {
+      createLock.current = false
+      setCreating(false)
     }
   }
 
@@ -339,6 +374,7 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
 
   return (
     <section
+      ref={panel}
       className="task-detail-card task-detail-card--side tdv2-section-enter rounded-[var(--radius-lg)] border border-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-4 shadow-[var(--shadow-card)]"
       style={{ animationDelay: '100ms' }}
     >
@@ -349,13 +385,15 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
             <h2 className="task-detail-title">{t('tasks.notes.title')}</h2>
             {items.length > 0 ? (
               <span className="rounded-full bg-[color:var(--bg-muted)] px-2 py-0.5 text-meta font-bold tabular-nums text-[color:var(--text-secondary)]">
-                {items.length}
+                <AppNumber value={items.length} />
               </span>
             ) : null}
           </div>
         </div>
         <Button
           size="sm"
+          disabled={loading || creating}
+          aria-busy={creating}
           onClick={() => void handleCreate()}
           className="h-8 shrink-0 rounded-full bg-[var(--text-primary)] px-3 text-meta font-semibold text-[var(--bg-elevated)] hover:bg-[var(--cta-bg-hover)]"
         >
@@ -365,24 +403,33 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
       </div>
 
       {copyId && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-label" role="status">
+        <div className="fg-reveal mb-3 flex flex-wrap items-center justify-between gap-2 text-label" role="status">
           <span>{t('tasks.notes.savedCopy')}</span>
           {onOpenInNotes && <Button size="sm" variant="outline" onClick={() => void openInNotes(copyId)}>{t('tasks.notes.openInNotes')}</Button>}
         </div>
       )}
       {loadFailed && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
+        <div className="fg-reveal mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
           <span>{t('tasks.flow.loadFailed')}</span>
-          <Button size="sm" variant="outline" onClick={() => void loadItems()}>{t('error.retry')}</Button>
+          <Button size="sm" variant="outline" disabled={!!retrying} aria-busy={retrying === 'load'} onClick={() => void retry('load')}>
+            {t('error.retry')}
+          </Button>
         </div>
       )}
       {failure && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
+        <div className="fg-reveal mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
           <span>{t(failure)}</span>
-          <Button size="sm" variant="outline" onClick={() => void flushSaves()}>{t('error.retry')}</Button>
+          <Button size="sm" variant="outline" disabled={!!retrying} aria-busy={retrying === 'save'} onClick={() => void retry('save')}>
+            {t('error.retry')}
+          </Button>
         </div>
       )}
-      <div className="mb-3 inline-flex items-center gap-0.5 rounded-full border border-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] bg-[color:var(--bg-muted)] p-0.5">
+      <div
+        role="group"
+        aria-label={t('tasks.notes.title')}
+        className="mb-3 inline-flex max-w-full items-center gap-0.5 rounded-full border border-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] bg-[color:var(--bg-muted)] p-0.5 [--indicator-bg:var(--text-primary)] [--indicator-radius:999px]"
+      >
+        <ActiveIndicator />
         {([
           { key: 'stack', label: t('tasks.notes.viewStack'), Icon: List },
           { key: 'cards', label: t('tasks.notes.viewCards'), Icon: LayoutGrid },
@@ -391,11 +438,13 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
           <button
             key={key}
             type="button"
+            aria-label={label}
+            aria-pressed={view === key}
             onClick={() => setView(key)}
             className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-meta font-semibold transition-all duration-200',
+              'inline-flex min-h-8 min-w-9 items-center justify-center gap-1 rounded-full px-2.5 py-1 text-meta font-semibold transition-colors',
               view === key
-                ? 'bg-[var(--text-primary)] text-[var(--bg-elevated)] shadow-sm'
+                ? 'text-[var(--bg-elevated)]'
                 : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]',
             )}
             title={label}
@@ -479,7 +528,7 @@ const StackView = ({
 }: StackViewProps) => {
   const { t, language } = useI18n()
   return (
-    <div className="space-y-2">
+    <div className="fg-reveal space-y-2">
       {items.map(({ note }) => {
         const expanded = expandedIds.has(note.id)
         const preview = previewOf(note)
@@ -491,6 +540,7 @@ const StackView = ({
             <div className="flex items-start gap-2">
               <button
                 type="button"
+                aria-expanded={expanded}
                 onClick={() => onToggleExpand(note.id)}
                 className="min-w-0 flex-1 text-left"
               >
@@ -515,7 +565,7 @@ const StackView = ({
               />
             </div>
             {expanded ? (
-              <div className="mt-3 space-y-2">
+              <div className="fg-reveal mt-3 space-y-2">
                 <Input
                   value={note.title}
                   onChange={(event) => onChange(note.id, { title: event.target.value })}
@@ -523,6 +573,7 @@ const StackView = ({
                   className="h-8 rounded-[var(--radius-sm)] border-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] bg-[var(--bg-elevated)] text-ui"
                 />
                 <ClickToContinueTextarea
+                  label={note.title || t('tasks.notes.untitled')}
                   value={note.contentMd}
                   onChange={(next) => onChange(note.id, { contentMd: next })}
                   minRows={6}
@@ -548,14 +599,14 @@ type CardsViewProps = {
 const CardsView = ({ items, onOpen, onOpenInNotes, onUnlink, onDelete }: CardsViewProps) => {
   const { t, language } = useI18n()
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <div className="fg-reveal grid grid-cols-1 gap-2 sm:grid-cols-2">
       {items.map(({ note }) => (
         <div
           key={note.id}
-          className="group relative rounded-[var(--radius-md)] border border-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] bg-[color:var(--bg-muted)] p-3 transition-all hover:border-[color-mix(in_srgb,var(--text-primary)_15%,transparent)] hover:shadow-sm"
+          className="group relative min-w-0 rounded-[var(--radius-md)] border border-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] bg-[color:var(--bg-muted)] p-3 transition-all hover:border-[color-mix(in_srgb,var(--text-primary)_15%,transparent)] hover:shadow-sm"
         >
           <button type="button" onClick={() => onOpen(note.id)} className="block w-full text-left">
-            <p className="truncate text-ui font-semibold text-[color:var(--text-primary)]">
+            <p className="truncate pr-7 text-ui font-semibold text-[color:var(--text-primary)]">
               {note.title?.trim() || t('tasks.notes.untitled')}
             </p>
             <p className="mt-1.5 line-clamp-4 text-meta leading-relaxed text-[color:var(--text-secondary)]">
@@ -631,6 +682,8 @@ const FocusView = ({
             <button
               key={note.id}
               type="button"
+              aria-pressed={active?.note.id === note.id}
+              aria-label={note.title || t('tasks.notes.untitled')}
               onClick={() => onSelect(note.id)}
               title={note.title || t('tasks.notes.untitled')}
               className={cn(
@@ -650,7 +703,7 @@ const FocusView = ({
 
         <div className="min-w-0 flex-1">
           {active ? (
-            <div className="flex flex-col gap-2">
+            <div key={active.note.id} className="fg-reveal flex flex-col gap-2">
               <Input
                 value={active.note.title}
                 onChange={(event) => onChange(active.note.id, { title: event.target.value })}
@@ -658,6 +711,7 @@ const FocusView = ({
                 className="h-9 rounded-[var(--radius-sm)] border-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] bg-[var(--bg-elevated)] text-body font-semibold"
               />
               <ClickToContinueTextarea
+                label={active.note.title || t('tasks.notes.untitled')}
                 value={active.note.contentMd}
                 onChange={(next) => onChange(active.note.id, { contentMd: next })}
                 minRows={16}
@@ -679,13 +733,14 @@ const FocusView = ({
 // Wraps a textarea so that clicking the blank space below the content focuses
 // the textarea and moves the caret to the end — same UX as Notion / Bear / Word.
 type ClickToContinueTextareaProps = {
+  label: string
   value: string
   onChange: (next: string) => void
   minRows: number
   fillHeight?: boolean
 }
 
-const ClickToContinueTextarea = ({ value, onChange, minRows, fillHeight }: ClickToContinueTextareaProps) => {
+const ClickToContinueTextarea = ({ label, value, onChange, minRows, fillHeight }: ClickToContinueTextareaProps) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   return (
     <div
@@ -707,6 +762,7 @@ const ClickToContinueTextarea = ({ value, onChange, minRows, fillHeight }: Click
       }}
     >
       <textarea
+        aria-label={label}
         ref={textareaRef}
         value={value}
         onChange={(event) => onChange(event.target.value)}

@@ -53,7 +53,6 @@ import { markDiscoveryNewTargetSeen } from '../../shared/discovery/discoveryNewT
 import { SIDEBAR_DISCOVERY_TARGET_BY_ITEM_ID } from '../../shared/discovery/newTargets'
 
 const PodcastCard = lazy(() => import('../../features/life/cards/PodcastCard'))
-const SidebarDndNav = lazy(() => import('./SidebarDndNav'))
 
 type SidebarProps = {
   collapsed: boolean
@@ -154,8 +153,28 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
   const [mainNav, setMainNav] = useState<HTMLElement | null>(null)
   const [dragNavReady, setDragNavReady] = useState(false)
 
+  // Sorting is optional. Keep navigation and the current editor mounted if
+  // the idle import races a disconnect, and try again after reconnecting.
+  const [DragNav, setDragNav] = useState<typeof import('./SidebarDndNav').default | null>(null)
+  useEffect(() => {
+    if (drawer || !dragNavReady || DragNav) return
+    let cancelled = false
+    const load = () => {
+      void import('./SidebarDndNav').then(({ default: Nav }) => {
+        if (!cancelled) setDragNav(() => Nav)
+      }).catch(() => {
+        // Leave the static links usable even if the browser caches a failed import.
+      })
+    }
+    window.addEventListener('online', load)
+    load()
+    return () => {
+      cancelled = true
+      window.removeEventListener('online', load)
+    }
+  }, [drawer, dragNavReady, DragNav])
+
   // The static list and the lazy sortable list render different DOM nodes.
-  // Capture the outgoing list before React removes it, including during Suspense.
   const savedNav = useRef<{ scrollTop: number; href?: string }>({ scrollTop: 0 })
   const navRef = useCallback((nav: HTMLElement | null) => {
     if (!nav) return
@@ -356,26 +375,14 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
         </button>
       )}
 
-      {dragNavReady && !drawer ? (
-        <Suspense
-          fallback={(
-            <StaticSidebarNav
-              navRef={navRef}
-              items={orderedVisibleItems}
-              collapsed={collapsed}
-              ariaLabel={mainModulesLabel}
-              onRequestDragNav={() => setDragNavReady(true)}
-            />
-          )}
-        >
-          <SidebarDndNav
-            navRef={navRef}
-            items={orderedVisibleItems}
-            collapsed={collapsed}
-            ariaLabel={mainModulesLabel}
-            onOrderChange={handleOrderChange}
-          />
-        </Suspense>
+      {DragNav && !drawer ? (
+        <DragNav
+          navRef={navRef}
+          items={orderedVisibleItems}
+          collapsed={collapsed}
+          ariaLabel={mainModulesLabel}
+          onOrderChange={handleOrderChange}
+        />
       ) : (
         <StaticSidebarNav
           navRef={navRef}
