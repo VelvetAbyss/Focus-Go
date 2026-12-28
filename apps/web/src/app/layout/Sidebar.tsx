@@ -54,6 +54,12 @@ import { SIDEBAR_DISCOVERY_TARGET_BY_ITEM_ID } from '../../shared/discovery/newT
 
 const PodcastCard = lazy(() => import('../../features/life/cards/PodcastCard'))
 
+// Browsers cache failed module loads for the lifetime of the document.
+// Give a reconnect one distinct, Vite-managed entry without reloading the editor.
+const retryDragNav = import.meta.glob<typeof import('./SidebarDndNav')>(
+  './SidebarDndNav.tsx', { query: '?reconnect' },
+)['./SidebarDndNav.tsx']
+
 type SidebarProps = {
   collapsed: boolean
   onToggle: () => void
@@ -159,11 +165,25 @@ const Sidebar = ({ collapsed, onToggle, drawer = false, onOpenSearch }: SidebarP
   useEffect(() => {
     if (drawer || !dragNavReady || DragNav) return
     let cancelled = false
+    let attempted = false
+    let pending = false
+    let reconnected = false
     const load = () => {
-      void import('./SidebarDndNav').then(({ default: Nav }) => {
+      if (!navigator.onLine || cancelled) return
+      if (pending) {
+        reconnected = true
+        return
+      }
+      pending = true
+      const retry = attempted
+      attempted = true
+      const request = retry ? retryDragNav() : import('./SidebarDndNav')
+      void request.then(({ default: Nav }) => {
         if (!cancelled) setDragNav(() => Nav)
       }).catch(() => {
-        // Leave the static links usable even if the browser caches a failed import.
+        pending = false
+        // The online event may arrive just before the failed request settles.
+        if (reconnected && !retry) load()
       })
     }
     window.addEventListener('online', load)

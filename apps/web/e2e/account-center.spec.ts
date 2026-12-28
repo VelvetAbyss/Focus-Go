@@ -29,6 +29,64 @@ const signIn = async (path: string, body: Record<string, string>) => {
   expect(cookie).toBeTruthy()
   return { name: 'better-auth.session_token', value: cookie.split(';')[0].split('=').slice(1).join('='), url: apiBase }
 }
+test('account panels retain keyboard focus through navigation and a failed retry', async ({ browser }) => {
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
+  try {
+    await context.addCookies([await signIn('sign-up/email', {
+      email: `focus-${crypto.randomUUID()}@example.test`, name: 'Focus Test', password: 'fixture-password-123',
+    })])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    await page.goto('http://127.0.0.1:5186/workspace/settings')
+    const menu = page.getByRole('button', { name: 'Open navigation' })
+    await menu.click()
+    await page.locator('.sidebar-user-panel--signed-in').click()
+    const dialog = page.locator('.acct-center-v2')
+    const growth = dialog.getByRole('button', { name: 'Growth review' })
+    const back = dialog.locator('.acct-subpanel-back')
+    await growth.click()
+    await expect(back).toBeFocused()
+    await back.press('Enter')
+    await expect(growth).toBeFocused()
+
+    await dialog.getByRole('button', { name: 'Account settings', exact: true }).click()
+    let offline = true
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    let hold = false
+    await page.route('**/user/account', async route => {
+      if (hold) await pending
+      if (offline) await route.abort('failed')
+      else await route.continue()
+    })
+    const email = dialog.getByRole('button', { name: 'Email & Login' })
+    await email.click()
+    const retry = dialog.locator('.acct-load-error button')
+    await expect(retry).toBeVisible()
+    // Wait for the panel's entrance to settle before comparing screen coordinates.
+    await retry.hover()
+    const initial = await retry.boundingBox()
+    hold = true
+    try {
+      await retry.click()
+      await expect(retry).toHaveAttribute('aria-busy', 'true')
+      await expect(retry).toBeFocused()
+      expect(await retry.boundingBox()).toEqual(initial)
+    } finally {
+      release()
+    }
+    await expect(retry).toHaveAttribute('aria-busy', 'false')
+    await expect(retry).toBeFocused()
+    offline = false
+    await retry.press('Enter')
+    await expect(email).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeFocused()
+  } finally {
+    await context.close()
+  }
+})
+
 test('real profile sync, offline save, password and deletion', async ({ browser }) => {
   const credentials = { email: `account-${crypto.randomUUID()}@example.test`, password: 'original-password-123' }
   const cookieA = await signIn('sign-up/email', { ...credentials, name: 'Account Test' }), cookieB = await signIn('sign-in/email', credentials)

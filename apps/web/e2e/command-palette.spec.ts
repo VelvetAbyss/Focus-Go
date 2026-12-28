@@ -217,12 +217,25 @@ test('Back keeps an unsaved task title available until the failed write is retri
   const url = page.url()
   await page.evaluate(async () => {
     const { tasksRepo } = await import('/src/data/repositories/tasksRepo.ts')
+    const { emitTasksChanged } = await import('/src/features/tasks/taskSync.ts')
     const write = tasksRepo.updateFields
+    const list = tasksRepo.list
     tasksRepo.updateFields = async () => { throw new Error('Local write failed') }
-    window.addEventListener('restore-storage', () => { tasksRepo.updateFields = write }, { once: true })
+    window.addEventListener('refresh-missing-row', () => {
+      tasksRepo.list = async () => []
+      emitTasksChanged('refresh-missing-row')
+    }, { once: true })
+    window.addEventListener('restore-storage', () => {
+      tasksRepo.updateFields = write
+      tasksRepo.list = list
+    }, { once: true })
   })
   await title.fill('Keep these edits')
   const alert = page.locator('.task-detail-save-error')
+  await expect(alert).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('refresh-missing-row')))
+  await expect(page.locator('.task-card-shell')).toHaveCount(0)
+  await expect(title).toHaveValue('Keep these edits')
   await expect(alert).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(url)
