@@ -8,9 +8,13 @@ import type { TaskItem } from './tasks.types'
 const updateMock = vi.fn()
 const updateStatusMock = vi.fn()
 const pushMock = vi.fn()
+const listByTask = vi.fn()
+const updateNote = vi.fn()
+const linkedNote = { id: 'n', title: 'Linked note', contentMd: 'Original', updatedAt: 10 }
 
 vi.mock('../../shared/i18n/useI18n', () => ({
   useI18n: () => ({
+    language: 'en',
     t: (key: string) =>
       ({
         'tasks.drawer.startWithOneTask': 'Start with one task',
@@ -95,7 +99,14 @@ vi.mock('../../data/repositories/tasksRepo', () => ({
 // The notes panel loads its links asynchronously; a real store could resolve after the file's
 // environment is torn down and set state on a dead window (CI caught it).
 vi.mock('../../data/repositories/taskNoteLinksRepo', () => ({
-  taskNoteLinksRepo: { listByTask: async () => [], createForTask: vi.fn(), removeLink: vi.fn() },
+  taskNoteLinksRepo: { listByTask: (id: string) => listByTask(id), createForTask: vi.fn(), removeLink: vi.fn() },
+}))
+
+vi.mock('../../data/repositories/notesRepo', () => ({
+  notesRepo: { update: (...args: unknown[]) => updateNote(...args) },
+}))
+vi.mock('../../shared/ui/AppNumber', () => ({
+  AppNumber: ({ value }: { value: number }) => <span>{value}</span>,
 }))
 
 vi.mock('../../shared/ui/toast/toast', () => ({
@@ -137,6 +148,8 @@ const createdTask: TaskItem = {
 describe('TaskDrawer onboarding mode', () => {
   beforeEach(() => {
     updateMock.mockReset()
+    listByTask.mockReset().mockResolvedValue([])
+    updateNote.mockReset()
     pushMock.mockReset()
   })
 
@@ -169,88 +182,38 @@ describe('TaskDrawer onboarding mode', () => {
     })
   })
 
-  // Skipped: the single inline note textarea was replaced by TaskNotesPanel
-  // (multi-note system). The legacy taskNoteContentMd autosave flow this test
-  // covered no longer has a UI surface in TaskDrawer.
-  it.skip('autosaves the latest note content after rapid edits', async () => {
+  it('autosaves the latest linked note body once after rapid edits', async () => {
+    listByTask.mockResolvedValue([{ note: linkedNote, link: { id: 'task-1:n' } }])
+    updateNote.mockImplementation(async (_id, patch) => ({ ...linkedNote, ...patch }))
+    render(<TaskDrawer open task={createdTask} onClose={vi.fn()} onUpdated={vi.fn()} onDeleted={vi.fn()} />)
+    fireEvent.click(await screen.findByText(linkedNote.title))
+    const editor = screen.getByDisplayValue('Original')
     vi.useFakeTimers()
-    updateMock.mockImplementation(async (task: TaskItem) => ({
-      ...task,
-      updatedAt: task.updatedAt + 1,
-    }))
-
-    render(
-      <TaskDrawer
-        open
-        task={createdTask}
-        onClose={vi.fn()}
-        onUpdated={vi.fn()}
-        onDeleted={vi.fn()}
-      />,
-    )
-
-    const textarea = screen.getByLabelText('任务备注编辑器')
-    fireEvent.change(textarea, { target: { value: 'first' } })
-    fireEvent.change(textarea, { target: { value: 'second' } })
-    fireEvent.change(textarea, { target: { value: 'final note body' } })
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(179)
-    })
+    for (const value of ['first', 'second', 'final note body']) {
+      fireEvent.change(editor, { target: { value } })
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(249) })
+    expect(updateNote).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(updateNote).toHaveBeenCalledTimes(1)
+    expect(updateNote).toHaveBeenCalledWith('n', expect.objectContaining({ contentMd: 'final note body' }))
     expect(updateMock).not.toHaveBeenCalled()
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1)
-    })
-    expect(updateMock).toHaveBeenCalledTimes(1)
-    expect(updateMock.mock.calls[0]?.[0]).toMatchObject({
-      id: createdTask.id,
-      taskNoteContentMd: 'final note body',
-    })
   })
 
-  // Skipped: see preceding skip — same legacy single-note UI removed.
-  it.skip('rehydrates note content when reopening the same task', async () => {
-    const { rerender } = render(
-      <TaskDrawer
-        open
-        task={createdTask}
-        onClose={vi.fn()}
-        onUpdated={vi.fn()}
-        onDeleted={vi.fn()}
-      />,
-    )
-
-    const nextTask = {
-      ...createdTask,
-      taskNoteContentMd: 'persisted note',
-      taskNoteContentJson: {
-        type: 'doc',
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'persisted note' }] }],
-      },
-    }
-
-    rerender(
-      <TaskDrawer
-        open={false}
-        task={null}
-        onClose={vi.fn()}
-        onUpdated={vi.fn()}
-        onDeleted={vi.fn()}
-      />,
-    )
-
-    rerender(
-      <TaskDrawer
-        open
-        task={nextTask}
-        onClose={vi.fn()}
-        onUpdated={vi.fn()}
-        onDeleted={vi.fn()}
-      />,
-    )
-
-    expect(screen.getByLabelText('任务备注编辑器')).toHaveValue('persisted note')
+  it('reads the linked note again when reopening the same task', async () => {
+    const props = { onClose: vi.fn(), onUpdated: vi.fn(), onDeleted: vi.fn() }
+    const link = { id: 'task-1:n' }
+    listByTask.mockResolvedValue([{ link, note: linkedNote }])
+    const { rerender } = render(<TaskDrawer open task={createdTask} {...props} />)
+    fireEvent.click(await screen.findByText(linkedNote.title))
+    expect(screen.getByDisplayValue('Original')).toBeVisible()
+    rerender(<TaskDrawer open={false} task={null} {...props} />)
+    listByTask.mockResolvedValue([{ link, note: { ...linkedNote, contentMd: 'persisted note' } }])
+    rerender(<TaskDrawer open task={createdTask} {...props} />)
+    fireEvent.click(await screen.findByText(linkedNote.title))
+    expect(screen.getByDisplayValue('persisted note')).toBeVisible()
+    expect(screen.queryByDisplayValue('Original')).toBeNull()
+    expect(updateNote).not.toHaveBeenCalled()
   })
 
   it('defaults subtask filter to todo when opening a task', async () => {

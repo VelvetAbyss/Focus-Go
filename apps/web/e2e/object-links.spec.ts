@@ -94,3 +94,36 @@ for (const kind of ['note', 'diary'] as const) {
     await expect(editor).toHaveText('SQaglass')
   })
 }
+
+test('a failed sidebar sorting import leaves the active note editable and links usable', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+  let disconnect!: () => void
+  const gate = new Promise<void>(resolve => { disconnect = resolve })
+  const chunk = /\/SidebarDndNav(?:\.tsx|-[\w-]+\.js)/
+  const requested = page.waitForRequest(chunk)
+  await page.route(chunk, async route => {
+    await gate
+    await route.abort('internetdisconnected')
+  }, { times: 1 })
+  try {
+    await page.goto('/note', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'New note' }).first().click()
+    const editor = page.locator('.note-editor .ProseMirror')
+    await editor.fill('Offline draft')
+    await requested
+    const failed = page.waitForEvent('requestfailed', req => chunk.test(req.url()))
+    disconnect()
+    await failed
+    await editor.press('ControlOrMeta+End')
+    await editor.pressSequentially(' retained')
+    await expect(page.locator('.note-page-column--browser')).toContainText('Offline draft retained')
+    await page.locator('.focus-sidebar__nav a[href="/tasks"]').click()
+    await expect(page.locator('.tasks-page')).toBeVisible()
+    await page.reload()
+    await expect(page.locator('.focus-sidebar__nav [aria-keyshortcuts="Space"]').first()).toBeVisible()
+    await page.locator('.focus-sidebar__nav a[href="/note"]').click()
+    await expect(editor).toContainText('Offline draft retained')
+  } finally {
+    disconnect()
+  }
+})

@@ -115,3 +115,44 @@ test('contact in New York skips New Year, keeps draft local, and supports early 
   await expect.poll(async () => (await read()).reminderAt).toBeUndefined()
   expect((await read()).chasedAt?.length ?? 0).toBe(0)
 })
+
+test('narrow follow-up keeps confirmation available through copy failure, retry and repeat', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.evaluate(async () => {
+    const { tasksRepo } = await import('/src/data/repositories/tasksRepo.ts')
+    for (const title of ['Confirm samples', 'Update schedule', 'Send photos']) {
+      await tasksRepo.add({ title, waitingOn: 'Ana', status: 'waiting', priority: null })
+    }
+    sessionStorage.setItem('deny', '1')
+    localStorage.setItem('tasks_active_tab', 'waiting')
+  })
+  await page.reload()
+  await page.getByText('Follow up together', { exact: true }).click()
+  const panel = page.locator('.follow-panel')
+  const copy = panel.getByRole('button', { name: 'Copy draft' })
+  const log = panel.getByRole('button', { name: 'Log contact for 3' })
+  await panel.getByText('Fold draft').click()
+  await copy.click()
+  await expect(panel.getByRole('alert')).toContainText('manually')
+  await expect.poll(() => panel.locator('textarea').evaluate(el =>
+    el.selectionStart === 0 && el.selectionEnd === el.value.length && !!el.value)).toBe(true)
+
+  await page.evaluate(() => sessionStorage.removeItem('deny'))
+  await copy.click()
+  await copy.click()
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+  await expect(panel.getByRole('status')).toContainText('Copied. No dates changed.')
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await expect(log).toBeInViewport()
+  expect(await log.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+  })).toBe(true)
+  await log.click()
+  await expect(panel).toHaveCount(0)
+  await page.getByText('Undo', { exact: true }).last().click()
+  await expect.poll(() => page.evaluate(async () => {
+    const { tasksRepo } = await import('/src/data/repositories/tasksRepo.ts')
+    return (await tasksRepo.list()).map(task => task.chasedAt?.length ?? 0)
+  })).toEqual([0, 0, 0])
+})

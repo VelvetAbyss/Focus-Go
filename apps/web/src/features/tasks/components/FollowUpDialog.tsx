@@ -1,4 +1,5 @@
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
+import { Check } from 'lucide-react'
 import { useToast } from '../../../shared/ui/toast/toast'
 import { useI18n } from '../../../shared/i18n/useI18n'
 import Dialog from '../../../shared/ui/Dialog'
@@ -60,7 +61,13 @@ export default function FollowUpDialog({
       ),
   )
   const [english, setEnglish] = useState(true)
-  const [error, setError] = useState(false)
+  const [copying, setCopying] = useState(false)
+  const [receipt, setReceipt] = useState<{ text: string; failed: boolean }>()
+  useEffect(() => {
+    if (!receipt || receipt.failed) return
+    const timer = window.setTimeout(() => setReceipt(undefined), 2400)
+    return () => window.clearTimeout(timer)
+  }, [receipt])
   const [busy, setBusy] = useState(false)
   const [folded, setFolded] = useState(false)
   const [collect, setCollect] = useState(true)
@@ -76,15 +83,20 @@ export default function FollowUpDialog({
   const preview = useRef<HTMLTextAreaElement>(null)
   const selected = remaining.filter((task) => chosen.has(task.id))
   const draft = edited ?? followUpDraft(who, selected, english)
+  const copied = receipt?.text === draft && !receipt.failed
   const copy = async () => {
+    if (copying) return
+    setCopying(true)
     try {
       await navigator.clipboard.writeText(draft)
-      setError(false)
-      toast.push({ message: zh ? '已复制，跟进日期未变' : 'Copied. No dates changed.' })
+      setReceipt({ text: draft, failed: false })
     } catch {
-      setError(true)
+      if (preview.current?.value !== draft) return
+      setReceipt({ text: draft, failed: true })
       setFolded(false)
       requestAnimationFrame(() => preview.current?.select())
+    } finally {
+      setCopying(false)
     }
   }
   const record = async (now: number) => {
@@ -214,8 +226,16 @@ export default function FollowUpDialog({
           >
             {folded ? (zh ? '拆信重看' : 'Open draft') : zh ? '折好草稿' : 'Fold draft'}
           </button>
-          <button disabled={busy || !selected.length || !draft.trim()} onClick={() => void copy()}>
-            {zh ? '复制草稿' : 'Copy draft'}
+          <button
+            className="fg-action follow-copy"
+            aria-label={zh ? '复制草稿' : 'Copy draft'}
+            aria-busy={copying}
+            disabled={busy || copying || !selected.length || !draft.trim()}
+            onClick={() => void copy()}
+          >
+            {copied
+              ? <><Check className="fg-check" size={13} aria-hidden />{zh ? '已复制' : 'Copied'}</>
+              : zh ? '复制草稿' : 'Copy draft'}
           </button>
         </div>
         <div className="follow-letter" data-sealed={folded}>
@@ -224,6 +244,7 @@ export default function FollowUpDialog({
             aria-hidden={folded}
             aria-label={zh ? '跟进草稿' : 'Draft'}
             ref={preview}
+            onFocus={() => setCollect(false)}
             rows={7}
             disabled={busy || !selected.length}
             value={selected.length ? draft : ''}
@@ -262,7 +283,7 @@ export default function FollowUpDialog({
             <span className="follow-letter__wax">&amp;</span>
           </button>
         </div>
-        {error && (
+        {receipt?.failed && receipt.text === draft && (
           <p role="alert">
             {zh ? '无法自动复制，已选中文字，请手动复制。' : 'Copy the selected text manually.'}
           </p>
@@ -306,14 +327,20 @@ export default function FollowUpDialog({
             ) : <p role="alert">{zh ? '城市或工时无效，请重新选择。' : 'Invalid city or hours. Choose another option.'}</p>}
             {changed && <p role="alert">{zh ? '时间有变化，请核对后再确认。' : 'Schedule changed. Review before confirming.'}</p>}
           </div>
-          <small>{zh ? '仅复制文字，不会发送。确认已联系后才更新日期和提醒。' : 'Nothing is sent. Only logging contact changes dates and reminders.'}</small>
+          <small className="follow-copy-status">
+            <span className={copied ? 'invisible' : undefined}>
+              {zh ? '仅复制文字，不会发送。确认已联系后才更新日期和提醒。' : 'Nothing is sent. Only logging contact changes dates and reminders.'}
+            </span>
+            <span role="status">{copied && (zh ? '已复制，跟进日期未变' : 'Copied. No dates changed.')}</span>
+          </small>
         </div>
         <div className="task-ops__actions follow-actions">
           <button disabled={busy} onClick={close}>
             {zh ? '关闭' : 'Close'}
           </button>
           <button
-            className="is-primary"
+            className="is-primary fg-action"
+            aria-busy={busy}
             disabled={busy || !selected.length || (!!cityId && !plan)}
             onClick={() => void record(Date.now())}
           >
