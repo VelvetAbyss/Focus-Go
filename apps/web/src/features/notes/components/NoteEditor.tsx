@@ -1,3 +1,4 @@
+import { restoreCopyFocus, type CopyFocus } from '../../../shared/util/restoreEditorFocus'
 import { NoteFind } from '../model/noteMatches'
 import NoteFindBar from './NoteFindBar'
 import type { JSONContent } from '@tiptap/core'
@@ -94,6 +95,7 @@ type NoteEditorProps = {
   returnLabel?: string
   onChange: (next: NoteEditorValue, displayed: Pick<NoteEditorValue, 'title' | 'contentMd' | 'contentJson'>) => void
   onPendingChange?: () => void
+  copyFocus?: RefObject<CopyFocus | null>
   flushRef?: RefObject<(() => void) | null>
   onImagePaste?: (done: Promise<boolean>) => void
   isFullscreen?: boolean
@@ -172,6 +174,7 @@ const NoteEditor = ({
   findText,
   focusFind,
   onCloseFind,
+  copyFocus,
   autoFocus = false,
 }: NoteEditorProps) => {
   const { language, t } = useI18n()
@@ -466,8 +469,9 @@ const NoteEditor = ({
   })
 
   useEffect(() => {
+    if (editor && !readOnly && restoreCopyFocus(copyFocus, noteId, editor)) return
     if (autoFocus && !readOnly && editor) editor.commands.focus('end')
-  }, [autoFocus, readOnly, editor])
+  }, [autoFocus, readOnly, editor, copyFocus, noteId])
 
   useEffect(() => {
     if (!editor) return

@@ -89,6 +89,10 @@ export function CrmWorkspace() {
   }, [exit, returning, location.pathname, location.search])
   const [unchanged, setUnchanged] = useState(false)
   const [failedAction, setFailedAction] = useState('')
+  const listRef = useRef<HTMLElement>(null)
+  const undoRef = useRef<HTMLButtonElement>(null)
+  const archiveRef = useRef<HTMLButtonElement>(null)
+  const restoreUndoFocus = useRef(false)
   const feedbackRef = useRef<HTMLDivElement>(null)
   const [message, setMessage] = useState(''); const [error, setError] = useState(''); const [duplicateId, setDuplicateId] = useState<string>()
   const [checked, setChecked] = useState<string[]>([]); const [undoRows, setUndoRows] = useState<ArchiveVersion[]>([])
@@ -295,10 +299,18 @@ export function CrmWorkspace() {
     const frame = requestAnimationFrame(() => feedbackRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' }))
     return () => cancelAnimationFrame(frame)
   }, [narrow, error, returning])
+  useLayoutEffect(() => {
+    if (busy || !restoreUndoFocus.current) return
+    restoreUndoFocus.current = false
+    if (document.activeElement !== document.body) return
+    const destination = undoRef.current ?? (narrow && selected ? archiveRef.current : listRef.current)
+    destination?.focus({ preventScroll: true })
+  }, [busy, narrow, selected])
   if (loading) return <BrandLoader variant="inline" />
   const feedbackPlacement = () => {
     if (!narrow || importOpen) return 'header'
     if (editor) return error ? 'editor' : 'header'
+    if (!selected) return 'list'
     if (error && selected) {
       if (failedAction === 'activity-' + selected.id) return 'activity'
       if (failedAction === 'note-' + selected.id) return 'notes'
@@ -309,8 +321,11 @@ export function CrmWorkspace() {
   const placement = feedbackPlacement()
   const resultIcon = unchanged ? <Info size={15} /> : <Check className="fg-check" size={15} />
   const undoFailed = !!error && failedAction === 'undo'
-  const undoButton = undoRows.length > 0 && <button type="button" className="fg-action" aria-busy={operation === 'undo'}
-    disabled={busy} onClick={() => void archive(undoRows.map(row => row.id), false, undoRows)}>{t('撤销归档', 'Undo archive')}</button>
+  const undoButton = undoRows.length > 0 && <button ref={undoRef} type="button" className="fg-action" aria-busy={operation === 'undo'}
+    disabled={busy} onClick={event => {
+      restoreUndoFocus.current = event.detail === 0 || document.activeElement === event.currentTarget
+      void archive(undoRows.map(row => row.id), false, undoRows)
+    }}>{t('撤销归档', 'Undo archive')}</button>
   const feedback = <div className="crm-feedback" aria-live="polite" ref={feedbackRef}>
     {message && !undoFailed && (undoRows.length > 0 || error || placement !== 'header') && <span role="status" className="fg-reveal">
       {resultIcon}{message}
@@ -394,8 +409,9 @@ export function CrmWorkspace() {
     </div>
     {placement === 'workspace' && feedback}
     <div hidden={importOpen} className={`crm-workspace ${selected || editor ? 'has-detail' : ''} ${view === 'pipeline' ? 'is-pipeline' : ''}`}>
-      <section className="crm-list-pane" aria-label={t('客户列表', 'Customer list')}>
+      <section ref={listRef} tabIndex={-1} className="crm-list-pane" aria-label={t('客户列表', 'Customer list')}>
         <div className="crm-list-toolbar"><label className="crm-search"><Search size={16} /><input aria-label={t('搜索客户', 'Search customers')} placeholder={t('搜索客户', 'Search')} value={query} onChange={e => { setQuery(e.target.value); setChecked([]) }} /></label><label className="crm-filter"><ListFilter size={15} /><select aria-label={t('筛选客户', 'Filter customers')} value={filter} onChange={e => { setFilter(e.target.value as Filter); setChecked([]) }}>{Object.entries({ all: t('全部客户', 'All customers'), due: t('到期跟进', 'Due follow-ups'), unplanned: t('未安排下一步', 'No next step'), archived: t('已归档', 'Archived') }).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label></div>
+        {placement === 'list' && feedback}
         {checkedVisible.length > 0 && <div className="crm-bulk fg-reveal"><span>{t(`已选 ${checkedVisible.length} 位`, `${checkedVisible.length} selected`)}</span><button className="fg-action" aria-busy={operation === 'archive'} disabled={busy || !!editor} onClick={() => void archive(checkedVisible, filter !== 'archived')}>{filter === 'archived' ? t('恢复所选', 'Restore selected') : t('归档所选', 'Archive selected')}</button><button onClick={() => setChecked([])}>{t('取消选择', 'Clear')}</button></div>}
         {view === 'pipeline' ? <>
           <div className="crm-stage-nav">
@@ -485,7 +501,7 @@ export function CrmWorkspace() {
               const stages = a.kind === 'stage' ? a.body.split(':') as CrmStage[] : []
               return <article key={a.id}><span className="crm-history-icon" aria-hidden="true">{a.kind === 'call' ? <Phone size={13} /> : a.kind === 'email' ? <Mail size={13} /> : a.kind === 'stage' ? <TrendingUp size={13} /> : a.kind === 'followup' ? <CalendarDays size={13} /> : <MessageSquare size={13} />}</span><div className="crm-history-meta"><strong>{activityLabel(a.kind)}{linkedDeal ? ` · ${linkedDeal.title}` : ''}</strong><time dateTime={new Date(a.occurredAt).toISOString()}>{new Date(a.occurredAt).toLocaleString(zh ? 'zh-CN' : 'en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', year: 'numeric' })}</time></div><p>{a.kind === 'stage' && stages.every(s => STAGES.includes(s)) ? `${stageLabel(stages[0], mode, zh)} → ${stageLabel(stages[1], mode, zh)}` : a.body}</p>{a.taskId && <small>{task ? `${isOpenTask(task) ? t('待跟进', 'Open follow-up') : task.status === 'done' ? t('已完成', 'Completed') : t('已取消', 'Dropped')} · ${task.title}` : t('关联任务已移除', 'Linked task was removed')}</small>}</article>
             })}</section>
-            <footer className="crm-customer-footer"><span>{t('建档于', 'Created')} {new Date(selected.createdAt).toLocaleDateString(zh ? 'zh-CN' : 'en')}</span><button disabled={busy} onClick={() => void archive([selected.id], !selected.archivedAt)}>{selected.archivedAt ? <RotateCcw size={14} /> : <Archive size={14} />}{selected.archivedAt ? t('恢复客户', 'Restore customer') : t('归档客户', 'Archive customer')}</button></footer>
+            <footer className="crm-customer-footer"><span>{t('建档于', 'Created')} {new Date(selected.createdAt).toLocaleDateString(zh ? 'zh-CN' : 'en')}</span><button ref={archiveRef} disabled={busy} onClick={() => void archive([selected.id], !selected.archivedAt)}>{selected.archivedAt ? <RotateCcw size={14} /> : <Archive size={14} />}{selected.archivedAt ? t('恢复客户', 'Restore customer') : t('归档客户', 'Archive customer')}</button></footer>
           </div>
         </> : preview ? <div className="crm-detail-empty crm-preview">
           <h2>{t('选择客户查看详情','Select a customer')}</h2>

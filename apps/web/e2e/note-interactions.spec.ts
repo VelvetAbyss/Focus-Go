@@ -340,10 +340,8 @@ test('a stale rich editor keeps the task-panel version and continues editing a s
   expect(copyId).toBeTruthy()
   expect(copyId).not.toBe(noteId)
   await expect(editor).toHaveText('Shared text from editor')
-  await editor.click()
-  await editor.press('ControlOrMeta+End')
-  await editor.press('End')
-  await editor.pressSequentially(' continued')
+  await expect(editor).toBeFocused()
+  await page.keyboard.type(' continued')
   await expect.poll(async () => page.evaluate(async id => {
     const { db } = await import('/src/data/db/index.ts')
     return (await db.notes.get(id!))?.contentMd

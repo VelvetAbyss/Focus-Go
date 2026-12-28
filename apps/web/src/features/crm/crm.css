@@ -275,6 +275,9 @@ body:has(.toast-viewport > .toast) .crm-import :is(.crm-import-choice, .crm-feed
 }
 @media (max-width: 700px) {
   .crm-page { --crm-space: 14px; }
+  /* Keep feedback in the list flow so it cannot mask the filter or search input. */
+  .crm-list-pane > .crm-feedback:not(:empty) { margin: 8px 10px 0; }
+  .crm-list-pane > .crm-feedback > span { margin-bottom: 4px; }
   .crm-page > .crm-feedback:has([role="status"]):not(:has(button)) {
     position: sticky; top: 4px; z-index: 5; height: 0; pointer-events: none;
   }

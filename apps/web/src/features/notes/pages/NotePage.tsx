@@ -1,6 +1,6 @@
 import { notifyEditorCommit } from '../../../shared/navigation/editorCommits'
-import { restoreEditorFocus } from '../../../shared/util/restoreEditorFocus'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { captureCopyFocus, restoreEditorFocus, type CopyFocus } from '../../../shared/util/restoreEditorFocus'
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { buildNoteDetailRoute } from '../../../app/routes/routes'
 import { Button } from '../../../components/ui/button'
@@ -204,6 +204,7 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   const mobileReading = useRef<{ id: string; top: number } | null>(null)
   const restoreReading = useRef<{ id: string; top: number | null; focus: boolean } | null>(null)
   // A freshly created note takes focus so typing starts right away.
+  const copyFocus = useRef<CopyFocus | null>(null)
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null)
   const [sortBy, setSortBy] = useState<NoteSortOption>('edited')
   const [collectionsHidden, setCollectionsHidden] = useState(false)
@@ -525,7 +526,10 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
         latest.backedUp = unsavedNoteEdits.stash({ id: latest.id, at: latest.at, patch: latest.patch })
         return
       }
-      if (mounted.current) notifyEditorCommit({ kind: 'note', record: updated })
+      if (mounted.current) {
+        notifyEditorCommit({ kind: 'note', record: updated, replaces: copied ? pending.id : undefined })
+        if (original && !original.deletedAt) notifyEditorCommit({ kind: 'note', record: original })
+      }
       unsavedNoteEdits.acknowledge(pending)
       localDrafts.current.delete(pending.id)
       setFailedSaves(items => items.some(item => item.id === pending.id)
@@ -534,13 +538,20 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
       if (activeRefresh.current) void refresh()
       if (copied) {
         if (taskSourceRef.current === pending.id) taskSourceRef.current = updated.id
-        setNotes(current => [
-          updated, ...(original && !original.deletedAt ? [original] : []),
-          ...current.filter(note => note.id !== updated.id && note.id !== pending.id),
-        ])
-        if (original?.deletedAt) setTrash(current => [original, ...current.filter(note => note.id !== original.id)])
         const stillEditing = viewing.current === pending.id && !externalNavigation.current
-        notifyRecoveredCopy.current(updated.id, stillEditing)
+        if (stillEditing) {
+          copyFocus.current = captureCopyFocus(editorSurfaceRef.current?.querySelector('.ProseMirror'), updated.id)
+        }
+        // Replace the route and its rows together. Removing a peer-deleted
+        // original first would make the deep-link check clear the new URL.
+        startTransition(() => {
+          setNotes(current => [
+            updated, ...(original && !original.deletedAt ? [original] : []),
+            ...current.filter(note => note.id !== updated.id && note.id !== pending.id),
+          ])
+          if (original?.deletedAt) setTrash(current => [original, ...current.filter(note => note.id !== original.id)])
+          notifyRecoveredCopy.current(updated.id, stillEditing)
+        })
         return
       }
       setNotes((current) => current.map((note) => (note.id === updated.id ? updated : note)))
@@ -1598,6 +1609,7 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
                       onChange={handleUpdateNote}
                       flushRef={flushEditorRef}
                       onImagePaste={handleImagePaste}
+                      copyFocus={copyFocus}
                       autoFocus={!search.trim() && focusNoteId === activeNote.id}
                       onReturn={returnPath ? async () => {
                         if (!await prepareNoteChange()) return

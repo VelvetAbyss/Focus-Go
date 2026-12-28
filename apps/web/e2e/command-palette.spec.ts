@@ -216,6 +216,75 @@ for (const kind of ['note', 'diary'] as const) {
   })
 }
 
+for (const kind of ['note', 'diary'] as const) {
+  for (const removed of [false, true]) {
+    test(`an open search follows a ${kind} conflict after a peer ${removed ? 'deletion' : 'edit'}`, async ({ page }) => {
+      await page.goto('/' + kind)
+      const create = kind === 'note' ? page.getByRole('button', { name: 'New note' }).first() : page.locator('.diary-page__new')
+      await create.click()
+      const editor = page.locator('.ProseMirror')
+      await editor.fill('Lagoon Seed')
+      const read = () => page.evaluate(async type => {
+        const { db } = await import('/src/data/db/index.ts')
+        const rows = await (type === 'note' ? db.notes : db.diaryEntries).toArray()
+        return rows.map(row => ({ id: row.id, text: row.contentMd, removed: !!row.deletedAt }))
+      }, kind)
+      await expect.poll(async () => (await read()).some(row => row.text === 'Lagoon Seed')).toBe(true)
+      const original = (await read()).find(row => row.text === 'Lagoon Seed')!
+      // Commit another edit between the palette snapshot and the debounced local write.
+      await page.evaluate(async ({ kind, removed }) => {
+        const release = new Promise<void>(resolve => window.addEventListener('allow-write', () => resolve(), { once: true }))
+        if (kind === 'note') {
+          const { notesRepo } = await import('/src/data/repositories/notesRepo.ts')
+          const update = notesRepo.update.bind(notesRepo)
+          notesRepo.update = async (id, patch) => {
+            await release
+            notesRepo.update = update
+            if (removed) await notesRepo.softDelete(id)
+            else await update(id, { title: 'Lagoon Peer', contentMd: 'Lagoon Peer' })
+            return update(id, patch)
+          }
+        } else {
+          const { diaryRepo } = await import('/src/data/repositories/diaryRepo.ts')
+          const update = diaryRepo.update.bind(diaryRepo)
+          diaryRepo.update = async (entry, guard) => {
+            await release
+            diaryRepo.update = update
+            if (removed) await diaryRepo.softDeleteById(entry.id)
+            else await update({ ...entry, contentMd: 'Lagoon Peer', contentJson: null })
+            return update(entry, guard)
+          }
+        }
+      }, { kind, removed })
+      await editor.fill('Lagoon Mine')
+      await page.keyboard.press('End')
+      await page.keyboard.press('ArrowLeft')
+      await page.keyboard.press('Shift+ArrowLeft')
+      await page.keyboard.press('ControlOrMeta+k')
+      const input = page.locator('.command-palette input')
+      await input.fill('Lagoon')
+      const results = page.locator(`.command-palette [data-value^="${kind}:"]`)
+      await expect(results).toContainText('Lagoon Seed')
+      await page.evaluate(() => window.dispatchEvent(new Event('allow-write')))
+      await expect(results.filter({ hasText: 'Lagoon Mine' })).toHaveCount(1)
+      await expect(results.filter({ hasText: 'Lagoon Mine' })).toContainText('Saved copy')
+      await expect(results.filter({ hasText: 'Lagoon Peer' })).toHaveCount(removed ? 0 : 1)
+      await expect(results.filter({ hasText: 'Lagoon Seed' })).toHaveCount(0)
+      await expect(input).toBeFocused()
+      await expect.poll(() => new URL(page.url()).searchParams.get(kind === 'note' ? 'note' : 'entry'))
+        .toBe((await read()).find(row => row.text === 'Lagoon Mine')!.id)
+      await page.keyboard.press('Escape')
+      await expect(editor).toBeFocused()
+      await page.keyboard.type('X')
+      await expect(editor).toHaveText('Lagoon MiXe')
+      await expect.poll(async () => (await read()).some(row => row.text === 'Lagoon MiXe')).toBe(true)
+      const stored = await read()
+      expect(stored).toHaveLength(2)
+      expect(stored.find(row => row.id === original.id)).toMatchObject(removed ? { removed: true } : { text: 'Lagoon Peer' })
+    })
+  }
+}
+
 test('partial results allow retry without losing the search or offering a duplicate task', async ({ page }) => {
   await page.evaluate(async () => {
     const { tasksRepo } = await import('/src/data/repositories/tasksRepo.ts')

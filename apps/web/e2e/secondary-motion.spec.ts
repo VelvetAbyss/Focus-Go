@@ -501,6 +501,31 @@ test('CRM ignores a late CSV read after closing and reopening import', async ({ 
   await expect(panel.locator('input[type=file]')).toBeFocused()
 })
 
+test('CRM keyboard undo keeps the mobile toolbar visible and returns focus to the list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await install(page, 'crm')
+  await page.goto('/crm')
+  await page.getByRole('button', { name: 'Import / export' }).click()
+  await page.locator('.crm-import input[type=file]').setInputFiles({
+    name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from('mode,name\nb2b,Orchid'),
+  })
+  await page.getByRole('button', { name: 'Import customers' }).click()
+  await expect(page.locator('.crm-import [role=status]')).toContainText('Imported 1')
+  await page.getByRole('button', { name: 'Close import/export' }).click()
+  await page.locator('.crm-view-nav > button').nth(1).click()
+  await page.getByRole('checkbox', { name: 'Select Orchid' }).click()
+  await page.getByRole('button', { name: 'Archive selected' }).click()
+  await page.getByRole('button', { name: 'Undo archive' }).press('Enter')
+  await expect(page.locator('.crm-list-pane')).toBeFocused()
+  const notice = page.getByText('Restored 1.')
+  await expect(notice).toBeInViewport()
+  const toolbar = page.locator('.crm-list-toolbar')
+  const box = (await toolbar.boundingBox())!
+  await expect.poll(async () => (await notice.boundingBox())?.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.crm-search input')).toBeFocused()
+})
+
 test('CRM blocks duplicate submission and keeps the draft when a delayed write fails', async ({ page }) => {
   await install(page, 'crm')
   await page.goto('/crm')
