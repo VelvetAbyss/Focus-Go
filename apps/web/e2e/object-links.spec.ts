@@ -56,3 +56,41 @@ test('note links restore the selected editor through history and refresh', async
   await page.reload()
   await expect(editor).toContainText('Second linked note')
 })
+
+for (const kind of ['note', 'diary'] as const) {
+  test(`returning to the same ${kind} through search preserves the caret and selection`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    await page.goto('/' + kind)
+    const create = kind === 'note'
+      ? page.getByRole('button', { name: 'New note' }).first()
+      : page.locator('.diary-page__new')
+    await create.click()
+    const editor = page.locator('.ProseMirror')
+    await editor.fill('Seaglass')
+    const preview = kind === 'note' ? '.note-page-column--browser' : '.diary-page__timeline-preview'
+    await expect(page.locator(preview).first()).toContainText('Seaglass')
+    const url = page.url()
+    const find = async () => {
+      await page.keyboard.press('ControlOrMeta+k')
+      await page.locator('.command-palette input').fill('Seaglass')
+      const result = page.locator(`.command-palette [data-value^="${kind}:"]`)
+      await expect(result).toBeVisible()
+      return result
+    }
+    await editor.locator('p').first().click()
+    await page.keyboard.press('ControlOrMeta+ArrowLeft')
+    await page.keyboard.press('ArrowRight')
+    await (await find()).click()
+    await expect(editor).toBeFocused()
+    await page.keyboard.press('Shift+ArrowRight')
+    await find()
+    await page.keyboard.press('Escape')
+    await expect(editor).toBeFocused()
+    await page.keyboard.type('Q')
+    await expect(editor).toHaveText('SQaglass')
+    await expect(page).toHaveURL(url)
+    await expect(page.locator(preview).first()).toContainText('SQaglass')
+    await page.reload()
+    await expect(editor).toHaveText('SQaglass')
+  })
+}

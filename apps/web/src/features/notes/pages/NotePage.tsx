@@ -1,3 +1,4 @@
+import { restoreEditorFocus } from '../../../shared/util/restoreEditorFocus'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { buildNoteDetailRoute } from '../../../app/routes/routes'
@@ -620,10 +621,13 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
   useOpenRequest('note', !isInitialLoading, (id) => {
     if (!notes.some((note) => note.id === id)) return
     setMobilePane('editor')
-    setFocusNoteId(id)
-    // Also handles opening the note that was already selected: its editor stays
-    // mounted, so changing the autoFocus prop alone may not refocus it.
-    window.requestAnimationFrame(() => editorSurfaceRef.current?.querySelector<HTMLElement>('.ProseMirror')?.focus())
+    const current = editorSurfaceRef.current?.querySelector<HTMLElement>('.ProseMirror')
+    if (current && id === selectedNoteId) {
+      // Re-selecting an open document must not trigger the new-note autofocus at its end.
+      window.requestAnimationFrame(() => restoreEditorFocus(current))
+    } else {
+      setFocusNoteId(id)
+    }
   })
 
   // A reload or quit inside the save debounce would drop the last edits. While the page
