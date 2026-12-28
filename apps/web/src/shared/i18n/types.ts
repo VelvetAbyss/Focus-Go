@@ -1889,6 +1889,7 @@ export type TranslationKey =
   | 'salary.settings.errorSalary'
   | 'salary.settings.errorHours'
   | 'salary.settings.errorLunch'
+  | 'salary.saveFailed'
   | 'salary.settings.errorDays'
   | 'salary.setup.title'
   | 'salary.setup.earned'

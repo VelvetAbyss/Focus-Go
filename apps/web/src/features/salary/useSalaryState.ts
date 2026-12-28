@@ -1,3 +1,5 @@
+import { useToast } from '../../shared/ui/toast/toast'
+import { useI18n } from '../../shared/i18n/useI18n'
 import { useSyncExternalStore } from 'react'
 import { syncedPreferencesRepo, SYNCED_PREFERENCES_UPDATED_EVENT } from '../../data/repositories/syncedPreferencesRepo'
 import { EMPTY_SALARY_STATE, readSalaryState, SALARY_STORAGE_KEY, writeSalaryState, type SalaryState } from './salaryStorage'
@@ -50,9 +52,27 @@ const subscribe = (listener: () => void) => {
 export const useSalaryState = () => useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_SALARY_STATE)
 
 export const updateSalaryState = (update: (current: SalaryState) => SalaryState) => {
-  writeSalaryState(update(getSnapshot()))
+  const current = getSnapshot()
+  const next = update(current)
+  if (next === current) return true
+  if (!writeSalaryState(next)) return false
   notify()
-  void syncedPreferencesRepo.persistFromLocal()
+  void syncedPreferencesRepo.persistFromLocal().catch(() => {
+    console.warn('Could not queue locally saved salary preferences for sync')
+  })
+  return true
+}
+
+// A second failed attempt replaces the previous notice. A retry clears it immediately.
+export const useSalarySaveFeedback = () => {
+  const toast = useToast()
+  const { t } = useI18n()
+  return (saved: boolean) => {
+    const replaceKey = 'salary-storage'
+    if (saved) toast.dismissByKey?.(replaceKey)
+    else toast.push({ replaceKey, variant: 'error', message: t('salary.saveFailed') })
+    return saved
+  }
 }
 
 export const newSalaryId = () =>

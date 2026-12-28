@@ -9,7 +9,7 @@ import { currencyToSymbol } from '../../../lib/currency'
 import { earnedBetween, paidMinutesPerDay, priceInWorkTime } from '../salaryModel'
 import { formatMoney, formatWorkDuration, localeOf } from '../salaryFormat'
 import { MAX_WISHES } from '../salaryStorage'
-import { newSalaryId, updateSalaryState, useSalaryState } from '../useSalaryState'
+import { newSalaryId, updateSalaryState, useSalarySaveFeedback, useSalaryState } from '../useSalaryState'
 import { useWorkingSalarySettings } from '../cnHolidays'
 import { useSettingsDialog } from '../useSettingsDialog'
 import { DurationFigure, SalarySettingsButton, SalarySetup } from '../SalaryParts'
@@ -81,6 +81,7 @@ const PriceGrid = ({ hours, hoursPerDay }: { hours: number | null; hoursPerDay: 
  */
 const WorkTimePriceCard = () => {
   const { t, language } = useI18n()
+  const reportSave = useSalarySaveFeedback()
   const { defaultCurrency } = usePreferences()
   const { settings: savedSettings, wishlist } = useSalaryState()
   const symbol = currencyToSymbol(savedSettings?.currency ?? defaultCurrency)
@@ -102,14 +103,16 @@ const WorkTimePriceCard = () => {
     event.preventDefault()
     if (!price) return
     const wish = createWish(name.trim() || t('salary.price.untitled'), price)
-    updateSalaryState((current) => ({ ...current, wishlist: [wish, ...current.wishlist].slice(0, MAX_WISHES) }))
+    const saved = updateSalaryState((current) => ({ ...current, wishlist: [wish, ...current.wishlist].slice(0, MAX_WISHES) }))
+    if (!reportSave(saved)) return
     setName('')
     setPriceText('')
     setNow(wish.addedAt)
   }
 
-  const removeWish = (id: string) =>
-    updateSalaryState((current) => ({ ...current, wishlist: current.wishlist.filter((item) => item.id !== id) }))
+  const removeWish = (id: string) => {
+    reportSave(updateSalaryState((current) => ({ ...current, wishlist: current.wishlist.filter((item) => item.id !== id) })))
+  }
 
   useWidgetSummary({ value: cost ? formatWorkDuration(cost.seconds, t) : wishlist.length ? String(wishlist.length) : '', detail: name || t(wishlist.length ? 'salary.price.wishlist' : 'salary.price.hint'), items: wishlist.slice(0, 3).map(wish => `${wish.name} · ${formatMoney(wish.price, symbol, language)}`) })
 
@@ -183,7 +186,7 @@ const WorkTimePriceCard = () => {
                   const fraction = Math.min(1, earnedBetween(settings, wish.addedAt, now) / wish.price)
                   const covered = fraction >= 1
                   return (
-                    <li key={wish.id} className="salary-wish" data-covered={covered}>
+                    <li key={wish.id} className="salary-wish fg-reveal" data-covered={covered}>
                       <div className="salary-wish__head">
                         <span className="salary-wish__name">{wish.name}</span>
                         <span className="salary-row-end">

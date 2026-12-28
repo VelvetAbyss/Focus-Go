@@ -15,7 +15,10 @@ export const nextTasks = (id: string, activities: CrmActivity[], tasks: TaskItem
   const linked = new Set(activities.filter(a => a.customerId === id && a.taskId).map(a => a.taskId))
   return tasks.filter(t => linked.has(t.id) && isOpenTask(t)).sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || a.createdAt - b.createdAt)
 }
-export const matchesCustomer = (c: CrmCustomer, query: string) => [c.name, c.email, c.phone, c.source, c.owner, c.industry, c.needs, ...c.tags, ...c.contacts.flatMap(p => [p.name, p.email, p.phone, p.role])].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+export const customerSearchBody = (c: CrmCustomer) =>
+  [c.email, c.phone, c.source, c.owner, c.industry, c.needs, ...c.tags, ...c.contacts.flatMap(p => [p.name, p.email, p.phone, p.role])].filter(Boolean).join(' ')
+export const matchesCustomer = (c: CrmCustomer, query: string) =>
+  `${c.name} ${customerSearchBody(c)}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
 export const totalsByCurrency = (deals: CrmDeal[]) => deals.reduce<Record<string, number>>((totals, deal) => {
   totals[deal.currency] = (totals[deal.currency] ?? 0) + deal.amount
   return totals

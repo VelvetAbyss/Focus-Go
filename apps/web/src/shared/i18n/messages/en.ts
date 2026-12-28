@@ -1892,6 +1892,7 @@ export const enMessages: TranslationMessages = {
   'salary.settings.errorSalary': 'Enter a monthly pay above 0',
   'salary.settings.errorHours': 'The end must be after the start',
   'salary.settings.errorLunch': 'Lunch must end after it starts',
+  'salary.saveFailed': 'Could not save on this device. Check browser storage space and permissions, then try again.',
   'salary.settings.errorDays': 'Pick at least one day',
   'salary.setup.title': 'Start with your pay and hours',
   'salary.setup.earned': 'Then you can watch today\'s pay add up.',

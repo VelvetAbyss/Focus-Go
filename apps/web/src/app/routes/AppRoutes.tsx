@@ -1,7 +1,9 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { EditorExitContext } from '../../shared/navigation/useEditorExit'
+import { takeOpenRequest } from '../../shared/navigation/openRequest'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLabs } from '../../features/labs/LabsContext'
 import type { SymbolicModule } from '../../features/symbolic/types'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { LEGACY_ROUTES, ROUTES } from './routes'
 import BrandLoader from '../../shared/ui/loading/BrandLoader'
 import ErrorBoundary from '../../shared/ui/ErrorBoundary'
@@ -58,9 +60,30 @@ const AppRoutes = () => {
     return () => window.removeEventListener('beforeunload', confirmLeave)
   }, [savingEditor])
   const pendingRoute = requested.pathname !== location.pathname || requested.search !== location.search
+  const navigate = useNavigate()
+  const navigationType = useNavigationType()
+  const heldIndex = useRef<number | undefined>(undefined)
+  const onSaving = useCallback((busy: boolean) => {
+    if (busy) heldIndex.current = window.history.state?.idx
+    setSavingEditor(busy ? location : null)
+  }, [location])
   const savingProps = {
     requestedKey: pendingRoute ? requested.key : undefined,
-    onSaving: (busy: boolean) => setSavingEditor(busy ? location : null),
+    onSaving,
+  }
+  const exit = {
+    ...savingProps,
+    stay: () => {
+      if (!pendingRoute) return
+      if (requested.pathname === ROUTES.NOTE) takeOpenRequest('note')
+      if (requested.pathname === ROUTES.TASKS) takeOpenRequest('task')
+      // Return to the existing history entry, including after Forward or a multi-step Back.
+      const index = window.history.state?.idx
+      if (typeof index === 'number' && heldIndex.current !== undefined && heldIndex.current !== index) {
+        navigate(heldIndex.current - index)
+      } else if (navigationType === 'PUSH') navigate(-1)
+      else navigate(location, { replace: navigationType === 'REPLACE', state: location.state })
+    },
   }
   // The legal documents are panels of the same settings picker. Keep its focus and scroll.
   const routeKey = location.pathname.startsWith(ROUTES.SETTINGS + '/') ? ROUTES.SETTINGS : location.pathname
@@ -74,7 +97,7 @@ const AppRoutes = () => {
         <Route path={ROUTES.TIMELINE} element={<Suspense fallback={<RouteFallback />}><TimelinePage /></Suspense>} />
         <Route path={ROUTES.PROJECTS} element={<Suspense fallback={<RouteFallback />}><ProjectsPage /></Suspense>} />
         <Route path={ROUTES.PROJECT_DETAIL} element={<Suspense fallback={<RouteFallback />}><ProjectDetailPage /></Suspense>} />
-        <Route path={ROUTES.TASKS} element={<Suspense fallback={<RouteFallback />}><TasksPage /></Suspense>} />
+        <Route path={ROUTES.TASKS} element={<Suspense fallback={<RouteFallback />}><EditorExitContext.Provider value={exit}><TasksPage /></EditorExitContext.Provider></Suspense>} />
         <Route path={ROUTES.NOTE} element={<Suspense fallback={<RouteFallback />}><NotePage {...savingProps} /></Suspense>} />
         <Route path={ROUTES.CALENDAR} element={<Suspense fallback={<RouteFallback />}><CalendarPage /></Suspense>} />
         <Route path={ROUTES.TRIPS} element={<Suspense fallback={<RouteFallback />}><TripsPage /></Suspense>} />
@@ -88,7 +111,7 @@ const AppRoutes = () => {
         <Route path={ROUTES.TAROT} element={<InstalledSymbolicRoute feature="tarot"><TarotPage /></InstalledSymbolicRoute>} />
         <Route path={ROUTES.TRANSLATION} element={<Suspense fallback={<RouteFallback />}><TranslationPage /></Suspense>} />
         <Route path={ROUTES.CURRENCY_EXCHANGE} element={<Suspense fallback={<RouteFallback />}><CurrencyExchangePage /></Suspense>} />
-        <Route path={ROUTES.CRM} element={<Suspense fallback={<RouteFallback />}><CrmPage /></Suspense>} />
+        <Route path={ROUTES.CRM} element={<Suspense fallback={<RouteFallback />}><EditorExitContext.Provider value={exit}><CrmPage /></EditorExitContext.Provider></Suspense>} />
         <Route path={ROUTES.LABS} element={<Suspense fallback={<RouteFallback />}><LabsPage /></Suspense>} />
         <Route path={ROUTES.SUPPORT} element={<Suspense fallback={<RouteFallback />}><SupportPage /></Suspense>} />
         <Route path={ROUTES.MEMBERSHIP} element={<Navigate to={ROUTES.DASHBOARD} replace />} />

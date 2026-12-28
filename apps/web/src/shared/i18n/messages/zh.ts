@@ -1892,6 +1892,7 @@ export const zhMessages: TranslationMessages = {
   'salary.settings.errorSalary': '填一个大于 0 的月薪',
   'salary.settings.errorHours': '下班要晚于上班',
   'salary.settings.errorLunch': '午休结束要晚于开始',
+  'salary.saveFailed': '本机保存失败，请检查浏览器存储空间和权限后重试。',
   'salary.settings.errorDays': '至少选一天',
   'salary.setup.title': '先填月薪和作息',
   'salary.setup.earned': '填好后，今天已计薪的数字会一点点往上涨。',

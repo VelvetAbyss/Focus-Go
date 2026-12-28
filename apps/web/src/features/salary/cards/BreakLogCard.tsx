@@ -1,3 +1,4 @@
+import { BreakClock } from '../BreakClock'
 import { formatClock } from '../salaryFormat'
 import { useWidgetSummary } from '../../dashboard/widgetPresentation'
 import { useMemo, useState } from 'react'
@@ -10,7 +11,7 @@ import { currencyToSymbol } from '../../../lib/currency'
 import { earnedBetween, startOfLocalDay, startOfLocalWeek, type SalarySettings } from '../salaryModel'
 import { formatMoney, formatTimeOfDay, formatWorkDuration } from '../salaryFormat'
 import type { BreakSession } from '../salaryStorage'
-import { startBreak, stopBreak, updateSalaryState, useSalaryState } from '../useSalaryState'
+import { startBreak, stopBreak, updateSalaryState, useSalarySaveFeedback, useSalaryState } from '../useSalaryState'
 import { useWorkingSalarySettings } from '../cnHolidays'
 import { useSettingsDialog } from '../useSettingsDialog'
 import { DurationFigure, SalarySettingsButton } from '../SalaryParts'
@@ -57,6 +58,7 @@ const paidDuring = (settings: SalarySettings | null, spans: Array<[number, numbe
  */
 const BreakLogCard = () => {
   const { t, language } = useI18n()
+  const reportSave = useSalarySaveFeedback()
   const { defaultCurrency } = usePreferences()
   const { settings: savedSettings, breaks, activeBreakStartAt } = useSalaryState()
   const symbol = currencyToSymbol(savedSettings?.currency ?? defaultCurrency)
@@ -76,20 +78,18 @@ const BreakLogCard = () => {
   const start = () => {
     const startedAt = Date.now()
     setNow(startedAt)
-    startBreak(startedAt)
+    reportSave(startBreak(startedAt))
   }
 
   const stop = () => {
     const endedAt = Date.now()
     setNow(endedAt)
-    stopBreak(endedAt)
+    reportSave(stopBreak(endedAt))
   }
 
-  const remove = (id: string) =>
-    updateSalaryState((current) => ({
-      ...current,
-      breaks: current.breaks.filter((item) => item.id !== id),
-    }))
+  const remove = (id: string) => {
+    reportSave(updateSalaryState((current) => ({ ...current, breaks: current.breaks.filter((item) => item.id !== id) })))
+  }
 
   const running = activeBreakStartAt !== null
   const runningPay = running ? paidDuring(settings, [[activeBreakStartAt, now]]) : null
@@ -117,8 +117,8 @@ const BreakLogCard = () => {
             {running ? (
               <>
                 <p className="salary-label salary-label--pen">{t('salary.breaks.running')}</p>
-                <p className="salary-breaks__clock" role="timer">
-                  {formatStopwatch(now - activeBreakStartAt)}
+                <p className="salary-breaks__clock fg-reveal" role="timer" aria-label={formatStopwatch(now - activeBreakStartAt)}>
+                  <BreakClock elapsed={now - activeBreakStartAt} />
                 </p>
                 <p className="salary-meta">
                   {runningPay !== null
@@ -161,7 +161,7 @@ const BreakLogCard = () => {
             {todaysBreaks.map((item) => {
               const pay = settings ? earnedBetween(settings, item.startAt, item.endAt) : null
               return (
-                <li key={item.id} className="salary-break-row">
+                <li key={item.id} className="salary-break-row fg-reveal">
                   <span className="salary-break-row__time">
                     {formatTimeOfDay(item.startAt)}–{formatTimeOfDay(item.endAt)}
                   </span>

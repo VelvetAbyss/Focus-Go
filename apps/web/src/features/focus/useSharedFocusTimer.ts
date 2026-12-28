@@ -173,6 +173,7 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
   const pendingDuration = useSyncExternalStore(subscribe, pendingMinutes, pendingMinutes)
   const sessionIdRef = useRef<string | null>(null)
   const revisionRef = useRef(0)
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [snapshot, setSnapshot] = useState<FocusTimerSnapshot>(() => ({
     status: 'idle',
     durationMinutes: clampDuration(defaultDurationMinutes),
@@ -189,6 +190,7 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
     revisionRef.current += 1
     snapshotRef.current = next
     setSnapshot(next)
+    setLoadState('ready')
     showInTray(next)
   }, [])
 
@@ -210,10 +212,15 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
     const revision = ++revisionRef.current
     const sessionId = sessionIdRef.current ?? getOrCreateSessionId()
     sessionIdRef.current = sessionId
-    const settings = await focusRepo.get()
-    if (revision !== revisionRef.current) return
-    // This tab's idle view and derived seconds must never replace another tab's timer.
-    applySnapshot(normalizeSnapshot(settings?.timer, settings?.focusMinutes ?? defaultDurationMinutes, sessionId, Date.now()))
+    setLoadState(current => current === 'failed' ? 'loading' : current)
+    try {
+      const settings = await focusRepo.get()
+      if (revision !== revisionRef.current) return
+      // This tab's idle view and derived seconds must never replace another tab's timer.
+      applySnapshot(normalizeSnapshot(settings?.timer, settings?.focusMinutes ?? defaultDurationMinutes, sessionId, Date.now()))
+    } catch {
+      if (revision === revisionRef.current) setLoadState('failed')
+    }
   }, [applySnapshot, defaultDurationMinutes])
 
   const completeIfNeeded = useCallback(async () => {
@@ -422,6 +429,7 @@ export const useSharedFocusTimer = ({ defaultDurationMinutes }: UseSharedFocusTi
 
   return {
     state,
+    loadState,
     start,
     startForTask,
     pause,

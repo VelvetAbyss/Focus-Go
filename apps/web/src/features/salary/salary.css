@@ -218,53 +218,39 @@
   box-shadow: var(--segmented-thumb-shadow) !important;
 }
 
-/* Hover swaps a row's trailing value for its remove button, in place. */
+/* Keep the value legible and the remove button reachable without hover. */
 .salary-row-end {
-  position: relative;
-  display: inline-grid;
-  justify-items: end;
+  display: inline-flex;
   align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .salary-row-remove {
-  position: absolute;
-  top: 50%;
-  right: -3px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-top: -11px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-3);
   cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--motion-duration-fast) var(--ease-standard);
+  transition: color var(--motion-duration-fast) var(--ease-standard),
+              background-color var(--motion-duration-fast) var(--ease-standard);
 }
 
-.salary-row-end > :first-child {
-  transition: opacity var(--motion-duration-fast) var(--ease-standard);
-}
-
-li:hover .salary-row-remove,
+.salary-row-remove:hover,
 .salary-row-remove:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-li:hover .salary-row-end > :first-child,
-.salary-row-end:focus-within > :first-child {
-  opacity: 0;
-}
-
-.salary-row-remove:hover {
   background: var(--paper-sunken);
   color: var(--ink-1);
+}
+
+@media (hover: none), (max-width: 700px) {
+  .salary-row-remove, .salary-icon-btn { min-width: 44px; min-height: 44px; }
 }
 
 /* A duration with set-type numerals and small sans units. */
@@ -638,10 +624,11 @@ li:hover .salary-row-end > :first-child,
 
 .salary-break-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(45%);
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 5px 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-ui);
   color: var(--ink-1);
   font-variant-numeric: tabular-nums;

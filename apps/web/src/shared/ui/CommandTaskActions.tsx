@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n/useI18n'
 import { useAuthGate } from '../../features/auth/AuthGateContext'
-import { useSharedFocusTimer } from '../../features/focus/useSharedFocusTimer'
+import type { useSharedFocusTimer } from '../../features/focus/useSharedFocusTimer'
 import { setFocusTaskId } from '../../features/focus/focusTask'
 import { tasksRepo } from '../../data/repositories/tasksRepo'
 import { getTaskDateRange } from '../../features/tasks/domain/taskRules'
@@ -13,12 +13,16 @@ import './commandTaskActions.css'
 
 type TaskAction = 'focus' | 'done' | 'move'
 
-export default function CommandTaskActions({ task, close }: { task: TaskItem; close: () => void }) {
+export default function CommandTaskActions({ task, close, timer }: {
+  task: TaskItem
+  close: () => void
+  timer: ReturnType<typeof useSharedFocusTimer>
+}) {
   const { language, t } = useI18n()
   const zh = language === 'zh'
   const { requireAuth } = useAuthGate()
   const toast = useToast()
-  const { state, startForTask } = useSharedFocusTimer({ defaultDurationMinutes: 25 })
+  const { state, startForTask } = timer
   const [date, setDate] = useState<string>()
   const [busy, setBusy] = useState<TaskAction | null>(null)
   const mounted = useRef(false)
@@ -37,7 +41,7 @@ export default function CommandTaskActions({ task, close }: { task: TaskItem; cl
   }, [editing])
   const pending = useRef(false)
   const from = task.dueDate ?? getTaskDateRange(task)?.startDate
-  const locked = state.running || state.status === 'paused' || state.starting
+  const locked = timer.loadState !== 'ready' || state.running || state.status === 'paused' || state.starting
   const execute = (op: TaskAction) =>
     requireAuth(() => {
       if (pending.current) return
