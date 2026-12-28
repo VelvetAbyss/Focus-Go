@@ -51,9 +51,9 @@ export default function TaskWorkspace({ view, onViewChange }: { view: TaskWorksp
     const [taskResult,projectResult,sessionResult]=results
     if(taskResult.status==='rejected'||projectResult.status==='rejected') {setLoadFailed(true);setLoaded(true);return}
     setTasks(taskResult.value);setProjects(projectResult.value);setLoadFailed(false);setLoaded(true)
-    setActiveTask(prev=>prev?taskResult.value.find(task=>task.id===prev.id)??null:null)
     setSessionsAvailable(sessionResult.status==='fulfilled')
     if(sessionResult.status==='fulfilled') setSessions(sessionResult.value)
+    return taskResult.value
   },[])
   useEffect(()=> {const generations=reloadToken;void load();const unsubscribe=subscribeTasksChanged(()=>void load());const refresh=()=>{setNow(Date.now());void load()};window.addEventListener('focus:timer-updated',refresh);window.addEventListener('focus',refresh);return()=>{unsubscribe();window.removeEventListener('focus:timer-updated',refresh);window.removeEventListener('focus',refresh);generations.current++}},[load])
   useSyncDataRefresh(load,['tasks','projects','focusSessions'])

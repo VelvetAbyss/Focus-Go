@@ -194,9 +194,11 @@ const TasksBoard = ({
     setTasks(items)
     setProjects(projectItems)
     setTasksLoaded(true)
-    setActiveTask((prev) => (prev ? items.find((item) => item.id === prev.id) ?? null : prev))
+    // Routed drawers must finish saving before a missing row can close them.
+    if (!useTaskLink) setActiveTask((prev) => (prev ? items.find((item) => item.id === prev.id) ?? null : prev))
     setDeleteTarget((prev) => (prev ? items.find((item) => item.id === prev.id) ?? null : prev))
-  }, [])
+    return items
+  }, [useTaskLink])
 
   useSyncDataRefresh(loadTasks, ['tasks', 'projects'])
 

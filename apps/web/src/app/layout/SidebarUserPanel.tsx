@@ -2,7 +2,7 @@ import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { formatPickedDate } from '../../shared/ui/datePicker/dateLocale'
 import { parseDateKeyToLocalDate } from '../../shared/ui/datePicker/dateKey'
 import { PolicyNotice } from '../../shared/legal/PolicyNotice'
-import { lazy, Suspense, useState, useEffect, useRef, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
   User, LogOut, Crown, X, Timer, FileText, ArrowRight,
@@ -396,12 +396,34 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
   const modalRef = useRef<HTMLDivElement>(null)
   const close = () => { if (!profileDirty || window.confirm(copy('unsaved'))) onClose() }
   const changePanel = (panel: ActivePanel) => { if (!profileDirty || window.confirm(copy('unsaved'))) { setProfileDirty(false); setActivePanel(panel) } }
+  const returnEntry = useRef<string | null>(null)
+  const entry = (panel: NonNullable<ActivePanel>, key: string = panel) => ({
+    'data-account-entry': key,
+    onClick: () => {
+      returnEntry.current = key
+      changePanel(panel)
+    },
+  })
+
+  useLayoutEffect(() => {
+    const dialog = modalRef.current
+    if (!dialog) return
+    if (!activePanel && returnEntry.current) {
+      dialog.querySelector<HTMLElement>(`[data-account-entry="${returnEntry.current}"]`)?.focus()
+      returnEntry.current = null
+    } else if (activePanel && activePanel !== 'editProfile' && !dialog.contains(document.activeElement)) {
+      // The source button was unmounted. Keep keyboard focus in the panel.
+      dialog.querySelector<HTMLElement>('.acct-subpanel-back')?.focus()
+    }
+  }, [activePanel])
+
   const closeRef = useRef(close)
   closeRef.current = close
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     modalRef.current?.querySelector<HTMLElement>('button')?.focus()
     const keydown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeRef.current() }
       if (event.key !== 'Tab') return
       const items = Array.from(modalRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? []).filter(item => item.getClientRects().length > 0)
@@ -411,7 +433,14 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
     }
     document.addEventListener('keydown', keydown, true)
     void syncAccountProfile(userId)
-    return () => { document.removeEventListener('keydown', keydown, true); previous?.focus() }
+    return () => {
+      document.removeEventListener('keydown', keydown, true)
+      // Mobile navigation closes behind the dialog, making the launcher inert.
+      const target = previous?.closest('#workspace-navigation[inert]')
+        ? document.querySelector<HTMLElement>('button[aria-controls="workspace-navigation"]')
+        : previous
+      target?.focus()
+    }
   }, [userId])
 
   useEffect(() => {
@@ -644,7 +673,7 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
           </div>
         </div> : <>
           <div className="acct-menu-profile">
-            <button type="button" className="acct-avatar acct-avatar--clickable" onClick={() => changePanel('editProfile')} aria-label={t('auth.account.panel.editProfile')}>
+            <button type="button" className="acct-avatar acct-avatar--clickable" {...entry('editProfile', 'avatar')} aria-label={t('auth.account.panel.editProfile')}>
               {profile.avatar ? <img src={profile.avatar} alt="" className="acct-avatar-img" /> : <span>{initial}</span>}
             </button>
             <div><p>{email}</p><span className="acct-plan-badge">{authState?.isSupporter ? <><Crown size={11} />{copy('supporter')}</> : copy('free')}</span></div>
@@ -656,11 +685,11 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
             )}
           </div>
           <div className="acct-quick-menu">
-            <button type="button" onClick={() => changePanel('editProfile')}><User size={16} />{copy('settings')}<ChevronRight size={14} /></button>
-            <button type="button" onClick={() => changePanel('growth')}><Flame size={16} />{copy('growth')}<ChevronRight size={14} /></button>
+            <button type="button" {...entry('editProfile')}><User size={16} />{copy('settings')}<ChevronRight size={14} /></button>
+            <button type="button" {...entry('growth')}><Flame size={16} />{copy('growth')}<ChevronRight size={14} /></button>
             <button type="button" onClick={() => { navigate(ROUTES.SETTINGS); onClose() }}><Settings size={16} />{copy('preferences')}<ChevronRight size={14} /></button>
             <button type="button" onClick={handleSupport}><Heart size={16} />{t('auth.account.support')}<ChevronRight size={14} /></button>
-            <button type="button" onClick={() => changePanel('helpFeedback')}><HelpCircle size={16} />{t('auth.account.helpFeedback')}<ChevronRight size={14} /></button>
+            <button type="button" {...entry('helpFeedback')}><HelpCircle size={16} />{t('auth.account.helpFeedback')}<ChevronRight size={14} /></button>
           </div>
           <div className="acct-section acct-section--footer"><div className="acct-footer-actions">
             <button type="button" className="acct-footer-btn disabled:cursor-wait disabled:opacity-60"
