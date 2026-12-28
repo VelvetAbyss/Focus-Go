@@ -1,3 +1,4 @@
+import { notifyEditorCommit } from '../../../shared/navigation/editorCommits'
 import { restoreEditorFocus } from '../../../shared/util/restoreEditorFocus'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
@@ -524,6 +525,7 @@ export default function NotePage({ requestedKey, onSaving }: NotePageProps) {
         latest.backedUp = unsavedNoteEdits.stash({ id: latest.id, at: latest.at, patch: latest.patch })
         return
       }
+      if (mounted.current) notifyEditorCommit({ kind: 'note', record: updated })
       unsavedNoteEdits.acknowledge(pending)
       localDrafts.current.delete(pending.id)
       setFailedSaves(items => items.some(item => item.id === pending.id)

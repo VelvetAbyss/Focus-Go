@@ -47,10 +47,15 @@ test('search opens a task created in another tab before the board has refreshed'
   await expect(page.locator('.task-detail-title-input')).toHaveValue('Cross tab task')
 })
 
-test('a missing task link only clears its own parameter', async ({ page }) => {
+test('a missing task link clears its object return path and keeps unrelated parameters', async ({ page }) => {
   await page.goto('/tasks?from=dashboard&task=unavailable')
   await expect(page).toHaveURL(/\/tasks\?from=dashboard$/)
   await expect(page.locator('.task-drawer-panel')).toHaveCount(0)
+  for (const source of ['/crm?customer=c1', '/note?note=n1']) {
+    await page.goto('/tasks?keep=1&task=unavailable&from=' + encodeURIComponent(source))
+    await expect(page).toHaveURL(/\/tasks\?keep=1$/)
+    await expect(page.locator('.task-drawer-panel')).toHaveCount(0)
+  }
 })
 
 test('note links restore the selected editor through history and refresh', async ({ page }) => {

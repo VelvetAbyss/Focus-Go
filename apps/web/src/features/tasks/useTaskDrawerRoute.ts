@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { useToast } from '../../shared/ui/toast/toast'
+import { readCrmReturnPath, readNoteReturnPath } from '../../shared/navigation/returnPath'
 import { takeOpenRequest } from '../../shared/navigation/openRequest'
 import type { TaskItem } from './tasks.types'
 
@@ -68,6 +69,7 @@ export function useTaskDrawerRoute(
       if (id && !next) {
         const clean = new URLSearchParams(params)
         clean.delete('task')
+        if (readCrmReturnPath(params.toString()) || readNoteReturnPath(params.toString())) clean.delete('from')
         setParams(clean, { replace: true })
       }
     }

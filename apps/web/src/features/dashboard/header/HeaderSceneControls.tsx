@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import { Columns3, Stamp, CloudSun, Image, LampDesk, Pause, Play, RotateCcw, TrainFront, Flower2 } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../../shared/ui/popover'
 import { useI18n } from '../../../shared/i18n/useI18n'
@@ -11,6 +11,12 @@ export default function HeaderSceneControls({ scene, update, reduced, deskFits, 
   const { language } = useI18n()
   const zh = language === 'zh'
   const id = useId()
+  const menu = useRef<HTMLDivElement>(null)
+  const focusScene = () => menu.current?.querySelector<HTMLButtonElement>('.dash-scene-options [aria-pressed="true"]')?.focus()
+  useLayoutEffect(() => {
+    // The focused framing button unmounts when the viewport becomes narrow.
+    if (!wide && document.activeElement === document.body) focusScene()
+  }, [wide])
   const spring = scene.mode === 'spring'
   const active = spring ? scene.spring : scene
   // All numeric fields have explicit ranges; only the active scene's controls render.
@@ -27,16 +33,24 @@ export default function HeaderSceneControls({ scene, update, reduced, deskFits, 
       <input id={`${id}-${key}`} type="range" {...ranges[key]} value={value} aria-valuetext={formatted} onChange={event => updateActive({ [key]: Number(event.target.value) })} />
     </div>
   }
+  const stopped = active.paused || active.speed === 0
+  const togglePlayback = () => {
+    if (active.speed === 0) {
+      updateActive({ paused: false, speed: spring ? SPRING_DEFAULTS.speed : TRAIN_DEFAULTS.speed })
+    } else {
+      updateActive({ paused: !active.paused })
+    }
+  }
   const pauseLabel = reduced ? (zh ? '已减少动态效果' : 'Reduced motion is on')
-    : active.paused ? (zh ? (spring ? '播放田野动画' : '播放列车动画') : (spring ? 'Play field animation' : 'Play train animation')) : (zh ? (spring ? '暂停田野动画' : '暂停列车动画') : (spring ? 'Pause field animation' : 'Pause train animation'))
+    : stopped ? (zh ? (spring ? '播放田野动画' : '播放列车动画') : (spring ? 'Play field animation' : 'Play train animation')) : (zh ? (spring ? '暂停田野动画' : '暂停列车动画') : (spring ? 'Pause field animation' : 'Pause train animation'))
   const palettes = [
     ['auto', zh ? '跟随主题' : 'Match theme'], ['sunset', zh ? '落日' : 'Sunset'],
     ['morning', zh ? '晨光' : 'Morning'], ['night', zh ? '夜航' : 'Night'],
   ] as const
   return (
     <>
-      {scene.mode !== 'desk' && <button type="button" className="dash-toolbar__action dash-scene-pause" aria-label={pauseLabel} title={pauseLabel} aria-pressed={active.paused || reduced} disabled={reduced} onClick={() => updateActive({ paused: !active.paused })}>
-        {active.paused || reduced ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
+      {scene.mode !== 'desk' && <button type="button" className="dash-toolbar__action dash-scene-pause" aria-label={pauseLabel} title={pauseLabel} aria-pressed={stopped || reduced} disabled={reduced} onClick={togglePlayback}>
+        {stopped || reduced ? <Play className="fg-reveal" size={13} aria-hidden="true" /> : <Pause className="fg-reveal" size={13} aria-hidden="true" />}
       </button>}
       <Popover>
         <PopoverTrigger asChild>
@@ -44,8 +58,14 @@ export default function HeaderSceneControls({ scene, update, reduced, deskFits, 
             <Image size={14} aria-hidden="true" /><span>{zh ? '风景' : 'Scenery'}</span>
           </button>
         </PopoverTrigger>
-        <PopoverContent className="dash-scene-popover" align="end" sideOffset={8} collisionPadding={12}>
-          <div className="dash-scene-popover__label">{zh ? '顶栏风景' : 'Header scenery'}</div>
+        <PopoverContent
+          ref={menu}
+          className="dash-scene-popover"
+          aria-labelledby={`${id}-heading`}
+          align="end" sideOffset={8} collisionPadding={12}
+          onOpenAutoFocus={event => { event.preventDefault(); focusScene() }}
+        >
+          <div id={`${id}-heading`} className="dash-scene-popover__label">{zh ? '顶栏风景' : 'Header scenery'}</div>
           <div className="dash-scene-options" role="group" aria-label={zh ? '顶栏风景' : 'Header scenery'}>
             <button type="button" aria-pressed={scene.mode === 'cloudtrain'} onClick={() => update({ mode: 'cloudtrain' })}><TrainFront size={18} aria-hidden="true" /><span>{zh ? '云间列车' : 'Cloudbound'}</span></button>
             <button type="button" aria-pressed={spring} onClick={() => update({ mode: 'spring' })}><Flower2 size={18} aria-hidden="true" /><span>{zh ? '春日田野' : 'Spring fields'}</span></button>

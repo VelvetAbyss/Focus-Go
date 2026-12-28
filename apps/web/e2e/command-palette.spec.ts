@@ -181,6 +181,41 @@ test('a task result adds just one history step and Back dismisses its drawer', a
   await expect(page.locator('.task-drawer-panel')).toBeHidden()
 })
 
+for (const kind of ['note', 'diary'] as const) {
+  test(`an open search picks up a delayed ${kind} save without another keystroke`, async ({ page }) => {
+    await page.goto('/' + kind)
+    const create = kind === 'note' ? page.getByRole('button', { name: 'New note' }).first() : page.locator('.diary-page__new')
+    await create.click()
+    const editor = page.locator('.ProseMirror')
+    await expect(editor).toBeVisible()
+    await page.evaluate(async type => {
+      const repo = type === 'note'
+        ? (await import('/src/data/repositories/notesRepo.ts')).notesRepo
+        : (await import('/src/data/repositories/diaryRepo.ts')).diaryRepo
+      const update = repo.update.bind(repo)
+      const release = new Promise<void>(resolve => window.addEventListener('release-editor-save', () => resolve(), { once: true }))
+      repo.update = async (...args) => {
+        await release
+        return update(...args)
+      }
+    }, kind)
+    await editor.fill('Seaglass')
+    await page.keyboard.press('ControlOrMeta+k')
+    const input = page.locator('.command-palette input')
+    await input.fill('Seaglass')
+    const result = page.locator(`.command-palette [data-value^="${kind}:"]`)
+    await expect(page.locator('.command-palette__item--create')).toBeVisible()
+    await expect(result).toHaveCount(0)
+    await page.evaluate(() => window.dispatchEvent(new Event('release-editor-save')))
+    await expect(result).toHaveCount(1)
+    await expect(input).toHaveValue('Seaglass')
+    await expect(input).toBeFocused()
+    await result.click()
+    await expect(editor).toBeFocused()
+    await expect(editor).toContainText('Seaglass')
+  })
+}
+
 test('partial results allow retry without losing the search or offering a duplicate task', async ({ page }) => {
   await page.evaluate(async () => {
     const { tasksRepo } = await import('/src/data/repositories/tasksRepo.ts')

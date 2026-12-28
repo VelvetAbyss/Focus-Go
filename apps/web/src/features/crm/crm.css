@@ -255,6 +255,15 @@
 }
 @media (max-width: 700px) {
   .crm-page { --crm-space: 14px; }
+  .crm-page > .crm-feedback:has([role="status"]):not(:has(button)) {
+    position: sticky; top: 4px; z-index: 5; height: 0; pointer-events: none;
+  }
+  .crm-page > .crm-feedback > span { margin-bottom: 4px; box-shadow: 0 3px 12px rgb(0 0 0 / 10%); }
+  .crm-detail-body > .crm-feedback:not(:empty) { margin-top: 10px; }
+  .crm-page .crm-feedback button { padding: 5px 8px; }
+  .crm-form-actions { flex-wrap: wrap; }
+  .crm-form-actions .crm-feedback { width: 100%; }
+  .crm-form-actions .crm-feedback > span { margin-bottom: 8px; padding: 8px; gap: 4px; }
   .crm-header { flex-direction: column; gap: 20px; padding: 22px 18px 18px; border-radius: 12px; }
   .crm-header-actions { justify-content: space-between; width: 100%; max-width: none; gap: 8px; }
   .crm-header p { font-size: .8125rem; }

@@ -77,20 +77,25 @@ export const crmRepo = {
     emitTasksChanged('crm:followup')
     return result
   },
-  async completeTask(id: string) {
-    await tasksRepo.updateStatus(id, 'done')
+  async completeTask(id: string, updatedAt: number) {
+    if (!await tasksRepo.updateStatus(id, 'done', updatedAt)) throw new CrmError('taskChanged')
     emitTasksChanged('crm:complete-followup')
   },
   async createNote(customerId: string, title: string, requestId: string) {
-    // The stable note id makes a retry safe even when the link save was interrupted.
-    const customer = await db.crmCustomers.get(customerId)
-    if (!customer || customer.archivedAt) throw new CrmError('notFound')
-    const id = `crm-note:${customerId}:${requestId}`
-    let note = await db.notes.get(id)
-    if (!note) note = await notesRepo.create({ id, title, contentMd: `[${customer.name.replace(/[[\]]/g, '')}](${customerRoute(customer)})\n\n`, collection: 'work', tags: ['CRM'] })
-    const activityId = `crm-link:${customerId}:${requestId}`
-    if (!await db.crmActivities.get(activityId)) await db.crmActivities.put({ ...base(), id: activityId, customerId, kind: 'note', body: title, noteId: note.id, occurredAt: Date.now() })
-    return note
+    // Commit the note, its activity and pending sync entries together. A
+    // failed link must not leave a second, unlinked note after a reload.
+    return db.transaction('rw', [db.crmCustomers, db.crmActivities, db.notes, db.domainEvents, db.pendingSyncChanges], async () => {
+      const customer = await db.crmCustomers.get(customerId)
+      if (!customer || customer.archivedAt) throw new CrmError('notFound')
+      const id = `crm-note:${customerId}:${requestId}`
+      let note = await db.notes.get(id)
+      if (!note) note = await notesRepo.create({ id, title, contentMd: `[${customer.name.replace(/[[\]]/g, '')}](${customerRoute(customer)})\n\n`, collection: 'work', tags: ['CRM'] })
+      const activityId = `crm-link:${customerId}:${requestId}`
+      if (!await db.crmActivities.get(activityId)) {
+        await db.crmActivities.put({ ...base(), id: activityId, customerId, kind: 'note', body: title, noteId: note.id, occurredAt: Date.now() })
+      }
+      return note
+    })
   },
   async importCustomers(source: string) {
     if (source.length > 2_000_000) throw new CrmError('importTooLarge')
