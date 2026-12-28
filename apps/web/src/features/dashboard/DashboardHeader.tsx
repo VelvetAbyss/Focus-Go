@@ -20,7 +20,6 @@ import DeskProps from './desk/DeskProps'
 import CloudTrain from './header/CloudTrain'
 import SpringField from './header/SpringField'
 import { ScenicView } from './header/ScenicView'
-import { displayFraming } from './header/sceneSettings'
 import HeaderSceneControls from './header/HeaderSceneControls'
 import { useHeaderScene, useSceneReducedMotion, useWideScenery } from './header/useHeaderScene'
 import { useThemeMode } from '../../shared/theme/useThemeMode'
@@ -159,10 +158,10 @@ const DashboardHeader = ({
   const manageOnly = compactLayout || (widgetsPanelOpen && !layoutEdit)
   const actionLocked = manageOnly ? widgetsLocked : layoutEditLocked
   const wide = useWideScenery()
-  const framing = displayFraming(activeSettings.framing, wide, scene.mode === 'spring')
-  const miniature = scenery && framing !== 'custom' && framing !== 'panorama' ? framing : null
+  // On narrow headers the landscape fills the available space without changing the saved choice.
+  const miniature = scenery && wide ? activeSettings.framing : null
   const artwork = scene.mode === 'cloudtrain'
-    ? <CloudTrain miniature={!!miniature} panorama={framing === 'panorama'} settings={scene} anchor={scene.sceneAnchor} palette={trainPalette} paused={scene.paused || reducedMotion} />
+    ? <CloudTrain miniature={!!miniature} panorama={!wide} settings={scene} palette={trainPalette} paused={scene.paused || reducedMotion} />
     : scene.mode === 'spring'
       ? <SpringField settings={scene.spring} palette={springPalette} paused={scene.spring.paused || reducedMotion} />
       : null
@@ -235,13 +234,12 @@ const DashboardHeader = ({
       ref={headerRef}
       className={`app-shell__header dash-header${scenery ? ' dash-header--scenery' : ''}${miniature ? ' dash-header--mini' : ''}`}
       data-header-scene={scene.mode}
-      data-scene-framing={scenery ? framing : undefined}
-      style={scenery && !miniature ? { minHeight: activeSettings.sceneHeight } : undefined}
+      data-scene-framing={scenery ? miniature ?? 'panorama' : undefined}
     >
       {miniature
         ? <ScenicView shape={miniature} day={dayKey} playing={!activeSettings.paused && !reducedMotion && activeSettings.speed > 0}>{artwork}</ScenicView>
         : artwork}
-      <div className="dash-hero dash-hero--notes" style={scenery && !miniature && activeSettings.height > 80 ? { minHeight: activeSettings.height } : undefined}>
+      <div className="dash-hero dash-hero--notes">
         <div className="dash-hero__day">
           <time className="dash-hero__date" dateTime={dayKey}>
             {zh ? (
@@ -328,7 +326,7 @@ const DashboardHeader = ({
 
         <div className="dash-toolbar__actions">
           <span className="dash-toolbar__notes-slot" aria-hidden="true"><PencilLine size={17} /></span>
-          <HeaderSceneControls wide={wide} framing={framing} scene={scene} update={updateScene} reduced={reducedMotion} deskFits={deskFits} />
+          <HeaderSceneControls wide={wide} scene={scene} update={updateScene} reduced={reducedMotion} deskFits={deskFits} />
           {showLayoutActions ? <>
             {layoutEdit ? (
               <button

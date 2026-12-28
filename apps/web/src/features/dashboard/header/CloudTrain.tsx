@@ -3,7 +3,7 @@ import MiniTrain from './MiniTrain'
 import type { TrainPalette, TrainRenderer } from './cloudtrain/renderer'
 import { TRAIN_DEFAULTS, type TrainSettings } from './sceneSettings'
 
-export default function CloudTrain({ palette, paused, settings = TRAIN_DEFAULTS, anchor = 'bottom', panorama = false, miniature = false }: { palette: TrainPalette; paused: boolean; settings?: TrainSettings; anchor?: 'top' | 'bottom'; panorama?: boolean; miniature?: boolean }) {
+export default function CloudTrain({ palette, paused, settings = TRAIN_DEFAULTS, panorama = false, miniature = false }: { palette: TrainPalette; paused: boolean; settings?: TrainSettings; panorama?: boolean; miniature?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const renderer = useRef<TrainRenderer | null>(null)
   const options = useRef({ ...settings, palette, paused })
@@ -22,11 +22,9 @@ export default function CloudTrain({ palette, paused, settings = TRAIN_DEFAULTS,
   }, [])
   return (
     <div className="dash-cloudtrain-frame" aria-hidden="true">
-      <div className="dash-cloudtrain" data-palette={palette} data-ready={ready} data-paused={paused} data-anchor={anchor} aria-hidden="true" style={{
-        '--train-opacity': settings.opacity / 100, '--train-width': settings.width / 100,
+      <div className="dash-cloudtrain" data-palette={palette} data-ready={ready} data-paused={paused} aria-hidden="true" style={{
+        '--train-opacity': settings.opacity / 100,
         '--train-scale': settings.trainScale / 100, '--train-offset': `${settings.railOffset}%`,
-        '--scene-x': `${settings.sceneX}%`, '--scene-y': `${settings.sceneY}%`,
-        '--scene-height': `${settings.sceneHeight}px`,
       } as CSSProperties}>
         {miniature ? !ready && <MiniTrain palette={palette} /> : <svg className="dash-cloudtrain__still" viewBox={panorama ? "0 80 1200 180" : "400 135 340 110"} preserveAspectRatio={panorama ? "xMidYMid slice" : "xMidYMid meet"}>
           <path className="dash-cloudtrain__cloud-back" d="M0 140 Q70 60 140 130 Q210 80 290 150 Q380 40 470 120 Q550 65 630 140 Q730 40 820 115 Q920 75 1000 140 Q1100 50 1200 110V300H0Z" />

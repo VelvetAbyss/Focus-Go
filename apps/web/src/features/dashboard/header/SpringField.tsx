@@ -23,9 +23,8 @@ export default function SpringField({ settings, palette, paused }: {
     return () => { cancelled = true; renderer.current?.dispose(); renderer.current = null }
   }, [])
   return <div className="dash-cloudtrain-frame" aria-hidden="true">
-    <div className="dash-springfield" data-ready={ready} data-palette={palette} data-paused={paused} data-anchor={settings.sceneAnchor} style={{
-      '--train-opacity': settings.opacity / 100, '--train-width': settings.width / 100,
-      '--scene-x': `${settings.sceneX}%`, '--scene-y': `${settings.sceneY}%`, '--scene-height': `${settings.sceneHeight}px`,
+    <div className="dash-springfield" data-ready={ready} data-palette={palette} data-paused={paused} style={{
+      '--train-opacity': settings.opacity / 100,
     } as CSSProperties}>
       <svg className="dash-springfield__still" viewBox="0 0 900 180" preserveAspectRatio="xMidYMid slice">
         <defs><pattern id={fieldPattern} width="110" height="90" patternUnits="userSpaceOnUse">
