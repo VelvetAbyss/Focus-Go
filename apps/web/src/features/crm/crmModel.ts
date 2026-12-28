@@ -56,7 +56,17 @@ export const parseCsv = (source: string): string[][] => {
 }
 export const CSV_HEADERS = ['mode', 'name', 'email', 'phone', 'source', 'industry', 'needs', 'owner', 'tags', 'doNotContact']
 export const csvCell = (value: string) => `"${(/^[\s]*[=+\-@\t\r]/.test(value) ? "'" + value : value).replace(/"/g, '""')}"`
-export const exportCustomers = (customers: CrmCustomer[]) => '\uFEFF' + [CSV_HEADERS, ...customers.map(c => [c.mode, c.name, c.email, c.phone, c.source, c.industry, c.needs, c.owner, c.tags.join(';'), String(c.doNotContact)])].map(row => row.map(csvCell).join(',')).join('\r\n')
+// Keep the starter template simple. Exports carry two optional columns that
+// older CSVs lack. Contact IDs belong to the source database only.
+export const EXPORT_HEADERS = [...CSV_HEADERS, 'archived', 'contacts']
+export const exportCustomers = (customers: CrmCustomer[]) => '\uFEFF' + [
+  EXPORT_HEADERS,
+  ...customers.map(c => [
+    c.mode, c.name, c.email, c.phone, c.source, c.industry, c.needs, c.owner, c.tags.join(';'), String(c.doNotContact),
+    String(!!c.archivedAt),
+    c.contacts.length ? JSON.stringify(c.contacts.map(({ name, role, email, phone }) => ({ name, role, email, phone }))) : '',
+  ]),
+].map(row => row.map(csvCell).join(',')).join('\r\n')
 
 export type ActivityDraft = { body: string; kind: 'call' | 'email' | 'meeting' | 'note'; nextAction: string; dueDate: string; reminderTime: string; requestId: string }
 export const freshDraft = (): ActivityDraft => ({ body: '', kind: 'call', nextAction: '', dueDate: dayKey(), reminderTime: '', requestId: crypto.randomUUID() })

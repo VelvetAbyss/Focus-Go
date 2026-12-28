@@ -51,6 +51,18 @@ export default defineConfig(({ mode }) => ({
   worker: { format: 'es' },
   plugins: [
     isolatedDevCache(),
+    {
+      // Browsers remember rejected module URLs. Give only the reconnect
+      // entry its own small sortable implementation, sharing core and React.
+      name: 'focusgo-sidebar-reconnect',
+      apply: 'build',
+      enforce: 'pre',
+      async resolveId(source, importer) {
+        if (source !== '@dnd-kit/sortable' || !importer?.endsWith('/SidebarDndNav.tsx?reconnect')) return
+        const resolved = await this.resolve(source, importer, { skipSelf: true })
+        if (resolved && !resolved.external) return { ...resolved, id: resolved.id + '?reconnect' }
+      },
+    },
     react(),
     platformInjection(mode),
     mode === 'desktop' ? null : versionedServiceWorker,

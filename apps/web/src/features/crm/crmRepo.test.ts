@@ -120,6 +120,49 @@ describe('CRM data portability and amounts', () => {
     const result = await crmRepo.importCustomers(csv)
     expect(result).toEqual({ added: 0, skipped: 1 })
   })
+  it('retains archived status and contacts across a CSV transfer without copying local IDs', async () => {
+    const contact = { name: 'Maya "L", 安安', role: 'Buyer', phone: '+86 123', email: 'maya@example.test' }
+    const source = customer({ contacts: [{ ...contact, id: 'local-contact' }], doNotContact: true })
+    const csv = exportCustomers([{ ...source, archivedAt: 10, updatedAt: 10, createdAt: 1, id: 'local-company' }])
+    expect(csv).not.toContain('local-contact')
+    expect(csv).not.toContain('local-company')
+    expect(await crmRepo.importCustomers(csv)).toEqual({ added: 1, skipped: 0 })
+    const [saved] = await db.crmCustomers.toArray()
+    expect(saved).toMatchObject({ archivedAt: expect.any(Number), doNotContact: true, contacts: [{ ...contact, id: expect.any(String) }] })
+    expect(await crmRepo.importCustomers(csv)).toEqual({ added: 0, skipped: 1 })
+  })
+  it('validates every optional CSV column before writing and rejects empty templates', async () => {
+    await expect(crmRepo.importCustomers('mode,name\r\n')).rejects.toMatchObject({ code: 'emptyCsv' })
+    for (const invalid of ['unknown,', '1,not-json', '0,[{}]', '0,"[{""name"":""Test"",""phone"":123}]"']) {
+      await expect(crmRepo.importCustomers('mode,name,archived,contacts\nb2b,Valid,,\nb2b,Bad,' + invalid))
+        .rejects.toMatchObject({ code: 'csvRow:3' })
+    }
+    expect(await db.crmCustomers.count()).toBe(0)
+  })
+  it('undoes only untouched entries even when another tab re-archives in the same millisecond', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1800000000000)
+    const first = await crmRepo.saveCustomer(customer())
+    const second = await crmRepo.saveCustomer(customer({ name: 'Pine' }))
+    const ids = [first.id, second.id]
+    const versions = await crmRepo.archive(ids, true, [first, second])
+    await crmRepo.archive([first.id], false)
+    await crmRepo.archive([first.id], true)
+    expect(await crmRepo.archive(ids, false, versions)).toEqual([expect.objectContaining({ id: second.id })])
+    expect((await db.crmCustomers.get(first.id))?.archivedAt).toBeTruthy()
+    expect((await db.crmCustomers.get(second.id))?.archivedAt).toBeNull()
+    expect(await crmRepo.archive(ids, true, [first, second])).toEqual([])
+  })
+  it('requires a per-row decision for people with the same name and no identifiers', async () => {
+    await crmRepo.saveCustomer(customer({ mode: 'b2c', name: 'Taylor' }))
+    const csv = 'mode,name\nb2b,Studio\nb2c,taylor\nb2c,Maya\nb2c,Maya'
+    await expect(crmRepo.importCustomers(csv)).rejects.toMatchObject({ rows: [3, 5] })
+    expect(await db.crmCustomers.count()).toBe(1)
+    // A peer introduced another potential duplicate after the first warning.
+    await crmRepo.saveCustomer(customer({ mode: 'b2c', name: 'Maya' }))
+    await expect(crmRepo.importCustomers(csv, [3, 5])).rejects.toMatchObject({ rows: [3, 4, 5] })
+    expect(await db.crmCustomers.count()).toBe(2)
+    expect(await crmRepo.importCustomers(csv, [3, 4, 5])).toEqual({ added: 4, skipped: 0 })
+  })
   it('never adds different currencies together', () => {
     expect(totalsByCurrency([{ amount: 20, currency: 'USD' }, { amount: 30, currency: 'CNY' }, { amount: 5, currency: 'USD' }] as CrmDeal[])).toEqual({ USD: 25, CNY: 30 })
   })
