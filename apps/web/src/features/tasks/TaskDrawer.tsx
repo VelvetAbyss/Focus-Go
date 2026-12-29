@@ -239,6 +239,11 @@ const TaskDrawerSession = ({
   const retrying = draftState === 'retrying'
   const isSaving = changingStatus || draftState === 'saving' || retrying
   const [noteState, setNoteState] = useState<NoteSaveState>('saved')
+  const noteRevision = useRef(0)
+  const trackNoteState = useCallback((state: NoteSaveState) => {
+    if (state === 'saving') noteRevision.current++
+    setNoteState(state)
+  }, [])
   const flushNotes = useRef<(() => Promise<boolean>) | null>(null)
   const toast = useToast()
   const deleteTasks = useTaskDeletion()
@@ -568,11 +573,14 @@ const TaskDrawerSession = ({
 
   const beforeLeave = async () => {
     const started = visit.current
+    const notesAtRequest = noteRevision.current
     const focused = document.activeElement
     if (focused instanceof HTMLInputElement && panelRef.current?.contains(focused)) focused.blur()
     if (flushNotes.current && !await flushNotes.current()) return false
     if (started !== visit.current) return false
-    return await flushSave() && started === visit.current
+    // A task write can outlast another keystroke in the linked editor.
+    // New input supersedes the original close or navigation request.
+    return await flushSave() && started === visit.current && notesAtRequest === noteRevision.current
   }
 
   useImperativeHandle(beforeLeaveRef, () => beforeLeave)
@@ -899,9 +907,9 @@ const TaskDrawerSession = ({
                 )}
               />
               <span role="status" className="inline-flex items-center gap-1 text-meta font-medium text-[color:var(--text-secondary)]">
-                {draftState === 'failed' || draftState === 'invalid' || noteState === 'failed' ? <span className="text-tone-urgent">{t('tasks.drawer.saveFailed')}</span> : isSaving || noteState === 'saving'
-                  ? <>{!retrying && <LoaderCircle className="h-3 w-3 animate-spin" />}{t('modules.note.saveState.saving')}</>
-                  : <><Check className="h-3 w-3 text-tone-done" />{t('tasks.status.saved')}</>}
+                {draftState === 'failed' || draftState === 'invalid' || noteState === 'failed' ? <span className="text-tone-urgent">{t('tasks.drawer.saveFailed')}</span> : isSaving || noteState === 'saving' || noteState === 'retrying'
+                  ? <>{!retrying && noteState !== 'retrying' && <LoaderCircle aria-hidden className="h-3 w-3 animate-spin" />}{t('modules.note.saveState.saving')}</>
+                  : <><Check aria-hidden className="fg-check h-3 w-3 text-tone-done" />{t('tasks.status.saved')}</>}
               </span>
             </div>
 
@@ -1430,8 +1438,8 @@ const TaskDrawerSession = ({
 
                   {/* ── NOTES ── */}
                   {canLaunchFocus
-                    ? <RoutedTaskNotesPanel key={currentTask.id} taskId={currentTask.id} taskTitle={currentTask.title} flushRef={flushNotes} onSaveState={setNoteState} />
-                    : <TaskNotesPanel key={currentTask.id} taskId={currentTask.id} taskTitle={currentTask.title} flushRef={flushNotes} onSaveState={setNoteState} />}
+                    ? <RoutedTaskNotesPanel key={currentTask.id} taskId={currentTask.id} taskTitle={currentTask.title} flushRef={flushNotes} onSaveState={trackNoteState} />
+                    : <TaskNotesPanel key={currentTask.id} taskId={currentTask.id} taskTitle={currentTask.title} flushRef={flushNotes} onSaveState={trackNoteState} />}
 
                 <TaskProgressCard task={currentTask} onUpdated={onUpdated} />
 

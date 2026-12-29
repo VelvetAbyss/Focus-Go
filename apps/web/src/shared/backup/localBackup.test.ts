@@ -3,7 +3,8 @@ import Dexie from 'dexie'
 import { installSyncCapture } from '../../data/sync/capture'
 import { readStoredTaskNote } from '../../features/tasks/model/taskNoteRichText'
 import JSZip from 'jszip'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { PendingNoteEditsError, unsavedNoteEdits } from '../../features/notes/model/unsavedNoteEdits'
 import { createBackupDownload, createTableDatabaseAdapter, exportLocalBackup, importLocalBackup, readBackupFile, type LocalBackupDatabaseAdapter, type LocalBackupStorageAdapter } from './localBackup'
 import { PERSONAL_API_KEY_STORAGE_KEYS } from '../integrations/personalApiKeys'
 
@@ -226,6 +227,47 @@ describe('localBackup', () => {
       await importLocalBackup(backup, { db, storage, tableNames: [name] })
       expect((await table.get('a')).title).toBe('Initial')
     } finally { database.close() }
+  })
+
+  it('does not restore an association removed while the safety ZIP was being saved', async () => {
+    const database = new Dexie('restore-task-note-links')
+    database.version(1).stores({ task_note_links: 'id' })
+    const table = database.table('task_note_links')
+    const tableNames = ['task_note_links']
+    const editors = new Map<string, unknown[]>()
+    const db = createTableDatabaseAdapter(database, tableNames, { isCurrent: () => true, editors })
+    const storage = createStorageAdapter()
+    try {
+      await table.put({ id: 't:n', taskId: 't', noteId: 'n', order: 0 })
+      const backup = await exportLocalBackup({ db, storage, editorSnapshot: editors, tableNames, dbName: 'test', dbVersion: 1 })
+      await table.delete('t:n')
+      await expect(importLocalBackup(backup, { db, storage, tableNames })).rejects.toThrow('Editors changed')
+      expect(await table.count()).toBe(0)
+    } finally { database.close() }
+  })
+
+  it.each(['before', 'during'])('protects a draft journaled %s the table replacement', async timing => {
+    const database = new Dexie('restore-editor-journal-' + timing)
+    database.version(1).stores({ notes: 'id' })
+    const table = database.table('notes')
+    const original = { id: 'local', title: 'Current' }
+    const editors = new Map([['notes', [original]]])
+    const db = createTableDatabaseAdapter(database, ['notes'], { isCurrent: () => true, editors })
+    let editing = timing === 'before'
+    const list = vi.spyOn(unsavedNoteEdits, 'list').mockImplementation(() => editing
+      ? [{ id: 'local', at: 1, patch: { contentMd: 'New input' } }] : [])
+    try {
+      await table.put(original)
+      table.hook('deleting', () => { editing = true })
+      await expect(db.replaceTables({ notes: [{ id: 'old' }] })).rejects.toThrow(PendingNoteEditsError)
+      expect(await table.toArray()).toEqual([original])
+      list.mockReturnValue([{ id: 'orphan', at: 1, patch: { contentMd: 'Not in this workspace' } }])
+      await db.replaceTables({ notes: [{ id: 'old' }] })
+      expect(await table.toArray()).toEqual([{ id: 'old' }])
+    } finally {
+      list.mockRestore()
+      database.close()
+    }
   })
 
   it('leaves preferences alone when another account takes over as IndexedDB commits', async () => {

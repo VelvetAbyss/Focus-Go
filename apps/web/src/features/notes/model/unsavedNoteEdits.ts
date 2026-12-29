@@ -42,6 +42,9 @@ const notify = (writing: boolean) => {
 const unprotected = new Map<string, { at: number; copyId?: string }>()
 const slot = (edit: UnsavedEdit<NoteDraft>) => edit.patch.linkedBase?.draftId ?? edit.id
 
+const isNote = (value: unknown): value is { id: string; deletedAt?: unknown } =>
+  !!value && typeof value === 'object' && 'id' in value && typeof value.id === 'string'
+
 export const unsavedNoteEdits = {
   list() {
     const edits = legacy.list().filter(edit => !edit.patch.unassigned)
@@ -57,12 +60,10 @@ export const unsavedNoteEdits = {
     }
     return edits
   },
-  async beforeRestore(readNotes: () => Promise<unknown[]>, incoming?: unknown[]) {
-    if (!unsavedNoteEdits.list().length) return
-    const isNote = (value: unknown): value is { id: string; deletedAt?: unknown } =>
-      !!value && typeof value === 'object' && 'id' in value && typeof value.id === 'string'
-    const notes = new Map((await readNotes()).filter(isNote).map(row => [row.id, row]))
+  assertRestorable(rows: unknown[]) {
     const drafts = unsavedNoteEdits.list()
+    if (!drafts.length) return drafts
+    const notes = new Map(rows.filter(isNote).map(row => [row.id, row]))
     // Only interrupt for drafts that Notes can replay. Orphan journals
     // stay on the device even when their original can no longer be opened.
     for (const edit of drafts) {
@@ -71,6 +72,11 @@ export const unsavedNoteEdits = {
       if (!target || (!base && target.deletedAt) || (base && notes.has(base.copyId))) continue
       throw new PendingNoteEditsError()
     }
+    return drafts
+  },
+  async beforeRestore(readNotes: () => Promise<unknown[]>, incoming?: unknown[]) {
+    if (!unsavedNoteEdits.list().length) return
+    const drafts = unsavedNoteEdits.assertRestorable(await readNotes())
     // A matching id in an incoming file does not establish ownership of an
     // orphan draft. Keep the text locally without replaying it onto that row.
     if (!incoming?.length) return

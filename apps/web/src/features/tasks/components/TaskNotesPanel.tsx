@@ -28,7 +28,7 @@ import { recoveryDraft, unsavedNoteEdits } from '../../notes/model/unsavedNoteEd
 import { onPrepareAppUpdate } from '../../../shared/runtime/updateLifecycle'
 import { SYNC_DATA_UPDATED_EVENT, type SyncDataUpdatedDetail } from '../../../data/sync/constants'
 
-export type NoteSaveState = 'saved' | 'saving' | 'failed'
+export type NoteSaveState = 'saved' | 'saving' | 'retrying' | 'failed'
 type PendingEdit = { patch: NoteDraft; at: number; backedUp: boolean; recovered?: boolean }
 
 export type TaskNotesPanelProps = {
@@ -54,6 +54,13 @@ const readStoredView = (): ViewMode => {
 const truncate = (input: string, max: number) =>
   input.length <= max ? input : `${input.slice(0, max)}…`
 
+// A local body invalidates the saved excerpt and word count. Keep the
+// preview derived from the same text as the editor until storage catches up.
+const withDraft = (note: NoteItem, patch: NoteDraft, at: number): NoteItem => ({
+  ...note, ...patch, updatedAt: at,
+  ...(patch.contentMd !== undefined ? { excerpt: '', wordCount: 0 } : {}),
+})
+
 const previewOf = (note: NoteItem) => {
   const source = note.excerpt?.trim() || note.contentMd?.trim() || ''
   return source.replace(/\n+/g, ' ')
@@ -68,7 +75,8 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
   const [retrying, setRetrying] = useState<'load' | 'save' | null>(null)
   const createLock = useRef(false)
   const panel = useRef<HTMLElement>(null)
-  const newNote = useRef<string | null>(null)
+  const focusEditor = useRef<string | null>(null)
+  const retryButton = useRef<HTMLButtonElement | null>(null)
   const [view, setView] = useState<ViewMode>(() => readStoredView())
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
   const [expandedStackIds, setExpandedStackIds] = useState<Set<string>>(new Set())
@@ -211,8 +219,8 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
           lastEdit.current = Math.max(lastEdit.current, edit.at)
           replay = true
         }
-        const patch = pending.current.get(note.id)?.patch
-        return patch ? { ...entry, note: { ...note, ...patch } } : entry
+        const draft = pending.current.get(note.id)
+        return draft ? { ...entry, note: withDraft(note, draft.patch, draft.at) } : entry
       })
       setLoadFailed(false)
       detached.current = new Set([...pending.current.keys()].filter(id => !rows.some(row => row.note.id === id)))
@@ -251,15 +259,52 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
     }
   }, [loadItems, copyId])
 
-  const retry = async (action: 'load' | 'save') => {
+  // When the alert disappears, keep keyboard users in this panel. Do not
+  // take focus back if they already moved on while the write was pending.
+  useLayoutEffect(() => {
+    if (retrying || !retryButton.current) return
+    const button = retryButton.current
+    retryButton.current = null
+    if (button.isConnected || document.activeElement !== document.body) return
+    const editors = panel.current?.querySelectorAll('textarea')
+    const target = editors?.length === 1 ? editors[0] : panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+  }, [retrying])
+
+  const retry = async (action: 'load' | 'save', button: HTMLButtonElement) => {
     if (retrying) return
+    if (document.activeElement === button) retryButton.current = button
     setRetrying(action)
+    if (action === 'save') onSaveState?.('retrying')
     try {
       if (action === 'load') await loadItems()
       else await flushSaves()
     } finally {
       setRetrying(null)
     }
+  }
+
+  const retryNotice = (action: 'load' | 'save', message: string) => {
+    const busy = retrying === action
+    return (
+      <div role="alert" aria-busy={busy} className={cn(
+        'fg-reveal mb-3 flex flex-wrap items-center justify-between gap-2 text-label',
+        busy ? 'text-[color:var(--ink-2)]' : 'text-tone-urgent',
+      )}>
+        {/* Reserve the wrapped message so retry stays under the pointer. */}
+        <span className="grid">
+          <span className={cn('col-start-1 row-start-1', busy && 'invisible')}>{message}</span>
+          {busy && <span className="fg-reveal col-start-1 row-start-1">
+            {action === 'save' ? t('modules.note.saveState.saving') : t('notes.loading')}
+          </span>}
+        </span>
+        <Button size="sm" variant="outline" aria-disabled={!!retrying} aria-busy={busy}
+          onClick={event => void retry(action, event.currentTarget)}>
+          {t('error.retry')}
+        </Button>
+      </div>
+    )
   }
 
   const scheduleSave = useCallback((id: string, patch: { title?: string; contentMd?: string }) => {
@@ -292,7 +337,7 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
     pending.current.set(id, { patch: merged, at, backedUp })
     onSaveState?.('saving')
     setItems(previous => previous.map(entry => entry.note.id === id
-      ? { ...entry, note: { ...entry.note, ...patch, ...(patch.contentMd !== undefined ? { excerpt: '' } : {}), updatedAt: at } }
+      ? { ...entry, note: withDraft(entry.note, patch, at) }
       : entry))
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
     saveTimerRef.current = window.setTimeout(() => { void flushSaves() }, 250)
@@ -307,8 +352,8 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
   }
 
   useLayoutEffect(() => {
-    if (!newNote.current || newNote.current !== focusedNoteId) return
-    newNote.current = null
+    if (!focusEditor.current || focusEditor.current !== focusedNoteId) return
+    focusEditor.current = null
     if (view === 'focus' && document.activeElement === document.body) {
       const editor = panel.current?.querySelector('textarea')
       editor?.focus({ preventScroll: true })
@@ -325,7 +370,7 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
       const { link, note } = await taskNoteLinksRepo.createForTask(taskId, taskTitle)
       revision.current++
       setItems(prev => [...prev.filter(item => item.note.id !== note.id), { link, note }])
-      newNote.current = note.id
+      focusEditor.current = note.id
       setFocusedNoteId(note.id)
       setView('focus')
     } catch {
@@ -408,22 +453,8 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
           {onOpenInNotes && <Button size="sm" variant="outline" onClick={() => void openInNotes(copyId)}>{t('tasks.notes.openInNotes')}</Button>}
         </div>
       )}
-      {loadFailed && (
-        <div className="fg-reveal mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
-          <span>{t('tasks.flow.loadFailed')}</span>
-          <Button size="sm" variant="outline" disabled={!!retrying} aria-busy={retrying === 'load'} onClick={() => void retry('load')}>
-            {t('error.retry')}
-          </Button>
-        </div>
-      )}
-      {failure && (
-        <div className="fg-reveal mb-3 flex flex-wrap items-center justify-between gap-2 text-label text-tone-urgent" role="alert">
-          <span>{t(failure)}</span>
-          <Button size="sm" variant="outline" disabled={!!retrying} aria-busy={retrying === 'save'} onClick={() => void retry('save')}>
-            {t('error.retry')}
-          </Button>
-        </div>
-      )}
+      {loadFailed && retryNotice('load', t('tasks.flow.loadFailed'))}
+      {failure && retryNotice('save', t(failure))}
       <div
         role="group"
         aria-label={t('tasks.notes.title')}
@@ -483,6 +514,7 @@ const TaskNotesPanel = ({ taskId, taskTitle, onOpenInNotes, flushRef, onSaveStat
         <CardsView
           items={items}
           onOpen={(noteId) => {
+            focusEditor.current = noteId
             setFocusedNoteId(noteId)
             setView('focus')
           }}
@@ -654,6 +686,18 @@ const FocusView = ({
 }: FocusViewProps) => {
   const { t } = useI18n()
   const active = items.find((entry) => entry.note.id === activeNoteId) ?? items[0]
+  const selected = useRef<HTMLButtonElement>(null)
+  // Reveal the active note within the picker only. Scrolling its ancestors
+  // would also move the editor and the surrounding task drawer.
+  useLayoutEffect(() => {
+    const item = selected.current
+    const picker = item?.parentElement
+    if (!item || !picker) return
+    const top = item.offsetTop
+    const bottom = top + item.offsetHeight
+    if (top < picker.scrollTop) picker.scrollTop = top
+    else if (bottom > picker.scrollTop + picker.clientHeight) picker.scrollTop = bottom - picker.clientHeight
+  }, [active?.note.id, items.length])
 
   return (
     <div className="rounded-[var(--radius-md)] border border-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] bg-[color:var(--bg-muted)] p-2">
@@ -677,25 +721,28 @@ const FocusView = ({
       </div>
 
       <div className="flex gap-2">
-        <div className="flex w-14 shrink-0 flex-col gap-1.5 overflow-y-auto pr-1" style={{ maxHeight: 420 }}>
+        <div role="group" aria-label={t('tasks.notes.viewFocus')}
+          className="relative flex max-h-[420px] w-14 shrink-0 flex-col gap-1.5 overflow-y-auto pr-1 [--indicator-radius:var(--radius-sm)] [--indicator-border:color-mix(in_srgb,var(--text-primary)_20%,transparent)]">
+          <ActiveIndicator />
           {items.map(({ note }) => (
             <button
               key={note.id}
               type="button"
+              ref={active?.note.id === note.id ? selected : undefined}
               aria-pressed={active?.note.id === note.id}
               aria-label={note.title || t('tasks.notes.untitled')}
               onClick={() => onSelect(note.id)}
               title={note.title || t('tasks.notes.untitled')}
               className={cn(
-                'rounded-[var(--radius-sm)] border px-1.5 py-2 text-center text-meta font-semibold leading-tight transition-colors',
+                'shrink-0 rounded-[var(--radius-sm)] border border-transparent px-0.5 py-2 text-center text-meta font-semibold leading-tight transition-colors',
                 active?.note.id === note.id
-                  ? 'border-[color-mix(in_srgb,var(--text-primary)_20%,transparent)] bg-[var(--bg-elevated)] text-[color:var(--text-primary)]'
-                  : 'border-transparent text-[color:var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-elevated)_60%,transparent)]',
+                  ? 'text-[color:var(--text-primary)]'
+                  : 'text-[color:var(--text-secondary)] hover:bg-[color-mix(in_srgb,var(--bg-elevated)_60%,transparent)]',
               )}
             >
               <FileText className="mx-auto h-3 w-3" />
               <span className="mt-1 block truncate">
-                {(note.title || t('tasks.notes.untitled')).slice(0, 6)}
+                {note.title || t('tasks.notes.untitled')}
               </span>
             </button>
           ))}
@@ -769,7 +816,7 @@ const ClickToContinueTextarea = ({ label, value, onChange, minRows, fillHeight }
         rows={minRows}
         className={cn(
           'block w-full resize-none rounded-[var(--radius-md)] border-0 bg-transparent px-3 py-2 text-ui leading-6 text-[var(--text-primary)] outline-none focus-visible:ring-0',
-          fillHeight && 'flex-1',
+          fillHeight && 'flex-1 max-sm:scroll-mt-20',
         )}
       />
     </div>
