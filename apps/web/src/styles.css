@@ -10494,6 +10494,15 @@ margin: 0;
   .restore-dialog .restore-dialog__actions { padding-top: 8px; }
 }
 
+.restore-dialog .reset-data-confirm[aria-busy] {
+  background: color-mix(in srgb, hsl(var(--destructive)) 76%, #3a1813);
+  color: #fff;
+}
+
+.restore-dialog .reset-data-confirm:hover:not([aria-busy="true"]) {
+  background: color-mix(in srgb, hsl(var(--destructive)) 65%, #3a1813);
+}
+
 .restore-compare__table {
   width: 100%;
   table-layout: fixed;

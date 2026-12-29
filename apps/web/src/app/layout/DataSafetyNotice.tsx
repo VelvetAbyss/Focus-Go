@@ -6,7 +6,13 @@ import { syncRetryMessage } from '../../data/sync/rateLimit'
 import { useSyncActions } from '../../data/sync/service'
 import { downloadDeviceBackup } from './downloadDeviceBackup'
 
-export default function DataSafetyNotice({ onClose, exportRef }: { onClose: () => void; exportRef?: Ref<HTMLButtonElement> }) {
+type NoticeProps = {
+  onClose: () => void
+  exportRef?: Ref<HTMLButtonElement>
+  reset?: 'paused' | 'interrupted'
+}
+
+export default function DataSafetyNotice({ onClose, exportRef, reset }: NoticeProps) {
   const { language } = useI18n()
   const { syncNow, retryAt = 0 } = useSyncActions()
   const [busy, setBusy] = useState<'export' | 'sync' | null>(null)
@@ -28,9 +34,11 @@ export default function DataSafetyNotice({ onClose, exportRef }: { onClose: () =
   }, [result])
 
   return <section aria-labelledby={heading} data-testid="data-safety-notice"
-    className={`fg-reveal rounded-xl border border-border bg-muted/40 p-3 text-sm${exportRef ? ' mx-3 mt-2' : ''}`}>
+    className={reset ? 'fg-reveal text-sm' : `fg-reveal rounded-xl border border-border bg-muted/40 p-3 text-sm${exportRef ? ' mx-3 mt-2' : ''}`}>
     <p id={heading} role="alert" className="font-semibold text-[var(--tone-warn)]">{zh ? '操作已暂停，本机数据已保留' : 'Action paused. Device data retained.'}</p>
-    <p className="my-2">{zh ? '部分数据还未确认同步。可先导出备份或重试同步。请保留浏览器的网站数据。' : 'Some changes are unconfirmed. Export a backup or retry sync. Keep browser site data.'}</p>
+    <p className="my-2">{reset === 'interrupted'
+      ? (zh ? '云端数据可能已清除。请先备份本机数据，再核对同步状态。' : 'Cloud data may have been deleted. Back up this device, then review sync status.')
+      : (zh ? '部分数据还未确认同步。可先导出备份或重试同步。请保留浏览器的网站数据。' : 'Some changes are unconfirmed. Export a backup or retry sync. Keep browser site data.')}</p>
     {waiting && <p role="status" className="my-2">{syncRetryMessage(retryAt, zh)}</p>}
     <div ref={feedback} className="scroll-mt-16 scroll-mb-3">
       {result && <p role={result === 'failed' ? 'alert' : 'status'} className="fg-reveal my-2 flex items-start gap-1.5">

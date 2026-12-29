@@ -1,5 +1,7 @@
-import { fetchApi } from '../../shared/apiBase'
+import { buildApiUrl } from '../../shared/apiBase'
 import { getAuth } from '../../store/auth'
+
+export class ResetAccountChangedError extends Error {}
 
 export type WipeServerDataResult = {
   ok: true
@@ -11,23 +13,27 @@ export type WipeServerDataResult = {
 // resets the server-side initial seed marker. The local DB and storage MUST be
 // cleared by the caller AFTER this resolves — otherwise the next sync cycle
 // would push local data back up and undo the wipe.
-export const wipeServerData = async (): Promise<WipeServerDataResult> => {
+export const wipeServerData = async (accountId: string): Promise<WipeServerDataResult> => {
   const auth = getAuth()
+  if (!accountId || auth?.user?.id !== accountId) throw new ResetAccountChangedError()
   const headers: HeadersInit = auth?.accessToken
     ? { Authorization: `Bearer ${auth.accessToken}` }
     : {}
-  const res = await fetchApi('/user/data', {
+  // A failed response may follow a committed wipe. Never replay this DELETE
+  // against the fallback host, where a different session may be active.
+  const res = await fetch(buildApiUrl('/user/data'), {
+    credentials: 'include',
+    signal: AbortSignal.timeout(30_000),
     method: 'DELETE',
     headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: 'wipe-my-data' }),
+    body: JSON.stringify({ confirm: 'wipe-my-data', accountId }),
   })
-  if (!res.ok) {
-    let detail = `${res.status}`
-    try {
-      const body = await res.json() as { error?: string }
-      if (body?.error) detail = `${res.status} ${body.error}`
-    } catch { /* body not json */ }
-    throw new Error(`wipe failed: ${detail}`)
+  if (res.status === 409) throw new ResetAccountChangedError()
+  if (!res.ok) throw new Error('reset_not_confirmed')
+  const result = await res.json() as WipeServerDataResult | null
+  if (result?.ok !== true || !Number.isSafeInteger(result.wipedAt) || result.wipedAt <= 0 ||
+      !Number.isSafeInteger(result.rowsDeleted) || result.rowsDeleted < 0) {
+    throw new Error('reset_not_confirmed')
   }
-  return res.json() as Promise<WipeServerDataResult>
+  return result
 }

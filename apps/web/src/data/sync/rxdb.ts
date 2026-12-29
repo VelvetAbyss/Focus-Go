@@ -41,7 +41,7 @@ const getAccountNamespace = () => {
   return (typeof id === 'string' && id) || (typeof id === 'number' && Number.isFinite(id))
     ? Array.from(new TextEncoder().encode(String(id)), (byte) => byte.toString(16).padStart(2, '0')).join('') : 'local'
 }
-const getDatabaseName = (entityType: SyncEntityType) => `${RXDB_SYNC_DB_NAME}-${getAccountNamespace()}-${entityType.toLowerCase()}`
+const getDatabaseName = (entityType: SyncEntityType, namespace = getAccountNamespace()) => `${RXDB_SYNC_DB_NAME}-${namespace}-${entityType.toLowerCase()}`
 
 export const extractSyncErrorMessage = (error: unknown) => {
   const nestedErrors = (error as { parameters?: { errors?: Array<{ message?: string }> } })?.parameters?.errors
@@ -215,10 +215,11 @@ export const requestRxdbSyncReset = () => {
   rxdbResetRequested = true
 }
 
-const resetRxdbStorageDatabases = async () => {
+const resetRxdbStorageDatabases = async (namespace = getAccountNamespace(), assertCurrent?: () => void) => {
   const storage = getRxStorageDexie()
   for (const entityType of SYNC_ENTITY_TYPES) {
-    await removeRxDatabase(getDatabaseName(entityType), storage, false)
+    assertCurrent?.()
+    await removeRxDatabase(getDatabaseName(entityType, namespace), storage, false)
   }
 }
 
@@ -1007,11 +1008,14 @@ export const reseedRxdbFromSnapshot = async (snapshot: { [K in SyncEntityType]: 
     }
   })
 
-export const resetRxdbSyncDatabase = async () => {
+export const resetRxdbSyncDatabase = async (assertCurrent?: () => void) => {
+  // Never switch the cleanup target while waiting in the queue or between collections.
+  const namespace = getAccountNamespace()
+  assertCurrent?.()
   requestRxdbSyncReset()
   return runQueued(async () => {
     try {
-      await resetRxdbStorageDatabases()
+      await resetRxdbStorageDatabases(namespace, assertCurrent)
     } finally {
       rxdbResetRequested = false
     }
