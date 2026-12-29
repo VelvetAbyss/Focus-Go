@@ -168,8 +168,16 @@
   display: inline-block;
 }
 
+.dash-hero__quote-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .dash-hero__quote-by {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
   font-family: var(--font-reading);
@@ -186,6 +194,7 @@
 
 .dash-hero__quote-next {
   display: inline-grid;
+  flex: none;
   place-items: center;
   width: 22px;
   height: 22px;

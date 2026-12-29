@@ -1,10 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useIsLoggedIn } from '../../store/auth'
 import { isLocalhostRuntime } from '../../shared/env/localhost'
 import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
-
-const LoginModal = lazy(() => import('../../app/layout/LoginModal'))
+import LoginModal from '../../app/layout/LoginModal'
 
 type AuthGateContextValue = {
   /**
@@ -63,9 +62,7 @@ export const AuthGateProvider = ({ children }: { children: ReactNode }) => {
     <AuthGateContext.Provider value={{ isGated, requireAuth }}>
       {children}
       {showLoginModal && (
-        <Suspense fallback={null}>
-          <LoginModal reason={expired && !isLoggedIn ? 'expired' : undefined} onClose={() => setShowLoginModal(false)} />
-        </Suspense>
+        <LoginModal reason={expired && !isLoggedIn ? 'expired' : undefined} onClose={() => setShowLoginModal(false)} />
       )}
     </AuthGateContext.Provider>
   )

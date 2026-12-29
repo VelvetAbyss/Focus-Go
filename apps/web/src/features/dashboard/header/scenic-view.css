@@ -54,11 +54,8 @@ html[data-theme='dark'] .scenic-postmark { color: #eba580; }
   100% { opacity: .8; transform: rotate(4deg); }
 }
 .dash-scene-popover .dash-scene-palettes + .dash-scene-popover__label { margin-top: 16px; }
-.dash-header--mini .dash-hero__quote-by,
 .dash-header--mini .dash-hero__quote-text { min-width: 0; max-width: 100%; }
 .dash-header--mini .dash-hero__quote-phrase { max-width: 100%; overflow-wrap: anywhere; }
-.dash-header--mini .dash-hero__quote-next { flex: none; }
-.dash-header--mini .dash-hero__quote-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Keep glints on water and the plane visible at the smaller scale. */
 .scenic-art .dash-springfield[data-palette='night'] > :is(canvas, svg) {
   filter: brightness(.71) saturate(1.12) hue-rotate(22deg) contrast(1.32);

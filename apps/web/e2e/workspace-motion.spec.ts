@@ -171,6 +171,78 @@ test('small diary keeps a writable surface and saves an immediate return to the 
   await expect(entry).toBeInViewport()
 })
 
+test('guest login can be cancelled on first open without waiting for another script', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/workspace/settings/legal')
+  const menu = page.getByRole('button', { name: 'Open navigation' })
+  const account = page.locator('.sidebar-user-panel--guest')
+  const dialog = page.getByRole('dialog', { name: 'Sign in to your account' })
+  await menu.click()
+  // A slow connection must not consume Escape in the drawer, then open a late dialog.
+  let resume!: () => void
+  const held = new Promise<void>(resolve => { resume = resolve })
+  await page.route(/\/LoginModal[^/]*\.(tsx|js)(\?.*)?$/, async route => {
+    await held
+    await route.continue()
+  })
+  try {
+    await account.click()
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+    await page.keyboard.press('Escape')
+  } finally {
+    resume()
+  }
+  await expect(menu).toBeFocused()
+  await expect(dialog).toHaveCount(0)
+  await menu.click()
+  await account.click()
+  await dialog.getByRole('button', { name: 'Continue with Google' }).scrollIntoViewIfNeeded()
+  const close = dialog.getByRole('button', { name: 'Close' })
+  await expect(close).toBeInViewport({ ratio: 0.99 })
+  await close.click()
+  await expect(menu).toBeFocused()
+})
+
+test('login tabs keep their position and keyboard focus when the fields change', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/workspace/settings/legal')
+  const account = page.locator('.sidebar-user-panel--guest')
+  await account.click()
+  const dialog = page.getByRole('dialog')
+  const signIn = dialog.getByRole('tab', { name: 'Sign in' })
+  const signUp = dialog.getByRole('tab', { name: 'Create account' })
+  const pill = dialog.locator('.ui-active-indicator')
+  await expect(pill).toHaveCSS('opacity', '1')
+  const position = () => signIn.evaluate(async el => {
+    const panel = el.closest('[role=dialog]')!
+    await Promise.allSettled(panel.getAnimations().map(animation => animation.finished))
+    return el.getBoundingClientRect().top
+  })
+  const top = await position()
+  const matches = () => pill.evaluate(el => {
+    const active = el.parentElement!.querySelector<HTMLElement>('[aria-selected=true]')!
+    return Math.abs(el.getBoundingClientRect().left - active.getBoundingClientRect().left) < 1
+  })
+  await signIn.press('ArrowRight')
+  await expect(signUp).toBeFocused()
+  await expect(signUp).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(matches).toBe(true)
+  expect(await position()).toBe(top)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await signUp.press('ArrowLeft')
+  await expect(signIn).toBeFocused()
+  await expect.poll(matches).toBe(true)
+  await expect.poll(() => pill.evaluate(el => parseFloat(getComputedStyle(el).transitionDuration))).toBeLessThan(0.01)
+  await dialog.locator('input[autocomplete=current-password]').focus()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Show password' })).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(dialog.locator('input[autocomplete=current-password]')).toHaveAttribute('type', 'text')
+  await page.keyboard.press('Escape')
+  await expect(account).toBeFocused()
+})
+
 test('mobile navigation and calendar dismiss without tabbing into a hidden panel', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/calendar')
@@ -1236,6 +1308,8 @@ test('discarding a custom view draft before creating another view resets the edi
 })
 
 test('long custom view names leave room for the toolbar and deletion controls', async ({ page }) => {
+  // Include a long quote attribution beside all three header controls.
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 11))
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.addInitScript(() => localStorage.setItem('focusgo.dashboard.customViews.v1', JSON.stringify([
@@ -1253,11 +1327,16 @@ test('long custom view names leave room for the toolbar and deletion controls', 
       const el = (selector: string) => document.querySelector<HTMLElement>(selector)!
       const picker = el('.dash-toolbar__select')
       const add = el('.dash-toolbar__add')
-      return picker.offsetWidth <= 200 && add.offsetWidth >= 30 &&
+      const quote = el('.dash-hero__quote')
+      const byline = el('.dash-hero__quote-by')
+      return byline.getBoundingClientRect().right <= quote.getBoundingClientRect().right + 1 &&
+        [...byline.querySelectorAll('button')].every(button => button.offsetWidth >= 28) &&
+        picker.offsetWidth <= 200 && add.offsetWidth >= 30 &&
         ['.custom-view__confirm', '.custom-view', '.focus-shell__route-layer'].every(selector =>
           el(selector).scrollWidth <= el(selector).clientWidth + 1)
     }), { message: `long name at ${width} × ${height}` }).toBe(true)
   }
+  await expect(page.locator('.dash-hero__quote-by button')).toHaveCount(3)
   await page.keyboard.press('Escape')
   await expect(actions.getByRole('button', { name: 'Delete view' })).toBeFocused()
   await expect(page.locator('.custom-view__confirm')).toBeHidden()
@@ -1281,6 +1360,7 @@ test('calendar note previews stay on screen and let readers reach the last note'
   })))
   await page.goto('/calendar')
   const day = page.locator('.calendar-month-grid__cell.is-today')
+  const dayButton = day.locator('.calendar-grid-day')
   const peek = page.locator('.day-note-peek')
   const checkLines = async () => {
     const lines = day.locator('.calendar-chip--note')
@@ -1298,20 +1378,21 @@ test('calendar note previews stay on screen and let readers reach the last note'
   await expect(peek.locator('li').last()).toBeInViewport({ ratio: 0.98 })
   await page.keyboard.press('Escape')
   await expect(peek).toHaveCount(0)
-  await page.mouse.move(20, 20)
-  await day.press('Shift+Tab')
+  await page.mouse.move(14, 14)
+  await dayButton.press('Shift+Tab')
   await page.keyboard.press('Tab')
-  await expect(day).toBeFocused()
+  await expect(dayButton).toBeFocused()
+  await expect(peek).toBeVisible()
   await expect(peek).toBeInViewport({ ratio: 0.99 })
   await page.setViewportSize({ width: 1321, height: 600 })
   await expect(peek).toBeInViewport({ ratio: 0.99 })
   await checkLines()
-  await day.press('End')
+  await dayButton.press('End')
   await expect(peek.locator('li').last()).toBeInViewport({ ratio: 0.98 })
-  await day.press('Escape')
+  await dayButton.press('Escape')
   await expect(peek).toHaveCount(0)
-  await expect(day).toBeFocused()
-  await day.click()
+  await expect(dayButton).toBeFocused()
+  await dayButton.click()
   await expect(peek).toHaveCount(0)
 })
 

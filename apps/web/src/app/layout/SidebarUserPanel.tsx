@@ -2,7 +2,7 @@ import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { formatPickedDate } from '../../shared/ui/datePicker/dateLocale'
 import { parseDateKeyToLocalDate } from '../../shared/ui/datePicker/dateKey'
 import { PolicyNotice } from '../../shared/legal/PolicyNotice'
-import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
   User, LogOut, Crown, X, Timer, FileText, ArrowRight,
@@ -30,8 +30,7 @@ import { ROUTES } from '../routes/routes'
 
 import { EmailLoginPanel, SecurityPanel, DeleteAccountPanel } from './AccountSecurityPanels'
 import { useAccountCopy } from './accountCopy'
-
-const LoginModal = lazy(() => import('./LoginModal'))
+import LoginModal from './LoginModal'
 
 type SidebarUserPanelProps = {
   collapsed: boolean
@@ -824,11 +823,7 @@ const SidebarUserPanel = ({ collapsed }: SidebarUserPanelProps) => {
           </>
         )}
       </button>
-      {showLoginModal && (
-        <Suspense fallback={null}>
-          <LoginModal onClose={() => setShowLoginModal(false)} />
-        </Suspense>
-      )}
+      {showLoginModal && <LoginModal onClose={() => setShowLoginModal(false)} />}
     </>
   )
 }
