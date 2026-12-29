@@ -29,6 +29,53 @@ const signIn = async (path: string, body: Record<string, string>) => {
   expect(cookie).toBeTruthy()
   return { name: 'better-auth.session_token', value: cookie.split(';')[0].split('=').slice(1).join('='), url: apiBase }
 }
+test('account export keeps focus, flushes editors and abandons a closed panel', async ({ page, context }) => {
+  await context.addCookies([await signIn('sign-up/email', {
+    email: `backup-${crypto.randomUUID()}@example.test`, name: 'Backup Test', password: 'fixture-password-123',
+  })])
+  await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+  await page.goto('/workspace/settings')
+  await page.locator('.sidebar-user-panel--signed-in').click()
+  const dialog = page.locator('.acct-center-v2')
+  await dialog.getByRole('button', { name: 'Account settings', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Data & privacy' }).click()
+  const button = dialog.getByRole('button', { name: 'Export local data' })
+  const message = dialog.locator('#account-export-result')
+  await page.evaluate(() => {
+    window.addEventListener('focusgo:prepare-update', event => {
+      const detail = (event as CustomEvent).detail
+      detail.waitUntil(Promise.reject(new Error('Fixture write failed')))
+    }, { once: true })
+  })
+  await button.press('Enter')
+  await expect(message).toHaveText('Failed to export backup.')
+  await expect(button).toBeFocused()
+  await Promise.all([page.waitForEvent('download'), button.press('Enter')])
+  await expect(message).toHaveText('ZIP backup download started.')
+  await expect(button).toBeFocused()
+  await page.evaluate(() => {
+    window.addEventListener('focusgo:prepare-update', event => {
+      document.body.dataset.flushing = 'yes'
+      const detail = (event as CustomEvent).detail
+      detail.waitUntil(new Promise(resolve => window.addEventListener('release-fixture', resolve, { once: true })))
+    }, { once: true })
+  })
+  const downloads: string[] = []
+  page.on('download', download => downloads.push(download.suggestedFilename()))
+  await button.click()
+  await expect(page.locator('body')).toHaveAttribute('data-flushing', 'yes')
+  await expect(button).toHaveAttribute('aria-busy', 'true')
+  await expect(button).toBeFocused()
+  await dialog.locator('.acct-subpanel-back').click()
+  await page.evaluate(() => window.dispatchEvent(new Event('release-fixture')))
+  await dialog.getByRole('button', { name: 'Account settings', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Data & privacy' }).click()
+  await expect(button).toBeEnabled()
+  await expect(message).toHaveCount(0)
+  await Promise.all([page.waitForEvent('download'), button.click()])
+  expect(downloads).toHaveLength(1)
+})
+
 test('account panels retain keyboard focus through navigation and a failed retry', async ({ browser }) => {
   const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
   try {
@@ -65,6 +112,11 @@ test('account panels retain keyboard focus through navigation and a failed retry
     await expect(retry).toBeVisible()
     // Wait for the panel's entrance to settle before comparing screen coordinates.
     await retry.hover()
+    await dialog.evaluate(async root => {
+      const content = root.querySelector('.acct-center-content')
+      const entrances = [...root.getAnimations(), ...(content?.getAnimations() ?? [])]
+      await Promise.all(entrances.map(animation => animation.finished))
+    })
     const initial = await retry.boundingBox()
     hold = true
     try {
