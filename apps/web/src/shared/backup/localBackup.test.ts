@@ -79,6 +79,60 @@ describe('localBackup', () => {
     await expect(exportLocalBackup(options)).rejects.toThrow('Missing backup content')
   })
 
+  it('re-reads the database when a peer commits its draft during export', async () => {
+    const key = 'focusgo.notes.unsavedEdit:typing'
+    const storage = createStorageAdapter({ [key]: 'pending' })
+    let reads = 0
+    const db = createDbAdapter()
+    db.exportTables = async () => {
+      reads++
+      delete storage.entries[key]
+      return { notes: [{ id: 'n', title: reads === 1 ? 'Old' : 'Committed' }] }
+    }
+    const archive = await exportLocalBackup({ db, storage, tableNames: ['notes'], dbName: 'test', dbVersion: 49 })
+    expect(reads).toBe(2)
+    expect(archive.manifest.db.tables.notes[0]).toMatchObject({ title: 'Committed' })
+    expect(archive.localStorage).not.toHaveProperty(key)
+  })
+
+  it('does not offer a mixed snapshot if updates continue across the retry', async () => {
+    const storage = createStorageAdapter()
+    const db = createDbAdapter()
+    let reads = 0
+    db.exportTables = async () => {
+      storage.entries['focusgo.diary.unsavedEdit:peer'] = String(++reads)
+      return { notes: [] }
+    }
+    await expect(exportLocalBackup({ db, storage, tableNames: ['notes'], dbName: 'test', dbVersion: 49 }))
+      .rejects.toThrow('Edits changed during backup')
+    expect(reads).toBe(2)
+  })
+
+  it('does not continue exporting across a change of local owner', async () => {
+    const storage = createStorageAdapter({ 'focusgo:local-account-owner': 'one' })
+    const db = createDbAdapter()
+    db.exportTables = async () => {
+      storage.entries['focusgo:local-account-owner'] = 'two'
+      return { notes: [] }
+    }
+    await expect(exportLocalBackup({ db, storage, tableNames: ['notes'], dbName: 'test', dbVersion: 49 }))
+      .rejects.toThrow('Account changed during backup')
+  })
+
+  it('keeps current drafts but omits unrelated and unassigned text from a mixed legacy journal', async () => {
+    const key = 'focusgo.notes.unsavedEdit'
+    const active = { id: 'current', at: 1, patch: { contentMd: 'Fresh text' } }
+    const orphan = { id: 'orphan', at: 2, patch: { contentMd: 'Private', unassigned: true } }
+    const gone = { id: 'gone', at: 3, patch: { contentMd: 'Old account' } }
+    const original = JSON.stringify({ version: 2, edits: { current: active, orphan, gone } })
+    const storage = createStorageAdapter({ [key]: original, [key + ':other']: JSON.stringify(gone) })
+    const db = createDbAdapter({ notes: [{ id: 'current' }, { id: 'orphan' }] })
+    const archive = await exportLocalBackup({ db, storage, tableNames: ['notes'], dbName: 'test', dbVersion: 49 })
+    expect(JSON.parse(archive.localStorage[key])).toEqual({ version: 2, edits: { current: active } })
+    expect(archive.localStorage[key + ':other']).toBeUndefined()
+    expect(storage.entries[key]).toBe(original)
+  })
+
   it('rolls back earlier writes and keeps preferences if another table fails', async () => {
     const database = new Dexie('restore-rollback-test')
     database.version(1).stores({ tasks: 'id', notes: 'id, &title' })

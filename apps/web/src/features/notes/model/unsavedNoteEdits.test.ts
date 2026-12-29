@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createBrowserStorageAdapter, exportLocalBackup, importLocalBackup } from '../../../shared/backup/localBackup'
+import { createBrowserStorageAdapter, createTableDatabaseAdapter, exportLocalBackup, importLocalBackup } from '../../../shared/backup/localBackup'
 import { PendingNoteEditsError, unsavedNoteEdits } from './unsavedNoteEdits'
 
 const key = 'focusgo.notes.unsavedEdit'
@@ -32,6 +32,14 @@ describe('note recovery during restore', () => {
     unsavedNoteEdits.acknowledge(edit)
     await importLocalBackup(backup, { ...options, db })
     expect(db.replaceTables).toHaveBeenCalledWith({ notes: [] })
+  })
+
+  it('does not read an archived owner’s notes from a signed-out browser', async () => {
+    localStorage.setItem('focusgo:local-account-owner', 'previous')
+    const table = vi.fn()
+    const adapter = createTableDatabaseAdapter({ table }, ['notes'])
+    await expect(adapter.exportTables(['notes'])).rejects.toThrow('Account changed during backup')
+    expect(table).not.toHaveBeenCalled()
   })
 
   it('does not attach an orphan to a different restored note with the same id', async () => {

@@ -24,8 +24,8 @@ import { clearLocalUserData } from '../../data/sync/repository'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { dbService } from '../../data/services/dbService'
 import type { FocusSession } from '../../data/models/types'
-import { db, requestCrossTabDbReset } from '../../data/db'
-import { DB_NAME, DB_VERSION, TABLES } from '../../data/db/schema'
+import { requestCrossTabDbReset } from '../../data/db'
+import { downloadDeviceBackup } from './downloadDeviceBackup'
 import { ROUTES } from '../routes/routes'
 
 import { EmailLoginPanel, SecurityPanel, DeleteAccountPanel } from './AccountSecurityPanels'
@@ -373,6 +373,42 @@ const HelpFeedbackPanel = () => {
 
 // ─── Main UserModal ───────────────────────────────────────────────────────────
 
+const AccountExport = () => {
+  const { t } = useI18n()
+  const copy = useAccountCopy()
+  const [state, setState] = useState<'idle' | 'exporting' | 'success' | 'failed'>('idle')
+  const button = useRef<HTMLButtonElement>(null)
+  const busy = state === 'exporting'
+  const result = state === 'success' || state === 'failed'
+  useLayoutEffect(() => {
+    if (result && button.current === document.activeElement) {
+      button.current?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [result])
+  return (
+    <div className="grid max-w-full scroll-mt-16 scroll-mb-3 justify-items-start gap-2">
+      <button type="button" className="acct-help-btn fg-action" ref={button}
+        aria-label={copy('exportLocal')} aria-busy={busy} aria-disabled={busy} aria-describedby={result ? 'account-export-result' : undefined}
+        onClick={async event => {
+          if (busy) return
+          setState('exporting')
+          setState(await downloadDeviceBackup(event.currentTarget))
+        }}>
+        <Download size={14} aria-hidden />
+        {busy ? t('auth.account.exportingData') : copy('exportLocal')}
+      </button>
+      {result && (
+        <p id="account-export-result" role={state === 'success' ? 'status' : 'alert'}
+          className="fg-reveal flex items-center gap-1.5 text-sm text-muted-foreground">
+          {state === 'success'
+            ? <><Check size={16} aria-hidden className="fg-check shrink-0 text-primary" />{t('settings.data.export.success')}</>
+            : <span className="restore-compare__warning">{t('settings.data.export.failed')}</span>}
+        </p>
+      )}
+    </div>
+  )
+}
+
 const UserModal = ({ onClose }: { onClose: () => void }) => {
   const { t } = useI18n()
   const navigate = useNavigate()
@@ -380,8 +416,9 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
   const user = authState?.user
   const [stats, setStats] = useState<ExtendedUserStats | null>(null)
   const [activePanel, setActivePanel] = useState<ActivePanel>(null)
-  const [exportState, setExportState] = useState<'idle' | 'exporting' | 'done'>('idle')
-  const [showDataSafety, setShowDataSafety] = useState(false)
+  const [safetyRequest, setSafetyRequest] = useState(0)
+  const safetySource = useRef<HTMLElement | null>(null)
+  const safetyExport = useRef<HTMLButtonElement>(null)
   const syncing = useSyncStatus()?.status === 'syncing'
   const [accountAction, setAccountAction] = useState<'logout' | 'switch' | null>(null)
 
@@ -482,8 +519,23 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
     return () => { cancelled = true }
   }, [])
 
-  const leaveAccount = async (action: 'logout' | 'switch') => {
-    if (accountAction) return
+  useLayoutEffect(() => {
+    const dialog = modalRef.current
+    if (!dialog) return
+    if (safetyRequest) {
+      dialog.scrollTop = 0
+      safetyExport.current?.focus({ preventScroll: true })
+    } else if (safetySource.current) {
+      const source = safetySource.current
+      const target = source instanceof HTMLButtonElement && source.isConnected && !source.disabled
+        ? source : dialog.querySelector<HTMLElement>('.acct-subpanel-close')
+      target?.focus()
+      safetySource.current = null
+    }
+  }, [safetyRequest])
+
+  const leaveAccount = async (action: 'logout' | 'switch', source: HTMLButtonElement) => {
+    if (accountAction || syncing) return
     setAccountAction(action)
     try {
       await clearLocalUserDataSafely()
@@ -492,39 +544,10 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
       onClose()
       if (action === 'logout') window.location.href = '/'
     } catch {
-      setShowDataSafety(true)
+      safetySource.current = source
+      setSafetyRequest(value => value + 1)
     } finally { setAccountAction(null) }
   }
-  const handleLogout = () => leaveAccount('logout')
-
-  const handleExport = async () => {
-    if (exportState !== 'idle') return
-    setExportState('exporting')
-    try {
-      const {
-        createBackupDownload,
-        createBrowserStorageAdapter,
-        createTableDatabaseAdapter,
-        downloadBackupFile,
-        exportLocalBackup,
-      } = await import('../../shared/backup/localBackup')
-      const tableNames = Object.values(TABLES)
-      const payload = await exportLocalBackup({
-        db: createTableDatabaseAdapter(db, tableNames),
-        storage: createBrowserStorageAdapter(window.localStorage),
-        tableNames,
-        dbName: DB_NAME,
-        dbVersion: DB_VERSION,
-      })
-      downloadBackupFile(await createBackupDownload(payload))
-      setExportState('done')
-      setTimeout(() => setExportState('idle'), 3000)
-    } catch {
-      setExportState('idle')
-    }
-  }
-
-  const handleSwitchAccount = () => leaveAccount('switch')
 
   const handleViewGrowth = () => {
     navigate(ROUTES.DIARY)
@@ -556,17 +579,6 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
     data: copy('data'),
   }
 
-  const exportIcon = () => {
-    if (exportState === 'exporting') return <Loader2 size={14} className="acct-spin" />
-    if (exportState === 'done') return <Check size={14} />
-    return <Download size={14} />
-  }
-  const exportLabel = () => {
-    if (exportState === 'exporting') return t('auth.account.exportingData')
-    if (exportState === 'done') return t('auth.account.exportDone')
-    return copy('exportLocal')
-  }
-
   const navigation = [
     { key: 'editProfile' as const, label: t('auth.account.panel.editProfile'), icon: User },
     { key: 'emailLogin' as const, label: t('auth.account.panel.emailLogin'), icon: Mail },
@@ -586,12 +598,12 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
   return createPortal(
     <div className="user-modal-backdrop" onClick={close}>
       <div ref={modalRef} className={`user-modal user-modal--account-center acct-center-v2${activePanel ? '' : ' acct-center-v2--menu'}`} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="account-dialog-title">
-        {showDataSafety ? <DataSafetyNotice onClose={() => setShowDataSafety(false)} /> : null}
         <div className="acct-subpanel-header">
           {activePanel && <button type="button" className="acct-subpanel-back" onClick={() => changePanel(null)}><ArrowLeft size={15} />{t('auth.account.backBtn')}</button>}
           <h2 id="account-dialog-title" className="acct-subpanel-title">{activePanel ? subPanelTitleMap[activePanel] : displayName}</h2>
           <button type="button" className="user-modal__close acct-subpanel-close" onClick={close} aria-label={t('common.close')}><X size={15} /></button>
         </div>
+        {safetyRequest > 0 && <DataSafetyNotice key={safetyRequest} exportRef={safetyExport} onClose={() => setSafetyRequest(0)} />}
         {activePanel ? <div className="acct-center-layout">
           {navigation.some(item => item.key === activePanel) || activePanel === 'deleteAccount' ? <nav className="acct-center-nav" aria-label={copy('settings')}>
             <ActiveIndicator />
@@ -602,10 +614,17 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
             {activePanel === 'emailLogin' && <EmailLoginPanel email={email} />}
             {activePanel === 'security' && <SecurityPanel />}
             {activePanel === 'helpFeedback' && <HelpFeedbackPanel />}
-            {activePanel === 'deleteAccount' && <DeleteAccountPanel beforeDelete={async () => { try { await prepareLocalDataRemoval() } catch (error) { setShowDataSafety(true); throw error } }} email={email} onDeleted={finishDeletion} />}
+            {activePanel === 'deleteAccount' && <DeleteAccountPanel beforeDelete={async () => {
+              const source = document.activeElement
+              try { await prepareLocalDataRemoval() } catch (error) {
+                safetySource.current = source instanceof HTMLButtonElement ? source : modalRef.current
+                setSafetyRequest(value => value + 1)
+                throw error
+              }
+            }} email={email} onDeleted={finishDeletion} />}
             {activePanel === 'data' && <div className="acct-subpanel-body acct-data-actions">
               <p className="acct-subpanel-hint">{copy('dataHint')}</p>
-              <button type="button" className="acct-help-btn fg-action" aria-busy={exportState === 'exporting'} onClick={handleExport} disabled={exportState === 'exporting'}>{exportIcon()}{exportLabel()}</button>
+              <AccountExport />
               <hr />
               <p className="acct-subpanel-hint">{copy('deleteWarning')}</p>
               <button type="button" className="acct-footer-btn acct-footer-btn--danger" onClick={() => changePanel('deleteAccount')}>{copy('deleteTitle')}<ChevronRight size={14} /></button>
@@ -692,11 +711,13 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
             <button type="button" {...entry('helpFeedback')}><HelpCircle size={16} />{t('auth.account.helpFeedback')}<ChevronRight size={14} /></button>
           </div>
           <div className="acct-section acct-section--footer"><div className="acct-footer-actions">
-            <button type="button" className="acct-footer-btn disabled:cursor-wait disabled:opacity-60"
-              onClick={handleSwitchAccount} disabled={accountAction !== null || syncing}
+            <button type="button" className="acct-footer-btn fg-action disabled:cursor-wait disabled:opacity-60"
+              onClick={event => void leaveAccount('switch', event.currentTarget)}
+              aria-busy={accountAction === 'switch'} aria-disabled={accountAction === 'switch'}
+              disabled={accountAction === 'logout' || syncing}
               aria-label={t('auth.account.switchAccount')}
               aria-describedby={syncing ? 'account-sync-state' : undefined}>
-              {accountAction === 'switch' ? '…' : t('auth.account.switchAccount')}
+              {t('auth.account.switchAccount')}
               {syncing && (
                 <span id="account-sync-state" className="inline-flex items-center gap-1 text-xs">
                   <Loader2 size={12} aria-hidden="true" className="motion-safe:animate-spin" />
@@ -704,10 +725,12 @@ const UserModal = ({ onClose }: { onClose: () => void }) => {
                 </span>
               )}
             </button>
-            <button type="button" className="acct-footer-btn acct-footer-btn--logout disabled:cursor-wait disabled:opacity-60"
-              onClick={handleLogout} disabled={accountAction !== null || syncing}
+            <button type="button" className="acct-footer-btn acct-footer-btn--logout fg-action disabled:cursor-wait disabled:opacity-60"
+              onClick={event => void leaveAccount('logout', event.currentTarget)}
+              aria-busy={accountAction === 'logout'} aria-disabled={accountAction === 'logout'}
+              disabled={accountAction === 'switch' || syncing}
               aria-describedby={syncing ? 'account-sync-state' : undefined}>
-              <LogOut size={13} />{accountAction === 'logout' ? '…' : t('auth.signOut')}
+              <LogOut size={13} />{t('auth.signOut')}
             </button>
           </div></div>
         </>}
@@ -773,7 +796,7 @@ const SidebarUserPanel = ({ collapsed }: SidebarUserPanelProps) => {
           onClick={() => setShowUserModal(true)}
         />
         <PolicyNotice key={userId} userId={userId} />
-        {showUserModal && <UserModal onClose={() => setShowUserModal(false)} />}
+        {showUserModal && <UserModal key={userId} onClose={() => setShowUserModal(false)} />}
       </>
     )
   }

@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { isNoteJournal, unsavedNoteEdits } from '../../features/notes/model/unsavedNoteEdits'
+import { isNoteJournal, noteJournalForBackup, unsavedNoteEdits } from '../../features/notes/model/unsavedNoteEdits'
 import { canTransferDiaryJournal, isDiaryJournal, unsavedDiaryEdits } from '../../features/diary/unsavedDiaryEdits'
 import { collectBlobRefs, createBlobMap, encodeSyncPayload, decodeSyncPayload, encodeBackupBlobBytes } from '../../data/sync/content'
 import { SYNC_ENTITY_TABLES } from '../../data/sync/constants'
@@ -222,14 +222,12 @@ const isV2Manifest = (value: unknown): value is LocalBackupManifest =>
   isPlainObject(value.db.tables) &&
   isPlainObject(value.blobs)
 
-export const exportLocalBackup = async ({
-  db,
-  storage,
-  tableNames,
-  dbName,
-  dbVersion,
-  createdAt = Date.now(),
-}: ExportOptions): Promise<LocalBackupPayload> => {
+export const exportLocalBackup = (options: ExportOptions) => captureBackup(options, true)
+
+const captureBackup = async (options: ExportOptions, retry: boolean): Promise<LocalBackupPayload> => {
+  const { db, storage, tableNames, dbName, dbVersion, createdAt = Date.now() } = options
+  const owner = getAuth()?.user?.id
+  const before = storage.readAll()
   const rawTables = await db.exportTables(tableNames.filter((name) => !transientTables.has(name)))
   const blobMap = new Map<string, SyncWireBlob>()
 
@@ -251,6 +249,25 @@ export const exportLocalBackup = async ({
       return [tableName, serializedRows] as const
     }),
   )
+
+  const after = storage.readAll()
+  if (getAuth()?.user?.id !== owner || before[LOCAL_ACCOUNT_OWNER_KEY] !== after[LOCAL_ACCOUNT_OWNER_KEY]) {
+    throw new Error('Account changed during backup')
+  }
+  // A second tab can commit an edit and remove its journal while the old
+  // database rows are being encoded. Read the entire snapshot again once.
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+  if ([...keys].some(key => (isNoteJournal(key) || isDiaryJournal(key)) && before[key] !== after[key])) {
+    if (retry) return captureBackup(options, false)
+    throw new Error('Edits changed during backup')
+  }
+  const targets = new Set((rawTables[TABLES.notes] ?? []).flatMap(row =>
+    isPlainObject(row) && typeof row.id === 'string' ? [row.id] : []))
+  const localStorage = Object.fromEntries(Object.entries(after).flatMap(([key, value]) => {
+    if (isProtectedStorageKey(key) || !canTransferDiaryJournal(key, value)) return []
+    const entry = isNoteJournal(key) ? noteJournalForBackup(key, value, targets) : value
+    return entry === undefined ? [] : [[key, entry]]
+  }))
 
   const backup: LocalBackupPayload = {
     manifest: {
@@ -274,9 +291,7 @@ export const exportLocalBackup = async ({
         ]),
       ),
     },
-    localStorage: Object.fromEntries(
-      Object.entries(storage.readAll()).filter(([key, value]) => !isProtectedStorageKey(key) && canTransferDiaryJournal(key, value)),
-    ),
+    localStorage,
     blobs: Object.fromEntries(Array.from(blobMap.values()).map((blob) => [blob.hash, blob])),
   }
   // This also protects the automatic safety copy made before replacement.
@@ -479,6 +494,8 @@ export const createTableDatabaseAdapter = (
 ): LocalBackupDatabaseAdapter => ({
   async exportTables(names) {
     const owner = getAuth()?.user?.id || 'guest'
+    const localOwner = typeof localStorage === 'undefined' ? null : localStorage.getItem(LOCAL_ACCOUNT_OWNER_KEY)
+    if (localOwner && localOwner !== owner) throw new Error('Account changed during backup')
     const entries = await Promise.all(
       names.map(async (name) => {
         const rows = await database.table(name).toArray()

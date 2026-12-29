@@ -1,42 +1,64 @@
-import { useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type Ref } from 'react'
+import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { syncRetryMessage } from '../../data/sync/rateLimit'
 import { useSyncActions } from '../../data/sync/service'
-import { db } from '../../data/db'
-import { DB_NAME, DB_VERSION, TABLES } from '../../data/db/schema'
-import { prepareAppUpdate } from '../../shared/runtime/updateLifecycle'
+import { downloadDeviceBackup } from './downloadDeviceBackup'
 
-export default function DataSafetyNotice({ onClose }: { onClose: () => void }) {
+export default function DataSafetyNotice({ onClose, exportRef }: { onClose: () => void; exportRef?: Ref<HTMLButtonElement> }) {
   const { language } = useI18n()
   const { syncNow, retryAt = 0 } = useSyncActions()
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState<'export' | 'sync' | null>(null)
+  const [result, setResult] = useState<'success' | 'failed' | 'review' | null>(null)
+  const feedback = useRef<HTMLDivElement>(null)
+  const heading = useId()
   const zh = language === 'zh'
-  const exportBackup = async () => {
-    setBusy(true)
-    try {
-      const { createBackupDownload, createBrowserStorageAdapter, createTableDatabaseAdapter, downloadBackupFile, exportLocalBackup } = await import('../../shared/backup/localBackup')
-      await prepareAppUpdate()
-      const tableNames = Object.values(TABLES)
-      downloadBackupFile(await createBackupDownload(await exportLocalBackup({
-        db: createTableDatabaseAdapter(db, tableNames), storage: createBrowserStorageAdapter(localStorage),
-        tableNames, dbName: DB_NAME, dbVersion: DB_VERSION,
-      })))
-      setMessage(zh ? '已发起备份下载，请确认文件已保存。本机数据仍保留。' : 'Backup download started. Verify the saved file. Device data is retained.')
-    } catch {
-      setMessage(zh ? '备份未完成，本机数据已保留。请重试。' : 'Backup failed. Device data is retained. Please retry.')
-    } finally { setBusy(false) }
-  }
-  return <div role="alert" data-testid="data-safety-notice" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
-    <p className="font-medium">{zh ? '操作已暂停，本机数据已保留' : 'Action paused. Device data retained.'}</p>
-    <p className="my-2">{zh ? '存在未上传、未处理冲突或尚未确认的数据。请先同步并核对；也可以导出备份。请勿清除浏览器的网站数据。' : 'Some data is unsent, conflicted or unconfirmed. Sync and review it first, or export a backup. Keep browser site data.'}</p>
-    {retryAt > Date.now() ? <p role="status" className="my-2">{syncRetryMessage(retryAt, zh)}</p> : null}
-    {message ? <p role="status" className="my-2">{message}</p> : null}
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" disabled={busy} onClick={() => void exportBackup()}>{zh ? '导出本机备份' : 'Export device backup'}</Button>
-      <Button size="sm" variant="outline" disabled={busy || retryAt > Date.now()} onClick={() => { setBusy(true); void syncNow().catch(() => {}).finally(() => { setBusy(false); setMessage(zh ? '请核对同步状态后重试原操作。' : 'Review sync status before retrying the action.') }) }}>{zh ? '重试同步' : 'Retry sync'}</Button>
-      <Button size="sm" variant="ghost" onClick={onClose}>{zh ? '保留并返回' : 'Keep data & return'}</Button>
+  const waiting = retryAt > 0
+  const message = result === 'success'
+    ? (zh ? '已发起备份下载，请确认文件已保存。本机数据仍保留。' : 'Backup download started. Verify the saved file. Device data is retained.')
+    : result === 'failed'
+      ? (zh ? '备份未完成，本机数据已保留。请重试。' : 'Backup failed. Device data is retained. Please retry.')
+      : (zh ? '请核对同步状态后重试原操作。' : 'Review sync status before retrying the action.')
+
+  useLayoutEffect(() => {
+    if (result && feedback.current?.contains(document.activeElement)) {
+      feedback.current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [result])
+
+  return <section aria-labelledby={heading} data-testid="data-safety-notice"
+    className={`fg-reveal rounded-xl border border-border bg-muted/40 p-3 text-sm${exportRef ? ' mx-3 mt-2' : ''}`}>
+    <p id={heading} role="alert" className="font-semibold text-[var(--tone-warn)]">{zh ? '操作已暂停，本机数据已保留' : 'Action paused. Device data retained.'}</p>
+    <p className="my-2">{zh ? '部分数据还未确认同步。可先导出备份或重试同步。请保留浏览器的网站数据。' : 'Some changes are unconfirmed. Export a backup or retry sync. Keep browser site data.'}</p>
+    {waiting && <p role="status" className="my-2">{syncRetryMessage(retryAt, zh)}</p>}
+    <div ref={feedback} className="scroll-mt-16 scroll-mb-3">
+      {result && <p role={result === 'failed' ? 'alert' : 'status'} className="fg-reveal my-2 flex items-start gap-1.5">
+        {result === 'success' && <Check size={16} aria-hidden className="fg-check mt-0.5 shrink-0 text-primary" />}
+        {message}
+      </p>}
+      <div className="flex flex-wrap gap-2 [&>button]:h-auto [&>button]:min-h-9 [&>button]:whitespace-normal">
+        <Button ref={exportRef} size="sm" aria-busy={busy === 'export'} aria-disabled={busy === 'export'} disabled={busy === 'sync'}
+          onClick={async event => {
+            if (busy) return
+            setResult(null)
+            setBusy('export')
+            setResult(await downloadDeviceBackup(event.currentTarget))
+            setBusy(null)
+          }}>{zh ? '导出本机备份' : 'Export device backup'}</Button>
+        <Button size="sm" variant="outline" aria-busy={busy === 'sync'} aria-disabled={busy === 'sync'}
+          disabled={busy === 'export' || (waiting && busy !== 'sync')}
+          onClick={async () => {
+            if (busy || waiting) return
+            setResult(null)
+            setBusy('sync')
+            // syncNow may resolve with a paused queue. Only the sync status can confirm success.
+            await syncNow().catch(() => {})
+            setBusy(null)
+            setResult('review')
+          }}>{zh ? '重试同步' : 'Retry sync'}</Button>
+        <Button size="sm" variant="ghost" onClick={onClose}>{zh ? '保留并返回' : 'Keep data & return'}</Button>
+      </div>
     </div>
-  </div>
+  </section>
 }

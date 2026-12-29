@@ -9,6 +9,24 @@ export class PendingNoteEditsError extends Error {
   constructor() { super('Unsaved note edits') }
 }
 type JournalDraft = NoteDraft & { unassigned?: boolean }
+// A shared legacy key can contain both active edits and drafts that have
+// lost their source. Never put the latter in another account's archive.
+export const noteJournalForBackup = (name: string, value: string, targets: Set<string>) => {
+  const belongs = (edit: UnsavedEdit<JournalDraft>) => {
+    const base = edit?.patch?.linkedBase
+    return edit?.patch && !edit.patch.unassigned && Number.isFinite(edit.at) &&
+      (name === key || (base?.draftId && name === key + ':' + base.draftId)) &&
+      targets.has(base?.targetCopyId ?? edit.id)
+  }
+  try {
+    const parsed = JSON.parse(value)
+    if (belongs(parsed)) return value
+    const entries = Object.entries<UnsavedEdit<JournalDraft>>(parsed.edits)
+      .filter(([id, edit]) => id === edit?.id && belongs(edit))
+    if (entries.length) return JSON.stringify({ version: 2, edits: Object.fromEntries(entries) })
+  } catch { /* Unreadable recovery records stay on their original device. */ }
+}
+
 const legacy = createUnsavedEditJournal<JournalDraft>(key)
 const journalFor = (edit: UnsavedEdit<NoteDraft>) => {
   const draftId = edit.patch.linkedBase?.draftId
