@@ -665,6 +665,14 @@ const LegalDocumentView = ({
   </motion.div>
 )
 
+// The picker can leave its trigger on the last visible line of the inner
+// scroller. Reveal the result with it, unless focus already moved elsewhere.
+const revealBackupFeedback = (trigger: HTMLButtonElement | null) => {
+  if (trigger && (document.activeElement === trigger || document.activeElement === document.body)) {
+    trigger.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  }
+}
+
 const SettingsRoute = () => {
   const location = useLocation()
   const navigate = useNavigate()
@@ -696,6 +704,7 @@ const SettingsRoute = () => {
   const [exportResult, setExportResult] = useState<'success' | 'incomplete' | 'failed' | null>(null)
   const [backupError, setBackupError] = useState<'invalidFile' | 'incomplete' | 'failed' | null>(null)
   const [restoreError, setRestoreError] = useState<'settings.data.import.safetyFailed' | 'settings.data.export.incomplete' | 'settings.data.import.pendingNotes' | null>(null)
+  const exportButtonRef = useRef<HTMLButtonElement>(null)
   const restoreButtonRef = useRef<HTMLButtonElement>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [pendingImport, setPendingImport] = useState<{
@@ -720,11 +729,16 @@ const SettingsRoute = () => {
   const importInputRef = useRef<HTMLInputElement | null>(null)
 
   useLayoutEffect(() => {
+    if (exportResult) revealBackupFeedback(exportButtonRef.current)
+  }, [exportResult])
+
+  useLayoutEffect(() => {
     // Some native file pickers return focus to the document.
     if (!backupError || checkingBackup) return
     if (document.activeElement === document.body || document.activeElement === importInputRef.current) {
       restoreButtonRef.current?.focus()
     }
+    revealBackupFeedback(restoreButtonRef.current)
   }, [backupError, checkingBackup])
 
   const {
@@ -1859,9 +1873,10 @@ const SettingsRoute = () => {
                             title={t('settings.data.export.title')}
                             description={t('settings.data.export.description')}
                           >
-                            <div className="flex flex-col items-start gap-2 lg:max-w-xs lg:items-end">
+                            <div className="flex scroll-my-3 flex-col items-start gap-2 lg:max-w-xs lg:items-end">
                               <Button
                                 variant="outline"
+                                ref={exportButtonRef}
                                 aria-busy={isExporting}
                                 aria-disabled={isExporting}
                                 aria-describedby={exportResult ? 'backup-export-result' : undefined}
@@ -1890,7 +1905,7 @@ const SettingsRoute = () => {
                             title={t('settings.data.import.title')}
                             description={t('settings.data.import.description')}
                           >
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex scroll-my-3 flex-wrap items-center gap-2">
                               <input
                                 key={accountId}
                                 ref={importInputRef}
@@ -1971,6 +1986,7 @@ const SettingsRoute = () => {
                                 setPendingImport(null)
                                 setRestoreError(null)
                                 restoreButtonRef.current?.focus()
+                                if (backupError) revealBackupFeedback(restoreButtonRef.current)
                               }}
                             >
                               <AlertDialogTitle>{t('settings.data.import.confirmTitle')}</AlertDialogTitle>

@@ -374,6 +374,23 @@ test('backup actions keep keyboard focus and show retry feedback beside the fail
   await expect(restore).toBeFocused()
 })
 
+test('backup feedback stays with the trigger at the bottom of a short scroller', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 })
+  await page.goto('/workspace/settings?section=data')
+  const exportZip = page.getByRole('button', { name: 'Export ZIP' })
+  const restore = page.getByRole('button', { name: 'Restore from backup' })
+  await exportZip.evaluate(el => el.scrollIntoView({ block: 'end', behavior: 'instant' }))
+  await Promise.all([page.waitForEvent('download'), exportZip.click()])
+  await expect(page.locator('#backup-export-result')).toBeInViewport({ ratio: 0.98 })
+  await expect(exportZip).toBeInViewport({ ratio: 0.98 })
+  await restore.evaluate(el => el.scrollIntoView({ block: 'end', behavior: 'instant' }))
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), restore.click()])
+  await picker.setFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('bad zip') })
+  await expect(page.locator('#backup-error')).toBeInViewport({ ratio: 0.98 })
+  await expect(restore).toBeInViewport({ ratio: 0.98 })
+  await expect(restore).toBeFocused()
+})
+
 test('leaving Data invalidates a still pending backup read', async ({ page }) => {
   await page.goto('/workspace/settings?section=data')
   await page.evaluate(() => {
