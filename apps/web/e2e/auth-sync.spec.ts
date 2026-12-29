@@ -1348,6 +1348,43 @@ test('data safety: clearing dates and reminders reaches a second device and surv
   } finally { await Promise.all(clients.map(client => client.close())) }
 })
 
+test('a long task note picker keeps the current editor in view after returning from cards', async ({ browser }) => {
+  test.setTimeout(90000)
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 320, height: 568 }, reducedMotion: 'reduce' })
+  try {
+    await context.addCookies([await authRequest('sign-up/email', {
+      email: `picker-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234', name: 'Note Picker Test',
+    })])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    await page.goto('/tasks')
+    await expect(page.getByTestId('sync-safety-status')).toContainText('Cloud confirmed', { timeout: 45000 })
+    const id = await page.evaluate(async () => {
+      const { tasksRepo } = await import('/src/data/repositories/tasksRepo.ts')
+      const { taskNoteLinksRepo } = await import('/src/data/repositories/taskNoteLinksRepo.ts')
+      const task = await tasksRepo.add({ title: 'Notebook', status: 'todo', priority: null })
+      for (let i = 1; i < 10; i++) await taskNoteLinksRepo.createForTask(task.id, 'Entry ' + i)
+      return task.id
+    })
+    await page.goto(`/tasks?task=${id}`)
+    const panel = page.locator('.task-drawer-panel section').filter({ has: page.getByRole('heading', { name: 'Notes', exact: true }) }).last()
+    await panel.getByRole('button', { name: 'New note' }).click()
+    const editor = panel.locator('textarea')
+    await expect(editor).toBeFocused()
+    await panel.locator('input').fill('Day 10')
+    await editor.fill('Keep this text')
+    const active = panel.getByRole('button', { name: 'Day 10', exact: true, pressed: true })
+    await expect(active).toBeInViewport({ ratio: 0.98 })
+    await panel.getByRole('button', { name: 'Card view' }).click()
+    await panel.getByRole('button', { name: /Day 10/ }).click()
+    await expect(editor).toHaveValue('Keep this text')
+    await expect(editor).toBeFocused()
+    await expect(active).toBeInViewport({ ratio: 0.98 })
+    await expect(panel.locator('input')).toBeInViewport({ ratio: 0.98 })
+    expect(await active.locator('span').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  } finally { await context.close() }
+})
+
 test('data safety: two devices migrating the same task offline converge and respect an unlink', async ({ browser }) => {
   test.setTimeout(120000)
   const credentials = { email: `linked-${crypto.randomUUID()}@example.test`, password: 'test-only-password-1234' }

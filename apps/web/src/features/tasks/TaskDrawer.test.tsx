@@ -200,6 +200,32 @@ describe('TaskDrawer onboarding mode', () => {
     expect(updateMock).not.toHaveBeenCalled()
   })
 
+  it('keeps a standalone drawer open when new note input supersedes a pending close', async () => {
+    listByTask.mockResolvedValue([{ note: linkedNote, link: { id: 'task-1:n' } }])
+    let finish!: (saved: TaskItem) => void
+    updateMock.mockReturnValueOnce(new Promise<TaskItem>(resolve => { finish = resolve }))
+    updateNote.mockRejectedValueOnce(new Error('Write failed'))
+      .mockResolvedValueOnce({ ...linkedNote, contentMd: 'Keep editing' })
+    const onClose = vi.fn()
+    const { container } = render(<TaskDrawer open task={createdTask} onClose={onClose} onUpdated={vi.fn()} onDeleted={vi.fn()} />)
+    fireEvent.click(await screen.findByText(linkedNote.title))
+    const editor = screen.getByDisplayValue('Original')
+    const close = screen.getByRole('button', { name: 'common.close' })
+    fireEvent.change(container.querySelector('.task-detail-title-input')!, { target: { value: 'Next' } })
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    await act(async () => { fireEvent.click(close) })
+    fireEvent.change(editor, { target: { value: 'Keep editing' } })
+    await act(async () => finish({ ...createdTask, title: 'Next' }))
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await screen.findByText('notes.saveFailed')).toBeVisible()
+    expect(editor).toHaveValue('Keep editing')
+    fireEvent.click(screen.getByText('error.retry'))
+    await waitFor(() => expect(screen.queryByText('notes.saveFailed')).not.toBeInTheDocument())
+    fireEvent.click(close)
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(updateNote).toHaveBeenCalledTimes(2)
+  })
+
   it('reads the linked note again when reopening the same task', async () => {
     const props = { onClose: vi.fn(), onUpdated: vi.fn(), onDeleted: vi.fn() }
     const link = { id: 'task-1:n' }

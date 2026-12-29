@@ -272,7 +272,7 @@ const captureBackup = async (options: ExportOptions, retry: boolean): Promise<Lo
     throw new Error('Edits changed during backup')
   }
   if (options.editorSnapshot) {
-    for (const name of [TABLES.notes, TABLES.diaryEntries, TABLES.tasks]) {
+    for (const name of [TABLES.notes, TABLES.diaryEntries, TABLES.tasks, TABLES.taskNoteLinks]) {
       if (rawTables[name]) options.editorSnapshot.set(name, rawTables[name])
     }
   }
@@ -545,6 +545,13 @@ export const createTableDatabaseAdapter = (
         throw new Error('Account changed during restore')
       }
     }
+    // A second tab can still journal input while its IndexedDB write is
+    // blocked by our transaction. Check against the original note IDs,
+    // including once after the last write while rollback is still possible.
+    const assertDrafts = () => {
+      const originals = restore?.editors.get(TABLES.notes)
+      if (originals) unsavedNoteEdits.assertRestorable(originals)
+    }
     const replace = async () => {
       assertOwner()
       // Another tab may have written and cleared a draft during ZIP creation.
@@ -557,6 +564,7 @@ export const createTableDatabaseAdapter = (
           }
         }
         assertOwner()
+        assertDrafts()
       }
       for (const name of tableNames) {
         if (name === TABLES.localSymbolic) continue
@@ -601,6 +609,7 @@ export const createTableDatabaseAdapter = (
         if (merged.length) await table.bulkPut(merged)
       }
       assertOwner()
+      assertDrafts()
     }
     if (database.transaction && tableNames.length) {
       await database.transaction('rw', tableNames, async () => {

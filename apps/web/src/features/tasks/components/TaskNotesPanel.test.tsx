@@ -64,6 +64,46 @@ describe('task note recovery', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it.each(['stack', 'cards'])('keeps the draft preview in %s after a sync refresh', async mode => {
+    listByTask.mockResolvedValue([{ note: { ...note, excerpt: 'Earlier excerpt', wordCount: 22 }, link: { id: 'task:n' } }])
+    update.mockRejectedValue(new Error('Write failed'))
+    open()
+    fireEvent.click(await screen.findByText('Linked note'))
+    fireEvent.change(screen.getByDisplayValue('Original'), { target: { value: 'Edited text' } })
+    await act(async () => { await expect(prepareAppUpdate()).rejects.toThrow() })
+    await act(async () => { window.dispatchEvent(new CustomEvent('focusgo:sync-data-updated', { detail: { topic: 'notes' } })) })
+    expect(listByTask).toHaveBeenCalledTimes(2)
+    if (mode === 'stack') fireEvent.click(screen.getByText('Linked note'))
+    else fireEvent.click(screen.getByRole('button', { name: 'tasks.notes.viewCards' }))
+    expect(screen.getByText('Edited text')).toBeVisible()
+    expect(screen.queryByText('Earlier excerpt')).not.toBeInTheDocument()
+    expect(screen.queryByText(/22w/)).not.toBeInTheDocument()
+    update.mockResolvedValue({ ...note, contentMd: 'Edited text' })
+    await act(async () => { await prepareAppUpdate() })
+  })
+
+  it.each([true, false])('keeps focus through a slow retry without stealing it back (stay: %s)', async stay => {
+    sessionStorage.setItem('task_notes_view_v1', 'focus')
+    let finish!: (result: typeof note) => void
+    update.mockRejectedValueOnce(new Error('Write failed'))
+      .mockReturnValueOnce(new Promise<typeof note>(resolve => { finish = resolve }))
+    open()
+    const editor = await screen.findByDisplayValue('Original')
+    fireEvent.change(editor, { target: { value: 'Edited text' } })
+    await act(async () => { await expect(prepareAppUpdate()).rejects.toThrow() })
+    const retry = screen.getByText('error.retry')
+    retry.focus()
+    fireEvent.click(retry)
+    expect(retry).toHaveFocus()
+    expect(retry).toHaveAttribute('aria-busy', 'true')
+    fireEvent.click(retry)
+    const next = screen.getByRole('button', { name: 'tasks.notes.viewStack' })
+    if (!stay) next.focus()
+    await act(async () => finish({ ...note, contentMd: 'Edited text' }))
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(stay ? editor : next).toHaveFocus()
+  })
+
   it('keeps a compact recovery draft when there is no space for both rich documents', () => {
     const storage = Storage.prototype.setItem
     const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
