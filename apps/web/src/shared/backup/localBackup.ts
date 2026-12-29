@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { isNoteJournal, unsavedNoteEdits } from '../../features/notes/model/unsavedNoteEdits'
 import { canTransferDiaryJournal, isDiaryJournal, unsavedDiaryEdits } from '../../features/diary/unsavedDiaryEdits'
 import { collectBlobRefs, createBlobMap, encodeSyncPayload, decodeSyncPayload, encodeBackupBlobBytes } from '../../data/sync/content'
 import { SYNC_ENTITY_TABLES } from '../../data/sync/constants'
@@ -28,6 +29,7 @@ export const PROTECTED_STORAGE_KEYS = new Set([
 
 // Account-scoped view preferences stay on this device and never cross backup owners.
 const isProtectedStorageKey = (key: string) => PROTECTED_STORAGE_KEYS.has(key) || key.startsWith('focusgo:astrology-selection:')
+const keepLocalEntry = (key: string) => isProtectedStorageKey(key) || isDiaryJournal(key) || isNoteJournal(key)
 
 type SerializablePrimitive = string | number | boolean | null
 type SerializedBlob = {
@@ -118,6 +120,7 @@ type ImportOptions = {
   db: LocalBackupDatabaseAdapter
   storage: LocalBackupStorageAdapter
   tableNames: string[]
+  isCurrent?: () => boolean
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -293,7 +296,12 @@ export const validateBackup = (payload: ParsedLocalBackup, tableNames: string[])
   const tables = legacy ? payload.db.tables : payload.manifest.db.tables
   const known = new Set(tableNames.filter(name => !transientTables.has(name)))
   const names = Object.keys(tables).filter(name => known.has(name))
+  // Conflict history and private records are merged, not a snapshot of the
+  // replaceable tables. A file containing only those would clear the workspace.
+  const replacesData = (name: string) =>
+    name !== TABLES.pendingSyncChanges && name !== TABLES.syncConflicts && name !== TABLES.localSymbolic
   if (known.size && !names.some(name => name !== TABLES.pendingSyncChanges)) throw new Error('Invalid backup file')
+  if ([...known].some(replacesData) && !names.some(replacesData)) throw new Error('Invalid backup file')
   if (Object.values(payload.localStorage).some(value => typeof value !== 'string')) throw new Error('Invalid backup file')
   for (const name of names) {
     const rows = tables[name]
@@ -308,7 +316,16 @@ export const validateBackup = (payload: ParsedLocalBackup, tableNames: string[])
       }
       if (ids.has(id)) throw new Error('Invalid backup file')
       ids.add(id)
-      if (name === TABLES.tripAttachments && !isSerializedBlob(row.blob)) throw new IncompleteBackupError()
+      if (name === TABLES.tripAttachments) {
+        if (!isSerializedBlob(row.blob)) throw new IncompleteBackupError()
+        let size: number
+        try {
+          size = atob(row.blob.base64).length
+        } catch {
+          throw new IncompleteBackupError()
+        }
+        if (row.size !== undefined && row.size !== size) throw new IncompleteBackupError()
+      }
       if (!legacy && entityType) {
         for (const ref of collectBlobRefs(entityType, row)) {
           if (payload.blobs[ref]?.hash !== ref) throw new IncompleteBackupError()
@@ -360,8 +377,9 @@ export const readBackupFile = async (file: File, tableNames: string[] = Object.v
   return payload
 }
 
-export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storage, tableNames }: ImportOptions) => {
+export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storage, tableNames, isCurrent }: ImportOptions) => {
   validateBackup(payload, tableNames)
+  const owner = getAuth()?.user?.id
   if (tableNames.includes(TABLES.diaryEntries)) {
     await unsavedDiaryEdits.beforeRestore(async () => {
       const current = await db.exportTables([TABLES.diaryEntries])
@@ -369,52 +387,50 @@ export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storag
         isPlainObject(row) && typeof row.id === 'string' ? [row.id] : []))
     })
   }
+  const replace = async (tables: Record<string, unknown[]>) => {
+    if (isCurrent && !isCurrent()) throw new Error('Restore cancelled')
+    if (tableNames.includes(TABLES.notes)) {
+      await unsavedNoteEdits.beforeRestore(
+        async () => (await db.exportTables([TABLES.notes]))[TABLES.notes] ?? [], tables[TABLES.notes],
+      )
+    }
+    if (getAuth()?.user?.id !== owner || (isCurrent && !isCurrent())) throw new Error('Restore cancelled')
+    await db.replaceTables(tables)
+    if (getAuth()?.user?.id !== owner) throw new Error('Account changed during restore')
+  }
+
   if (isLegacyPayload(payload)) {
     const knownTables = new Set(tableNames)
-    const restoredTables = Object.fromEntries(
+    await replace(Object.fromEntries(
       Object.entries(payload.db.tables)
         .filter(([tableName, rows]) => knownTables.has(tableName) && Array.isArray(rows))
         .map(([tableName, rows]) => [tableName, rows.map((row: unknown) => deserializeValue(row))]),
+    ))
+  } else {
+    const knownTables = new Set(tableNames.filter((name) => !transientTables.has(name)))
+    const blobMap = createBlobMap(Object.values(payload.blobs))
+    const restoredEntries = await Promise.all(
+      Object.entries(payload.manifest.db.tables)
+        .filter(([tableName, rows]) => knownTables.has(tableName) && Array.isArray(rows))
+        .map(async ([tableName, rows]) => {
+          const entityType = tableToEntityType.get(tableName)
+          const nextRows = await Promise.all(
+            rows.map(async (row) => {
+              const deserialized = deserializeValue(row)
+              if (!entityType) return deserialized
+              return decodeSyncPayload(entityType, deserialized as Record<string, unknown>, blobMap)
+            }),
+          )
+          return [tableName, nextRows] as const
+        }),
     )
 
-    await db.replaceTables(restoredTables)
-    const currentStorageEntries = storage.readAll()
-    const protectedStorageEntries = Object.fromEntries(
-      Object.entries(currentStorageEntries).filter(([key, value]) => (isProtectedStorageKey(key) || isDiaryJournal(key)) && typeof value === 'string'),
-    ) as Record<string, string>
-    const nextStorageEntries = {
-      ...Object.fromEntries(
-        Object.entries(payload.localStorage).filter(([key, value]) => !isProtectedStorageKey(key) && typeof value === 'string' && canTransferDiaryJournal(key, value)),
-      ),
-      ...protectedStorageEntries,
-    }
-    storage.replaceAll(nextStorageEntries)
-    return
+    await replace(Object.fromEntries(restoredEntries))
   }
-
-  const knownTables = new Set(tableNames.filter((name) => !transientTables.has(name)))
-  const blobMap = createBlobMap(Object.values(payload.blobs))
-  const restoredEntries = await Promise.all(
-    Object.entries(payload.manifest.db.tables)
-      .filter(([tableName, rows]) => knownTables.has(tableName) && Array.isArray(rows))
-      .map(async ([tableName, rows]) => {
-        const entityType = tableToEntityType.get(tableName)
-        const nextRows = await Promise.all(
-          rows.map(async (row) => {
-            const deserialized = deserializeValue(row)
-            if (!entityType) return deserialized
-            return decodeSyncPayload(entityType, deserialized as Record<string, unknown>, blobMap)
-          }),
-        )
-        return [tableName, nextRows] as const
-      }),
-  )
-
-  await db.replaceTables(Object.fromEntries(restoredEntries))
 
   const currentStorageEntries = storage.readAll()
   const protectedStorageEntries = Object.fromEntries(
-    Object.entries(currentStorageEntries).filter(([key, value]) => (isProtectedStorageKey(key) || isDiaryJournal(key)) && typeof value === 'string'),
+    Object.entries(currentStorageEntries).filter(([key, value]) => keepLocalEntry(key) && typeof value === 'string'),
   ) as Record<string, string>
   storage.replaceAll({
     ...Object.fromEntries(Object.entries(payload.localStorage).filter(([key, value]) => !isProtectedStorageKey(key) && typeof value === 'string' && canTransferDiaryJournal(key, value))),
@@ -445,8 +461,11 @@ export const downloadBackupFile = (download: BackupDownload) => {
   const link = document.createElement('a')
   link.href = download.url
   link.download = download.fileName
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(download.url), 60000)
+  try {
+    link.click()
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(download.url), 60000)
+  }
 }
 
 // Reviewed conflicts remain on a shared device after an account switch.
@@ -560,13 +579,12 @@ export const createBrowserStorageAdapter = (storage: StorageLike): LocalBackupSt
   replaceAll(entries) {
     // A quota error halfway through a restore must not erase the only
     // surviving copy of an edit, or the account it belongs to.
-    const preserve = (key: string) => isProtectedStorageKey(key) || isDiaryJournal(key)
     for (let i = storage.length - 1; i >= 0; i--) {
       const key = storage.key(i)
-      if (key && !preserve(key) && !Object.hasOwn(entries, key)) storage.removeItem(key)
+      if (key && !keepLocalEntry(key) && !Object.hasOwn(entries, key)) storage.removeItem(key)
     }
     for (const [key, value] of Object.entries(entries)) {
-      if (preserve(key) && storage.getItem(key) !== null) continue
+      if (keepLocalEntry(key) && storage.getItem(key) !== null) continue
       storage.setItem(key, value)
     }
   },

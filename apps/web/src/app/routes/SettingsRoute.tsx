@@ -85,6 +85,7 @@ import {
   readBackupFile,
   type ParsedLocalBackup,
 } from '../../shared/backup/localBackup'
+import { PendingNoteEditsError, unsavedNoteEdits } from '../../features/notes/model/unsavedNoteEdits'
 import { BACKUP_SUMMARY_KINDS, countLocalData, summarizeBackup, type BackupCounts } from '../../shared/backup/backupSummary'
 import { syncRetryMessage } from '../../data/sync/rateLimit'
 import { useSyncActions, useSyncStatus } from '../../data/sync/service'
@@ -692,9 +693,11 @@ const SettingsRoute = () => {
   const [isResetting, setIsResetting] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [checkingBackup, setCheckingBackup] = useState(false)
-  const [backupError, setBackupError] = useState<'invalidFile' | 'incomplete' | null>(null)
+  const [exportResult, setExportResult] = useState<'success' | 'incomplete' | 'failed' | null>(null)
+  const [backupError, setBackupError] = useState<'invalidFile' | 'incomplete' | 'failed' | null>(null)
+  const [restoreError, setRestoreError] = useState<'settings.data.import.safetyFailed' | 'settings.data.export.incomplete' | 'settings.data.import.pendingNotes' | null>(null)
   const restoreButtonRef = useRef<HTMLButtonElement>(null)
-  const [isImporting, setIsImporting] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [pendingImport, setPendingImport] = useState<{
     fileName: string
     payload: ParsedLocalBackup
@@ -703,6 +706,10 @@ const SettingsRoute = () => {
     deviceCounts: BackupCounts | null
   } | null>(null)
   const [importStep, setImportStep] = useState<'saving' | 'restoring' | null>(null)
+  const isImporting = importStep !== null
+  const importStatus = importStep === 'saving'
+    ? t('settings.data.import.stepSaving')
+    : importStep === 'restoring' ? t('settings.data.import.stepRestoring') : ''
   const [discoveryResetDone, setDiscoveryResetDone] = useState(false)
   useEffect(() => {
     if (!discoveryResetDone) return
@@ -713,7 +720,7 @@ const SettingsRoute = () => {
   const importInputRef = useRef<HTMLInputElement | null>(null)
 
   useLayoutEffect(() => {
-    // Wait for React to re-enable the trigger after the file check.
+    // Some native file pickers return focus to the document.
     if (!backupError || checkingBackup) return
     if (document.activeElement === document.body || document.activeElement === importInputRef.current) {
       restoreButtonRef.current?.focus()
@@ -808,6 +815,15 @@ const SettingsRoute = () => {
 
   const isLegalSection = location.pathname === LEGAL_ROOT_PATH || legalDocumentKey !== null
   const resolvedSection: SettingsSection = isLegalSection ? 'legal' : activeSection
+  useLayoutEffect(() => {
+    setCheckingBackup(false)
+    setBackupError(null)
+    setExportResult(null)
+    setRestoreError(null)
+    setImportOpen(false)
+    setPendingImport(null)
+  }, [accountId, resolvedSection])
+
   const [showAllSections, setShowAllSections] = useState(false)
   const { listRef, railRef, orientation } = useSettingsNavigation(resolvedSection, language)
   const legalDocument = legalDocumentKey ? LEGAL_DOCUMENTS[language][legalDocumentKey] : null
@@ -1050,35 +1066,53 @@ const SettingsRoute = () => {
     dbVersion: DB_VERSION,
   }))
 
+  // The input belongs to one visit to Data and one account. A late read
+  // must not reopen a restore dialog after leaving and coming back.
+  const currentBackupView = (input: HTMLInputElement | null) =>
+    input?.isConnected && input === importInputRef.current && getAuth()?.user?.id === accountId
+
   const exportBackup = async () => {
+    if (isExporting || isImporting || checkingBackup || isResetting) return
+    const input = importInputRef.current
+    setExportResult(null)
     setIsExporting(true)
     try {
-      downloadBackupFile(await buildCurrentBackup())
-      toast.push({ variant: 'success', message: t('settings.data.export.success') })
+      const download = await buildCurrentBackup()
+      if (!currentBackupView(input)) {
+        URL.revokeObjectURL(download.url)
+        return
+      }
+      downloadBackupFile(download)
+      setExportResult('success')
     } catch (error) {
-      toast.push({ variant: 'error', message: t(error instanceof IncompleteBackupError
-        ? 'settings.data.export.incomplete' : 'settings.data.export.failed') })
+      if (currentBackupView(input)) setExportResult(error instanceof IncompleteBackupError ? 'incomplete' : 'failed')
     } finally {
       setIsExporting(false)
     }
   }
 
   const onImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file || checkingBackup || isImporting) return
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file || checkingBackup || isImporting || isResetting || isExporting || !currentBackupView(input)) return
 
     setCheckingBackup(true)
+    setExportResult(null)
     setBackupError(null)
+    setRestoreError(null)
     try {
       const backup = await readBackupFile(file, backupTableNames)
+      if (!currentBackupView(input)) return
       const { createdAt, counts } = summarizeBackup(backup)
       const deviceCounts = await countLocalData(db).catch(() => null)
+      if (!currentBackupView(input)) return
       setPendingImport({ fileName: file.name, payload: backup, takenAt: createdAt, backupCounts: counts, deviceCounts })
+      setImportOpen(true)
     } catch (error) {
-      setBackupError(error instanceof IncompleteBackupError ? 'incomplete' : 'invalidFile')
+      if (currentBackupView(input)) setBackupError(error instanceof IncompleteBackupError ? 'incomplete' : 'invalidFile')
     } finally {
-      setCheckingBackup(false)
+      if (currentBackupView(input)) setCheckingBackup(false)
     }
   }
 
@@ -1090,30 +1124,39 @@ const SettingsRoute = () => {
   )
 
   const confirmImport = async () => {
-    if (!pendingImport || isImporting) return
-
-    setIsImporting(true)
-    // A copy of what is here now goes to Downloads first. If that can't be made, nothing is overwritten.
+    if (!pendingImport || !importOpen || isImporting) return
+    const input = importInputRef.current
+    const isCurrent = () => Boolean(currentBackupView(input))
+    if (!isCurrent()) return
+    setRestoreError(null)
     setImportStep('saving')
+    let restoring = false
+    let reloading = false
+    const sameAccount = () => getAuth()?.user?.id === accountId
     try {
+      await unsavedNoteEdits.beforeRestore(() => db.notes.toArray())
+      if (!isCurrent()) return
       const safety = await buildCurrentBackup()
+      if (!isCurrent()) {
+        URL.revokeObjectURL(safety.url)
+        return
+      }
       downloadBackupFile({ ...safety, fileName: safety.fileName.replace('focus-go-backup-', 'focus-go-before-restore-') })
-    } catch (error) {
-      toast.push({ variant: 'error', message: t(error instanceof IncompleteBackupError
-        ? 'settings.data.export.incomplete' : 'settings.data.import.safetyFailed') })
-      setIsImporting(false)
-      setImportStep(null)
-      return
-    }
-    setImportStep('restoring')
-    try {
+      restoring = true
+      setImportStep('restoring')
       await importLocalBackup(pendingImport.payload, {
         db: createTableDatabaseAdapter(db, backupTableNames),
         storage: createBrowserStorageAdapter(window.localStorage),
         tableNames: backupTableNames,
+        isCurrent,
       })
+      // Once the workspace has been replaced, finish its local bookkeeping
+      // even if the view closed, but never continue for a different account.
+      if (!sameAccount()) return
       await restampLocalSnapshotForRestore()
+      if (!sameAccount()) return
       await resetRxdbSyncDatabase()
+      if (!sameAccount()) return
       // Repopulate blob cache from the backup so the client-side fallback works
       // when the server reports blobs as missing during the next pull.
       // replaceTables() clears every table including sync_blob_cache; this restores it.
@@ -1128,12 +1171,22 @@ const SettingsRoute = () => {
       }
       // Let the browser take over the safety download before the page goes away.
       await new Promise((resolve) => window.setTimeout(resolve, 1200))
+      if (!isCurrent()) return
       window.location.reload()
-    } catch {
-      toast.push({ variant: 'error', message: t('settings.data.import.failed') })
-      setIsImporting(false)
-      setImportStep(null)
-      setPendingImport(null)
+      reloading = true
+    } catch (error) {
+      if (!isCurrent()) return
+      if (error instanceof PendingNoteEditsError) {
+        setRestoreError('settings.data.import.pendingNotes')
+      } else if (!restoring) {
+        setRestoreError(error instanceof IncompleteBackupError
+          ? 'settings.data.export.incomplete' : 'settings.data.import.safetyFailed')
+      } else {
+        setBackupError('failed')
+        setImportOpen(false)
+      }
+    } finally {
+      if (!reloading) setImportStep(null)
     }
   }
 
@@ -1806,10 +1859,29 @@ const SettingsRoute = () => {
                             title={t('settings.data.export.title')}
                             description={t('settings.data.export.description')}
                           >
-                            <div className="flex flex-wrap gap-2">
-                              <Button variant="outline" aria-busy={isExporting} disabled={isExporting || isImporting || checkingBackup || isResetting} onClick={() => void exportBackup()}>
+                            <div className="flex flex-col items-start gap-2 lg:max-w-xs lg:items-end">
+                              <Button
+                                variant="outline"
+                                aria-busy={isExporting}
+                                aria-disabled={isExporting}
+                                aria-describedby={exportResult ? 'backup-export-result' : undefined}
+                                disabled={isImporting || checkingBackup || isResetting}
+                                onClick={() => void exportBackup()}
+                              >
                                 {t('settings.data.export.zip')}
                               </Button>
+                              {exportResult && (
+                                <p
+                                  id="backup-export-result"
+                                  role={exportResult === 'success' ? 'status' : 'alert'}
+                                  className={exportResult === 'success'
+                                    ? 'fg-reveal flex items-center gap-1.5 text-sm text-muted-foreground'
+                                    : 'fg-reveal restore-compare__warning'}
+                                >
+                                  {exportResult === 'success' && <CheckCircle2 aria-hidden className="fg-check size-4 shrink-0 text-primary" />}
+                                  {t(`settings.data.export.${exportResult}`)}
+                                </p>
+                              )}
                             </div>
                           </SettingRow>
 
@@ -1820,6 +1892,7 @@ const SettingsRoute = () => {
                           >
                             <div className="flex flex-wrap items-center gap-2">
                               <input
+                                key={accountId}
                                 ref={importInputRef}
                                 hidden
                                 type="file"
@@ -1828,16 +1901,19 @@ const SettingsRoute = () => {
                               />
                               <Button
                                 variant="outline"
-                                disabled={isExporting || isImporting || checkingBackup || isResetting}
+                                disabled={isExporting || isImporting || isResetting}
+                                aria-disabled={checkingBackup}
                                 ref={restoreButtonRef}
                                 aria-busy={checkingBackup}
                                 aria-describedby={backupError ? 'backup-error' : undefined}
-                                onClick={() => requireAuth(() => importInputRef.current?.click())}
+                                onClick={() => {
+                                  if (!checkingBackup) requireAuth(() => importInputRef.current?.click())
+                                }}
                               >
                                 {t(checkingBackup ? 'settings.data.import.reading' : 'settings.data.import.action')}
                               </Button>
                               {backupError && (
-                                <p role="alert" id="backup-error" className="restore-compare__warning basis-full">
+                                <p role="alert" id="backup-error" className="fg-reveal restore-compare__warning basis-full lg:max-w-xs">
                                   {t(`settings.data.import.${backupError}`)}
                                 </p>
                               )}
@@ -1884,13 +1960,16 @@ const SettingsRoute = () => {
                             </AlertDialog>
                           </motion.div>
 
-                          <AlertDialog open={pendingImport !== null} onOpenChange={(open) => {
-                            if (!open && !isImporting) setPendingImport(null)
+                          <AlertDialog open={importOpen} onOpenChange={(open) => {
+                            if (!open && !isImporting) setImportOpen(false)
                           }}>
                             <AlertDialogContent
                               className="restore-dialog"
                               onCloseAutoFocus={(event) => {
                                 event.preventDefault()
+                                // Retain the comparison until Radix finishes its exit transition.
+                                setPendingImport(null)
+                                setRestoreError(null)
                                 restoreButtonRef.current?.focus()
                               }}
                             >
@@ -1942,20 +2021,25 @@ const SettingsRoute = () => {
                                 </div>
                               )}
                               <AlertDialogFooter className="restore-dialog__actions">
+                                <span role="status" className="sr-only">{importStatus}</span>
+                                {restoreError && (
+                                  <p id="restore-error" role="alert" className="fg-reveal restore-compare__warning basis-full">
+                                    {t(restoreError)}
+                                  </p>
+                                )}
                                 <AlertDialogCancel disabled={isImporting}>{t('settings.data.import.confirmCancel')}</AlertDialogCancel>
                                 <AlertDialogAction className="fg-action" aria-busy={isImporting}
-                                  disabled={isImporting}
+                                  aria-disabled={isImporting}
+                                  aria-describedby={restoreError ? 'restore-error' : undefined}
                                   onClick={(event) => {
                                     // Stay open while saving and restoring; the page reloads when done.
                                     event.preventDefault()
                                     void confirmImport()
                                   }}
                                 >
-                                  {importStep === 'saving'
-                                    ? t('settings.data.import.stepSaving')
-                                    : importStep === 'restoring'
-                                      ? t('settings.data.import.stepRestoring')
-                                      : t('settings.data.import.confirmAction')}
+                                  {importStep ? (
+                                    <span key={importStep} className="fg-reveal">{importStatus}</span>
+                                  ) : t('settings.data.import.confirmAction')}
                                 </AlertDialogAction>
                               </AlertDialogFooter>
                             </AlertDialogContent>

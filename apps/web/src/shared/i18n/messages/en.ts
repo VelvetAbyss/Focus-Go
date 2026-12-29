@@ -277,6 +277,7 @@ export const enMessages: TranslationMessages = {
   'settings.data.import.compareDevice': 'This device',
   'settings.data.import.safetyNote': 'A safety copy named focus-go-before-restore… downloads first.',
   'settings.data.import.safetyFailed': 'Couldn’t save the current data first, so nothing was restored or changed.',
+  'settings.data.import.pendingNotes': 'You have unsaved note edits. Open Notes to save them, then try restoring again.',
   'settings.data.import.stepSaving': 'Saving current data…',
   'settings.data.import.stepRestoring': 'Restoring…',
   'settings.data.import.kind.tasks': 'Tasks',

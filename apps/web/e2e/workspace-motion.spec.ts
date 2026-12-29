@@ -333,6 +333,69 @@ test('backup preview recovers from a broken file and keeps the comparison and ac
   }
 })
 
+test('backup actions keep keyboard focus and show retry feedback beside the failed step', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/workspace/settings?section=data')
+  const exportZip = page.getByRole('button', { name: 'Export ZIP' })
+  const restore = page.getByRole('button', { name: 'Restore from backup' })
+  const dialog = page.getByRole('alertdialog')
+  const failNextZip = () => page.evaluate(() => {
+    const create = URL.createObjectURL
+    URL.createObjectURL = blob => {
+      if (blob instanceof Blob && blob.type.includes('zip')) {
+        URL.createObjectURL = create
+        throw new DOMException('Simulated quota error', 'QuotaExceededError')
+      }
+      return create(blob)
+    }
+  })
+  await failNextZip()
+  await exportZip.press('Enter')
+  const result = page.locator('#backup-export-result')
+  await expect(result).toHaveText('Failed to export backup.')
+  await expect(exportZip).toBeFocused()
+  await Promise.all([page.waitForEvent('download'), exportZip.press('Enter')])
+  await expect(result).toHaveText('ZIP backup download started.')
+  await expect(exportZip).toBeFocused()
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), restore.press('Enter')])
+  await picker.setFiles({ name: 'restore.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+    format: 'focus-go-local-backup', schemaVersion: 1, createdAt: Date.now(),
+    db: { name: 'test', version: 17, tables: { notes: [] } }, localStorage: {},
+  })) })
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await failNextZip()
+  const confirm = dialog.getByRole('button', { name: 'Restore and reload' })
+  await confirm.press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('save the current data first')
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 0.98 })
+  await expect(confirm).toBeInViewport({ ratio: 0.98 })
+  await expect(confirm).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(restore).toBeFocused()
+})
+
+test('leaving Data invalidates a still pending backup read', async ({ page }) => {
+  await page.goto('/workspace/settings?section=data')
+  await page.evaluate(() => {
+    const read = File.prototype.text
+    File.prototype.text = async function () {
+      await new Promise(resolve => window.addEventListener('finish-backup', resolve, { once: true }))
+      return read.call(this)
+    }
+  })
+  const restore = page.getByRole('button', { name: 'Restore from backup' })
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), restore.press('Enter')])
+  await picker.setFiles({ name: 'late.json', mimeType: 'application/json', buffer: Buffer.from('invalid') })
+  await expect(page.getByRole('button', { name: 'Checking backup…' })).toBeFocused()
+  await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+  await expect(restore).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-backup')))
+  await page.getByRole('tab', { name: 'Data', exact: true }).click()
+  await expect(restore).toBeEnabled()
+  await expect(page.locator('#backup-error')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
 test('leaving legal keeps the requested settings tab, including on reload and back', async ({ page }) => {
   await page.goto('/workspace/settings/legal/privacy-policy')
   const tab = (section: string) => page.locator(`.settings-nav [id$="trigger-${section}"]`)
