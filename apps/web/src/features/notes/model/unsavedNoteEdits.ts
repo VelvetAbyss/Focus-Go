@@ -33,6 +33,15 @@ const journalFor = (edit: UnsavedEdit<NoteDraft>) => {
   return draftId ? createUnsavedEditJournal<JournalDraft>(key + ':' + draftId) : legacy
 }
 
+export const NOTE_DRAFT_CHANGED = 'focusgo:note-draft-changed'
+const notify = (writing: boolean) => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(NOTE_DRAFT_CHANGED, { detail: writing }))
+}
+// When both storage paths fail, even a recovery copy isn't guaranteed.
+// Keep only revision identifiers, never another copy of the user's text.
+const unprotected = new Map<string, { at: number; copyId?: string }>()
+const slot = (edit: UnsavedEdit<NoteDraft>) => edit.patch.linkedBase?.draftId ?? edit.id
+
 export const unsavedNoteEdits = {
   list() {
     const edits = legacy.list().filter(edit => !edit.patch.unassigned)
@@ -72,23 +81,33 @@ export const unsavedNoteEdits = {
       if (!journalFor(edit).stash({ ...edit, patch: { ...edit.patch, unassigned: true } })) {
         throw new Error('Could not preserve unassigned note draft')
       }
+      notify(false)
     }
   },
+  hasUnprotected: () => unprotected.size > 0,
   stash(edit: UnsavedEdit<NoteDraft>) {
     const journal = journalFor(edit)
-    if (journal.stash(edit)) return true
+    const base = edit.patch.linkedBase
+    let stored = journal.stash(edit)
     // Inline images may leave enough space for the edit but not a second
     // copy of the original. In that case recovery must keep both versions.
-    const base = edit.patch.linkedBase
-    if (!base || edit.patch.contentMd === undefined) return false
-    return journal.stash({ ...edit, patch: { ...edit.patch, linkedBase: {
-      title: base.title, contentMd: '', draftId: base.draftId, copyId: base.copyId, targetCopyId: base.targetCopyId, unverified: true,
-    } } })
+    if (!stored && base && edit.patch.contentMd !== undefined) {
+      stored = journal.stash({ ...edit, patch: { ...edit.patch, linkedBase: {
+        title: base.title, contentMd: '', draftId: base.draftId, copyId: base.copyId, targetCopyId: base.targetCopyId, unverified: true,
+      } } })
+    }
+    if (stored) unprotected.delete(slot(edit))
+    else unprotected.set(slot(edit), { at: edit.at, copyId: base?.copyId })
+    notify(true)
+    return stored
   },
   acknowledge(edit: UnsavedEdit<NoteDraft>) {
     // Separate tabs can choose the same millisecond for different edits.
     journalFor(edit).clear(edit.id, edit.at, patch => patch.linkedBase?.copyId === edit.patch.linkedBase?.copyId
       || (!patch.linkedBase && edit.patch.linkedBase?.copyId === legacyId(edit)))
+    const missing = unprotected.get(slot(edit))
+    if (missing?.at === edit.at && missing.copyId === edit.patch.linkedBase?.copyId) unprotected.delete(slot(edit))
+    notify(false)
   },
 }
 

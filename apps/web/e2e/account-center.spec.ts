@@ -76,6 +76,50 @@ test('account export keeps focus, flushes editors and abandons a closed panel', 
   expect(downloads).toHaveLength(1)
 })
 
+test('settings waits for editors and cancels a backup if the device owner changes during compression', async ({ page, context }) => {
+  await context.addCookies([await signIn('sign-up/email', {
+    email: `settings-${crypto.randomUUID()}@example.test`, name: 'Settings Test', password: 'fixture-password-123',
+  })])
+  await page.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+  await page.goto('/workspace/settings?section=data')
+  await expect(page.getByRole('switch', { name: 'Toggle cloud sync' })).toBeVisible()
+  const button = page.getByRole('button', { name: 'Export ZIP' })
+  const result = page.locator('#backup-export-result')
+  const downloads: string[] = []
+  page.on('download', item => downloads.push(item.suggestedFilename()))
+  await page.evaluate(() => {
+    window.addEventListener('focusgo:prepare-update', event => {
+      const { detail } = event as CustomEvent<{ waitUntil: (promise: Promise<unknown>) => void }>
+      detail.waitUntil(Promise.reject(new Error('Fixture editor write failed')))
+    }, { once: true })
+  })
+  await button.click()
+  await expect(result).toHaveText('Failed to export backup.')
+  await expect(button).toBeFocused()
+  await page.evaluate(() => {
+    const create = URL.createObjectURL
+    const revoke = URL.revokeObjectURL
+    let archive: string
+    URL.createObjectURL = blob => {
+      const url = create(blob)
+      if (blob instanceof Blob && blob.type === 'application/zip') {
+        archive = url
+        localStorage.setItem('focusgo:local-account-owner', 'peer-owner')
+      }
+      return url
+    }
+    URL.revokeObjectURL = url => {
+      if (url === archive) document.body.dataset.archiveReleased = 'yes'
+      revoke(url)
+    }
+  })
+  await button.press('Enter')
+  await expect(page.locator('body')).toHaveAttribute('data-archive-released', 'yes')
+  await expect(result).toHaveText('The account on this device changed. Check your account before trying again.')
+  await expect(button).toBeEnabled()
+  expect(downloads).toEqual([])
+})
+
 test('account panels retain keyboard focus through navigation and a failed retry', async ({ browser }) => {
   const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
   try {

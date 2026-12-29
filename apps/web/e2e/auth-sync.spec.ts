@@ -1195,6 +1195,7 @@ test('data safety: manual sync retries a failed local note save without another 
     await page.getByRole('button', { name: 'New note' }).first().click()
     const editor = page.locator('.note-editor .ProseMirror')
     await editor.waitFor()
+    await expect(status).toContainText('Cloud confirmed', { timeout: 30000 })
     const id = new URL(page.url()).searchParams.get('note')!
     const body = 'Preserve this draft after a failed local save'
     await page.evaluate(async body => {
@@ -1213,10 +1214,29 @@ test('data safety: manual sync retries a failed local note save without another 
     await failed
     const stored = () => page.evaluate(async id => (await (await import('/src/data/db/index.ts')).db.notes.get(id))?.contentMd, id)
     expect(await stored()).toBe('')
+    await expect(status).toContainText('Note draft')
+    await expect(status).not.toContainText('Cloud confirmed')
     await page.getByTestId('sync-status-trigger').click()
-    await page.locator('.sidebar-sync__popover').getByRole('button', { name: /Sync now|Retry upload/ }).click()
+    const panel = page.locator('.sidebar-sync__popover')
+    await expect(panel).not.toContainText('Last confirmed')
+    const retry = panel.getByRole('button')
+    await page.evaluate(() => {
+      window.addEventListener('focusgo:prepare-update', event => {
+        const { detail } = event as CustomEvent<{ waitUntil: (promise: Promise<unknown>) => void }>
+        detail.waitUntil(new Promise(resolve => window.addEventListener('release-fixture', resolve, { once: true })))
+      }, { once: true })
+    })
+    await retry.press('Enter')
+    await expect(retry).toHaveAttribute('aria-busy', 'true')
+    await expect(retry).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(status).not.toContainText('Cloud confirmed')
+    await page.evaluate(() => window.dispatchEvent(new Event('release-fixture')))
     await expect.poll(stored, { timeout: 9000 }).toBe(body)
     await expect(status).toContainText('Cloud confirmed', { timeout: 30000 })
+    await expect(retry).toBeEnabled()
+    await expect(retry).toBeFocused()
+    await expect(panel).not.toContainText('Note draft')
     await page.reload()
     await expect(editor).toHaveText(body)
   } finally { await context.close() }

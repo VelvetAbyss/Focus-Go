@@ -74,6 +74,8 @@ import type { LanguageCode } from '../../shared/i18n/types'
 import { useToast } from '../../shared/ui/toast/toast'
 import {
   createBackupDownload,
+  EditorChangedDuringRestoreError,
+  type EditorSnapshot,
   createBrowserStorageAdapter,
   createTableDatabaseAdapter,
   downloadBackupFile,
@@ -83,6 +85,8 @@ import {
   readBackupFile,
   type ParsedLocalBackup,
 } from '../../shared/backup/localBackup'
+import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
+import { prepareAppUpdate } from '../../shared/runtime/updateLifecycle'
 import { PendingNoteEditsError, unsavedNoteEdits } from '../../features/notes/model/unsavedNoteEdits'
 import { BACKUP_SUMMARY_KINDS, countLocalData, summarizeBackup, type BackupCounts } from '../../shared/backup/backupSummary'
 import { syncRetryMessage } from '../../data/sync/rateLimit'
@@ -736,9 +740,9 @@ const SettingsRoute = () => {
   const [isResetting, setIsResetting] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [checkingBackup, setCheckingBackup] = useState(false)
-  const [exportResult, setExportResult] = useState<'success' | 'incomplete' | 'failed' | null>(null)
-  const [backupError, setBackupError] = useState<'invalidFile' | 'incomplete' | 'failed' | null>(null)
-  const [restoreError, setRestoreError] = useState<'settings.data.import.safetyFailed' | 'settings.data.export.incomplete' | 'settings.data.import.pendingNotes' | null>(null)
+  const [exportResult, setExportResult] = useState<'success' | 'incomplete' | 'failed' | 'accountChanged' | null>(null)
+  const [backupError, setBackupError] = useState<'invalidFile' | 'incomplete' | 'failed' | 'accountChanged' | null>(null)
+  const [restoreError, setRestoreError] = useState<'settings.data.import.safetyFailed' | 'settings.data.export.incomplete' | 'settings.data.import.pendingNotes' | 'settings.data.import.changed' | 'settings.data.accountChanged' | null>(null)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
   const restoreButtonRef = useRef<HTMLButtonElement>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -1063,13 +1067,42 @@ const SettingsRoute = () => {
 
   const backupTableNames = useMemo(() => Object.values(TABLES), [])
 
-  const buildCurrentBackup = async () => createBackupDownload(await exportLocalBackup({
-    db: createTableDatabaseAdapter(db, backupTableNames),
-    storage: createBrowserStorageAdapter(window.localStorage),
-    tableNames: backupTableNames,
-    dbName: DB_NAME,
-    dbVersion: DB_VERSION,
-  }))
+  const sameBackupAccount = () => {
+    try {
+      return getAuth()?.user?.id === accountId && localStorage.getItem(LOCAL_ACCOUNT_OWNER_KEY) === (accountId ?? null)
+    } catch { return false }
+  }
+  const assertBackupAccount = () => {
+    if (!sameBackupAccount()) throw new Error('Backup account changed')
+  }
+
+  const downloadCurrentBackup = async (input: HTMLInputElement | null, editorSnapshot?: EditorSnapshot) => {
+    assertBackupAccount()
+    await prepareAppUpdate()
+    assertBackupAccount()
+    if (!currentBackupView(input)) throw new Error('Backup cancelled')
+    if (editorSnapshot) {
+      await unsavedNoteEdits.beforeRestore(() => db.notes.toArray())
+      assertBackupAccount()
+    }
+    const snapshot = await exportLocalBackup({
+      db: createTableDatabaseAdapter(db, backupTableNames),
+      storage: createBrowserStorageAdapter(window.localStorage),
+      tableNames: backupTableNames,
+      dbName: DB_NAME,
+      dbVersion: DB_VERSION,
+      editorSnapshot,
+    })
+    assertBackupAccount()
+    const download = await createBackupDownload(snapshot)
+    if (!currentBackupView(input) || !sameBackupAccount()) {
+      URL.revokeObjectURL(download.url)
+      throw new Error('Backup cancelled')
+    }
+    downloadBackupFile(editorSnapshot
+      ? { ...download, fileName: download.fileName.replace('focus-go-backup-', 'focus-go-before-restore-') }
+      : download)
+  }
 
   // The input belongs to one visit to Data and one account. A late read
   // must not reopen a restore dialog after leaving and coming back.
@@ -1082,15 +1115,10 @@ const SettingsRoute = () => {
     setExportResult(null)
     setIsExporting(true)
     try {
-      const download = await buildCurrentBackup()
-      if (!currentBackupView(input)) {
-        URL.revokeObjectURL(download.url)
-        return
-      }
-      downloadBackupFile(download)
+      await downloadCurrentBackup(input)
       setExportResult('success')
     } catch (error) {
-      if (currentBackupView(input)) setExportResult(error instanceof IncompleteBackupError ? 'incomplete' : 'failed')
+      if (currentBackupView(input)) setExportResult(!sameBackupAccount() ? 'accountChanged' : error instanceof IncompleteBackupError ? 'incomplete' : 'failed')
     } finally {
       setIsExporting(false)
     }
@@ -1107,15 +1135,18 @@ const SettingsRoute = () => {
     setBackupError(null)
     setRestoreError(null)
     try {
+      assertBackupAccount()
       const backup = await readBackupFile(file, backupTableNames)
+      assertBackupAccount()
       if (!currentBackupView(input)) return
       const { createdAt, counts } = summarizeBackup(backup)
       const deviceCounts = await countLocalData(db).catch(() => null)
       if (!currentBackupView(input)) return
+      assertBackupAccount()
       setPendingImport({ fileName: file.name, payload: backup, takenAt: createdAt, backupCounts: counts, deviceCounts })
       setImportOpen(true)
     } catch (error) {
-      if (currentBackupView(input)) setBackupError(error instanceof IncompleteBackupError ? 'incomplete' : 'invalidFile')
+      if (currentBackupView(input)) setBackupError(!sameBackupAccount() ? 'accountChanged' : error instanceof IncompleteBackupError ? 'incomplete' : 'invalidFile')
     } finally {
       if (currentBackupView(input)) setCheckingBackup(false)
     }
@@ -1137,31 +1168,26 @@ const SettingsRoute = () => {
     setImportStep('saving')
     let restoring = false
     let reloading = false
-    const sameAccount = () => getAuth()?.user?.id === accountId
     try {
-      await unsavedNoteEdits.beforeRestore(() => db.notes.toArray())
-      if (!isCurrent()) return
-      const safety = await buildCurrentBackup()
-      if (!isCurrent()) {
-        URL.revokeObjectURL(safety.url)
-        return
-      }
-      downloadBackupFile({ ...safety, fileName: safety.fileName.replace('focus-go-backup-', 'focus-go-before-restore-') })
+      const editors: EditorSnapshot = new Map()
+      await downloadCurrentBackup(input, editors)
+      assertBackupAccount()
       restoring = true
       setImportStep('restoring')
+      const canReplace = () => isCurrent() && sameBackupAccount()
       await importLocalBackup(pendingImport.payload, {
-        db: createTableDatabaseAdapter(db, backupTableNames),
+        db: createTableDatabaseAdapter(db, backupTableNames, { editors, isCurrent: canReplace }),
         storage: createBrowserStorageAdapter(window.localStorage),
         tableNames: backupTableNames,
-        isCurrent,
+        isCurrent: canReplace,
+        assertAccount: assertBackupAccount,
       })
       // Once the workspace has been replaced, finish its local bookkeeping
       // even if the view closed, but never continue for a different account.
-      if (!sameAccount()) return
-      await restampLocalSnapshotForRestore()
-      if (!sameAccount()) return
-      await resetRxdbSyncDatabase()
-      if (!sameAccount()) return
+      assertBackupAccount()
+      await restampLocalSnapshotForRestore(assertBackupAccount)
+      await resetRxdbSyncDatabase(assertBackupAccount)
+      assertBackupAccount()
       // Repopulate blob cache from the backup so the client-side fallback works
       // when the server reports blobs as missing during the next pull.
       // replaceTables() clears every table including sync_blob_cache; this restores it.
@@ -1172,16 +1198,27 @@ const SettingsRoute = () => {
           createdAt: blobCacheTimestamp,
           updatedAt: blobCacheTimestamp,
         }))
-        if (blobEntries.length > 0) await db.syncBlobCache.bulkPut(blobEntries)
+        if (blobEntries.length > 0) {
+          await db.transaction('rw', db.syncBlobCache, async () => {
+            assertBackupAccount()
+            await db.syncBlobCache.bulkPut(blobEntries)
+            assertBackupAccount()
+          })
+        }
       }
       // Let the browser take over the safety download before the page goes away.
       await new Promise((resolve) => window.setTimeout(resolve, 1200))
       if (!isCurrent()) return
+      assertBackupAccount()
       window.location.reload()
       reloading = true
     } catch (error) {
       if (!isCurrent()) return
-      if (error instanceof PendingNoteEditsError) {
+      if (!sameBackupAccount()) {
+        setRestoreError('settings.data.accountChanged')
+      } else if (error instanceof EditorChangedDuringRestoreError) {
+        setRestoreError('settings.data.import.changed')
+      } else if (error instanceof PendingNoteEditsError) {
         setRestoreError('settings.data.import.pendingNotes')
       } else if (!restoring) {
         setRestoreError(error instanceof IncompleteBackupError
@@ -1890,7 +1927,7 @@ const SettingsRoute = () => {
                                     : 'fg-reveal restore-compare__warning'}
                                 >
                                   {exportResult === 'success' && <CheckCircle2 aria-hidden className="fg-check size-4 shrink-0 text-primary" />}
-                                  {t(`settings.data.export.${exportResult}`)}
+                                  {exportResult === 'accountChanged' ? t('settings.data.accountChanged') : t(`settings.data.export.${exportResult}`)}
                                 </p>
                               )}
                             </div>
@@ -1925,7 +1962,7 @@ const SettingsRoute = () => {
                               </Button>
                               {backupError && (
                                 <p role="alert" id="backup-error" className="fg-reveal restore-compare__warning basis-full lg:max-w-xs">
-                                  {t(`settings.data.import.${backupError}`)}
+                                  {backupError === 'accountChanged' ? t('settings.data.accountChanged') : t(`settings.data.import.${backupError}`)}
                                 </p>
                               )}
                               {isGated && (

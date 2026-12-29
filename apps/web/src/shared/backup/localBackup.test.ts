@@ -209,6 +209,55 @@ describe('localBackup', () => {
     }
   })
 
+  it.each(['notes', 'diary_entries', 'tasks'])('preserves a late edit to %s even after the recovery journal clears', async name => {
+    const database = new Dexie('restore-edits-' + name)
+    database.version(1).stores({ [name]: 'id' })
+    const table = database.table(name)
+    const storage = createStorageAdapter()
+    const editors = new Map<string, unknown[]>()
+    const db = createTableDatabaseAdapter(database, [name], { isCurrent: () => true, editors })
+    try {
+      await table.put({ id: 'a', title: 'Initial', updatedAt: 1 })
+      const backup = await exportLocalBackup({ db, storage, editorSnapshot: editors, tableNames: [name], dbName: 'test', dbVersion: 1 })
+      await table.put({ id: 'a', title: 'Later', updatedAt: 1 })
+      await expect(importLocalBackup(backup, { db, storage, tableNames: [name] })).rejects.toThrow('Editors changed')
+      expect((await table.get('a')).title).toBe('Later')
+      await exportLocalBackup({ db, storage, editorSnapshot: editors, tableNames: [name], dbName: 'test', dbVersion: 1 })
+      await importLocalBackup(backup, { db, storage, tableNames: [name] })
+      expect((await table.get('a')).title).toBe('Initial')
+    } finally { database.close() }
+  })
+
+  it('leaves preferences alone when another account takes over as IndexedDB commits', async () => {
+    const db = createDbAdapter()
+    const storage = createStorageAdapter({ theme: 'dark' })
+    const payload = {
+      format: 'focus-go-local-backup' as const, schemaVersion: 1, createdAt: 1,
+      db: { name: 'test', version: 1, tables: { tasks: [] } }, localStorage: { theme: 'light' },
+    }
+    let owner = 'initial'
+    db.replaceTables = async () => { owner = 'other' }
+    await expect(importLocalBackup(payload, {
+      db, storage, tableNames: ['tasks'],
+      assertAccount: () => { if (owner !== 'initial') throw new Error('Account changed') },
+    })).rejects.toThrow('Account changed')
+    expect(storage.entries).toEqual({ theme: 'dark' })
+  })
+
+  it('rolls back replacement if the owner changes before the transaction commits', async () => {
+    const database = new Dexie('restore-ownership')
+    database.version(1).stores({ notes: 'id' })
+    let current = true
+    const table = database.table('notes')
+    try {
+      await table.put({ id: 'local' })
+      table.hook('deleting', () => { current = false })
+      const db = createTableDatabaseAdapter(database, ['notes'], { isCurrent: () => current, editors: new Map() })
+      await expect(db.replaceTables({ notes: [{ id: 'replacement' }] })).rejects.toThrow('Account changed')
+      expect(await table.toArray()).toEqual([{ id: 'local' }])
+    } finally { database.close() }
+  })
+
   it('does not turn intermediate clears into new cloud deletions', async () => {
     const database = new Dexie('restore-sync-test')
     database.version(1).stores({ tasks: 'id', pending_sync_changes: '++id', trips: 'id' })
