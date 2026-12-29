@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SyncProvider, useSyncActions } from './service'
+import { liveQuery } from 'dexie'
+import { SyncProvider, useSyncActions, useSyncStatus } from './service'
 import { onPrepareAppUpdate } from '../../shared/runtime/updateLifecycle'
 import { SYNC_STATUS_CHANGED_EVENT } from './constants'
 import { SYNC_LOCAL_COMMIT_EVENT } from './capture'
 
 const mocks = vi.hoisted(() => ({ cycle: vi.fn(), ready: vi.fn(), stop: vi.fn(), session: vi.fn(), paused: false, token: 'token', account: 'account-a', read: vi.fn(), authListener: (() => {}) as () => void, markStatus: vi.fn().mockResolvedValue({}) }))
+vi.mock('dexie', async importOriginal => {
+  const actual = await importOriginal<typeof import('dexie')>()
+  return { ...actual, liveQuery: vi.fn(actual.liveQuery) }
+})
 vi.mock('./auth', async importOriginal => ({ ...(await importOriginal<typeof import('./auth')>()), ensureSyncSession: mocks.session, isSyncAuthRequired: () => mocks.paused, useSyncAuthRequired: () => mocks.paused, pauseSyncForAuth: () => { mocks.paused = true } }))
 vi.mock('../../store/auth', () => ({ getAuth: () => ({ accessToken: mocks.token, user: { id: mocks.account } }), subscribeAuth: (listener: () => void) => { mocks.authListener = listener; return () => {} }, useIsLoggedIn: () => true, refreshAuthProfile: async () => {} }))
 vi.mock('../../shared/hooks/usePageActivity', () => ({ usePageActivity: () => 'visible' }))
@@ -54,6 +59,27 @@ describe('sync scheduling', () => {
     expect(mocks.cycle).not.toHaveBeenCalled()
     await tick(1)
     expect(mocks.cycle).toHaveBeenCalledWith(undefined, retryAt)
+  })
+
+  it.each(['idle', 'error', 'blocked'])('releases a busy snapshot when another tab finishes with %s', async status => {
+    // Our final read caught the next tab holding the lock. Its window event
+    // cannot reach us, so only the shared database can settle our controls.
+    mocks.read.mockResolvedValue({ status: 'syncing', updatedAt: 10 })
+    let notify!: (state: unknown) => void
+    const changes = liveQuery<unknown>(() => null)
+    changes.subscribe = observer => {
+      if (observer && typeof observer === 'object' && observer.next) notify = observer.next
+      return { closed: false, unsubscribe: vi.fn() }
+    }
+    vi.mocked(liveQuery).mockReturnValueOnce(changes)
+    const { result } = renderHook(useSyncStatus, { wrapper: SyncProvider })
+    await tick(0)
+    expect(result.current?.status).toBe('syncing')
+    act(() => notify({ status, updatedAt: 9 }))
+    expect(result.current?.status).toBe('syncing')
+    act(() => notify({ status, updatedAt: 11 }))
+    expect(result.current?.status).toBe(status)
+    expect(mocks.cycle).toHaveBeenCalledTimes(1)
   })
 
   it('preserves the retry ticket and local edits while a different tab completes the retry', async () => {

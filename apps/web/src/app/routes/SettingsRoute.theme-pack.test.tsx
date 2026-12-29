@@ -8,9 +8,14 @@ import SettingsRoute from './SettingsRoute'
 import { THEME_BEFORE_MODE_TOGGLE_EVENT, clearThemePackPreview, getThemePalette } from '../../shared/theme/themePack'
 import { applyTheme, writeStoredThemePreference } from '../../shared/theme/theme'
 
-const syncMocks = vi.hoisted(() => ({ expired: false, retryAt: 0, sync: vi.fn() }))
+const syncMocks = vi.hoisted(() => ({ expired: false, retryAt: 0, message: '', sync: vi.fn() }))
 vi.mock('../../data/sync/auth', () => ({ useSyncAuthRequired: () => syncMocks.expired }))
-vi.mock('../../data/sync/service', () => ({ useSyncActions: () => ({ retryAt: syncMocks.retryAt, enabled: true, setEnabled: vi.fn(), syncNow: syncMocks.sync }), useSyncStatus: () => syncMocks.expired || syncMocks.retryAt ? ({ status: 'error', lastError: 'internal error repeated', lastSyncedAt: null }) : null }))
+vi.mock('../../data/sync/service', () => ({
+  useSyncActions: () => ({ retryAt: syncMocks.retryAt, enabled: true, setEnabled: vi.fn(), syncNow: syncMocks.sync }),
+  useSyncStatus: () => syncMocks.expired || syncMocks.retryAt || syncMocks.message
+    ? { status: 'error', lastError: syncMocks.message || 'internal error repeated', lastSyncedAt: null }
+    : null,
+}))
 vi.mock('../layout/LoginModal', () => ({ default: () => <div role="dialog" aria-label="Reauthenticate" /> }))
 
 const mockDashboardGet = vi.fn()
@@ -106,6 +111,7 @@ const chooseThemePack = async (optionText: string) => {
 describe('SettingsRoute theme pack preview', () => {
   beforeEach(() => {
     syncMocks.expired = false
+    syncMocks.message = ''
     window.localStorage.clear()
     applyTheme('light')
     globalThis.ResizeObserver = class ResizeObserver {
@@ -139,6 +145,29 @@ describe('SettingsRoute theme pack preview', () => {
     vi.clearAllMocks()
   })
 
+  it.each([
+    ['notes: 云空间已满 / Cloud storage limit reached (200 / 200 bytes)', 'quota'],
+    ['tasks: Sync request failed: 413', 'content'],
+    ['notes: 同步内容过大 / Sync record too large (private-id)', 'content'],
+    ['Sync paused while offline', 'network'],
+    ['Sync request blocked by browser or network: https://private.example', 'network'],
+    ['Local save is still pending', 'pending'],
+    ['unknown: private-id; tasks: Sync request failed: 405', 'fallback'],
+  ])('offers safe sync guidance for %s', async (message, hint) => {
+    const { setAuth } = await import('../../store/auth')
+    setAuth({ accessToken: 'failure-test', user: { id: 'same-account' } })
+    syncMocks.message = message
+    const user = userEvent.setup()
+    renderRoute()
+    try {
+      await user.click(screen.getByRole('tab', { name: /settings.module.data.title/ }))
+      const summary = await screen.findByText('settings.data.sync.issue.details')
+      await user.click(summary)
+      expect(screen.getByText(`settings.data.sync.issue.${hint}`)).toBeVisible()
+      expect(document.body.textContent).not.toMatch(/private-id|private.example|Sync request failed|HTTP 405/)
+    } finally { setAuth(null) }
+  })
+
   it('shows the next retry time instead of repeated server errors while rate limited', async () => {
     const { setAuth } = await import('../../store/auth')
     setAuth({ accessToken: 'retry-test', user: { id: 'same-account' } })
@@ -149,7 +178,7 @@ describe('SettingsRoute theme pack preview', () => {
       await user.click(screen.getByRole('tab', { name: /settings.module.data.title/ }))
       await waitFor(() => expect(screen.getByText(/retry automatically at/)).toBeVisible())
       expect(screen.getByRole('button', { name: 'settings.data.sync.action' })).toBeDisabled()
-      expect(screen.queryByText('settings.data.sync.error')).not.toBeInTheDocument()
+      expect(screen.queryByText('settings.data.sync.issue.details')).not.toBeInTheDocument()
     } finally { syncMocks.retryAt = 0; setAuth(null) }
   })
 
@@ -164,6 +193,7 @@ describe('SettingsRoute theme pack preview', () => {
       await waitFor(() => expect(screen.getByText('settings.data.sync.authRequired')).toBeVisible())
       expect(screen.getByText('settings.data.sync.authStatus')).toBeVisible()
       expect(screen.queryByText('internal error repeated')).not.toBeInTheDocument()
+      expect(screen.queryByText('settings.data.sync.issue.details')).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'settings.data.sync.signInAgain' }))
       expect(await screen.findByRole('dialog', { name: 'Reauthenticate' })).toBeVisible()
       expect(syncMocks.sync).not.toHaveBeenCalled()

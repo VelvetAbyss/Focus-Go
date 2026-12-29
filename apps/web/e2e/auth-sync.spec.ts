@@ -847,6 +847,61 @@ test('data safety: a failed push retains the latest edit and retry delivers it o
   } finally { await context.close() }
 })
 
+test('settings: sync failure details stay private and keyboard retry waits for local saves', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const email = `sync-feedback-${crypto.randomUUID()}@example.test`
+  const cookie = await authRequest('sign-up/email', { email, password: 'test-only-password-1234', name: 'Sync Test' })
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    await context.addCookies([cookie])
+    await context.addInitScript(() => localStorage.setItem('workbench.ui.language', 'en'))
+    const page = await context.newPage()
+    await page.goto('/workspace/settings?section=data')
+    const status = page.getByTestId('sync-safety-status')
+    const sync = page.getByRole('button', { name: 'Sync now', exact: true })
+    const confirmed = () => page.evaluate(async () =>
+      (await (await import('/src/data/db/index.ts')).db.syncState.get('cloud-sync'))?.lastCloudConfirmedAt)
+    await expect(status).toContainText('Cloud confirmed', { timeout: 45000 })
+    const previous = await confirmed()
+    let failing = true
+    await page.route('**/sync/rxdb/pull', route => failing && route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, json: { error: 'private-marker; notes: Sync request failed: 413' } })
+      : route.continue())
+    await sync.click()
+    const details = page.locator('.settings-sync-issue')
+    await expect(details.locator('summary')).toBeVisible({ timeout: 30000 })
+    await page.setViewportSize({ width: 320, height: 568 })
+    await details.locator('summary').press('Enter')
+    await expect(details.locator('p')).toBeInViewport({ ratio: 0.98 })
+    await expect(details.locator('summary')).toBeFocused()
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect(details).toContainText('HTTP 503')
+    expect((await details.textContent())?.match(/503/g)).toHaveLength(1)
+    await expect(page.locator('body')).not.toContainText(/private-marker|HTTP 413|Sync request failed/)
+    expect(await confirmed()).toBe(previous)
+
+    await page.evaluate(() => {
+      window.addEventListener('focusgo:prepare-update', event => {
+        const { detail } = event as CustomEvent<{ waitUntil: (promise: Promise<unknown>) => void }>
+        detail.waitUntil(new Promise(resolve => window.addEventListener('release-fixture', resolve, { once: true })))
+      }, { once: true })
+    })
+    failing = false
+    await sync.press('Enter')
+    await expect(sync).toHaveAttribute('aria-busy', 'true')
+    await expect(sync).toBeDisabled()
+    await expect(sync).toBeFocused()
+    await page.keyboard.press('Space')
+    expect(await confirmed()).toBe(previous)
+    await page.evaluate(() => window.dispatchEvent(new Event('release-fixture')))
+    await expect(status).toContainText('Cloud confirmed', { timeout: 45000 })
+    await expect(sync).toBeEnabled()
+    await expect(sync).toBeFocused()
+    await expect(details).toHaveCount(0)
+    expect(await confirmed()).toBeGreaterThan(previous!)
+  } finally { await context.close() }
+})
+
 test('data safety: a rate limit survives reload and a second tab retries the newest edit once', async ({ browser }) => {
   test.setTimeout(120_000)
   const email = `limit-${crypto.randomUUID()}@example.test`

@@ -298,6 +298,10 @@ html .focus-shell .dashboard .card.dashboard-widget-card--tasks {
 .focus-shell .settings-nav [role='tab'] { background: transparent; border-radius: 8px; }
 .focus-shell .settings-field-row { padding: 18px 4px; border-bottom: 1px solid var(--rule); background: transparent; box-shadow: none; }
 .focus-shell .settings-field-row:last-child { border-bottom: 0; }
+.focus-shell .settings-sync-issue { max-width: 20rem; }
+.focus-shell .settings-sync-issue summary::-webkit-details-marker { display: none; }
+.focus-shell .settings-sync-issue summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.focus-shell .settings-sync-issue[open] .fg-turn { rotate: 180deg; }
 .focus-shell .support-page { margin-inline: auto; padding: var(--workspace-inset); }
 
 /* A visible focus state is part of the redesign. This intentionally supersedes
