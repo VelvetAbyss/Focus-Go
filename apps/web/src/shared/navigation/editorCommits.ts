@@ -1,6 +1,9 @@
 import type { DiaryEntry, NoteItem } from '../../data/models/types'
 
-type EditorCommit = { kind: 'note'; record: NoteItem } | { kind: 'diary'; record: DiaryEntry }
+type EditorCommit = (
+  | { kind: 'note'; record: NoteItem }
+  | { kind: 'diary'; record: DiaryEntry }
+) & { replaces?: string }
 type Listener = (commit: EditorCommit) => void
 
 // Local to this tab. Listeners only receive successful writes while mounted.

@@ -265,19 +265,27 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
     // A debounced editor write may commit after the palette takes its
     // snapshot. Merge only that record, including commits during the read.
     const editors = editorDocs(t('notes.trash.untitled'))
-    const pending: SearchDoc[] = []
+    type Edit = { saved: SearchDoc; replaces?: string }
+    const pending: Edit[] = []
     let loaded = false
-    const mergeCommit = (docs: SearchDoc[], saved: SearchDoc) => {
+    const mergeCommit = (docs: SearchDoc[], { saved, replaces }: Edit) => {
+      // A conflict creates a new ID. Retire the old snapshot until the
+      // editor can supply the original again, if it is still active.
+      const next = replaces ? docs.filter(doc =>
+        doc.kind !== saved.kind || doc.id !== replaces || doc.updatedAt > saved.updatedAt
+      ) : docs
       const same = (doc: SearchDoc) => doc.kind === saved.kind && doc.id === saved.id
-      if (docs.some(doc => same(doc) && doc.updatedAt > saved.updatedAt)) return docs
-      const next = docs.filter(doc => !same(doc))
-      if (saved.kind !== 'diary' || saved.body.trim()) next.push(saved)
-      return next
+      if (next.some(doc => same(doc) && doc.updatedAt > saved.updatedAt)) return next
+      const merged = next.filter(doc => !same(doc))
+      if (saved.kind !== 'diary' || saved.body.trim()) merged.push(saved)
+      return merged
     }
     const unsubscribeEditors = subscribeEditorCommits(commit => {
       const saved = commit.kind === 'note' ? editors.note(commit.record) : editors.diary(commit.record)
-      if (loaded) setSearchIndex(docs => mergeCommit(docs, saved))
-      else pending.push(saved)
+      if (commit.replaces) saved.meta = language === 'zh' ? '已另存副本' : 'Saved copy'
+      const edit = { saved, replaces: commit.replaces }
+      if (loaded) setSearchIndex(docs => mergeCommit(docs, edit))
+      else pending.push(edit)
     })
     setIndexState('loading')
     setSearchIndex([])
@@ -297,7 +305,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
       unsubscribe()
       unsubscribeEditors()
     }
-  }, [t, crmInstalled, attempt])
+  }, [t, language, crmInstalled, attempt])
 
   const createTask = async () => {
     const raw = query.trim()
@@ -532,6 +540,8 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                 return (
                   <Command.Group key={kind} value={kind} heading={heading} className="command-palette__group">
                     {groupHits.map((hit) => {
+                      const label = hit.kind === 'customer' && hit.closed ? (language === 'zh' ? '已归档' : 'Archived') : hit.meta
+                      const detail = [label, hit.snippet].filter(Boolean).join(' · ')
                       const Icon = kind === 'task' ? (hit.closed ? CircleCheck : Circle) : kind === 'note' ? FileText : kind === 'diary' ? NotebookPen : kind === 'customer' ? Users : FolderKanban
                       return (
                         <div className="command-hit" key={`${kind}:${hit.id}`}>
@@ -542,9 +552,7 @@ const CommandMenu = ({ onOpenChange }: Pick<CommandPaletteProps, 'onOpenChange'>
                         >
                           <Icon className="size-4" />
                           <span>{hit.title}</span>
-                          {hit.kind === 'customer' && hit.closed
-                            ? <strong>{language === 'zh' ? '已归档' : 'Archived'}{hit.snippet && ' · ' + hit.snippet}</strong>
-                            : hit.snippet ? <strong>{hit.snippet}</strong> : null}
+                          {detail && <strong className={hit.meta ? 'fg-reveal' : undefined}>{detail}</strong>}
                         </Command.Item>
                         {hit.task && !hit.closed && <button type="button" aria-label={(language==='zh'?'任务操作 · ':'Actions · ')+hit.title}
                           aria-pressed={activeResult === 'task:' + hit.id}

@@ -1,5 +1,5 @@
 import { notifyEditorCommit } from '../../../shared/navigation/editorCommits'
-import { restoreEditorFocus } from '../../../shared/util/restoreEditorFocus'
+import { captureCopyFocus, restoreEditorFocus, type CopyFocus } from '../../../shared/util/restoreEditorFocus'
 import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOpenRequest } from '../../../shared/navigation/openRequest'
@@ -277,6 +277,7 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
   const selectedIdRef = useRef<string | null>(null)
   const selectedEntryRef = useRef<DiaryEntry | null>(null)
   // A freshly created entry takes the caret so writing starts without an extra click.
+  const copyFocus = useRef<CopyFocus | null>(null)
   const [focusEntryId, setFocusEntryId] = useState<string | null>(null)
   const [entriesReady, setEntriesReady] = useState(false)
   const handledDiarySearchRef = useRef<string | null>(null)
@@ -596,7 +597,7 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
       if (latest !== write) return
       inflightWrites.current.delete(entryId)
       if (!mounted.current) return
-      notifyEditorCommit({ kind: 'diary', record: updated })
+      notifyEditorCommit({ kind: 'diary', record: updated, replaces: copied ? entryId : undefined })
       if (unprotectedEntry.current === entryId) {
         unprotectedEntry.current = null
         setBlockedImage(false)
@@ -605,6 +606,7 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
       if (selectedEntryRef.current?.id === entryId) {
         selectedEntryRef.current = updated
         if (copied) {
+          copyFocus.current = captureCopyFocus(document.querySelector<HTMLElement>('.diary-page .ProseMirror'), updated.id)
           setSelectedId(updated.id)
           setFocusEntryId(updated.id)
           if (!leaving.current) writeDiaryUrl(updated.id, view, selectedDateKey, { replace: true })
@@ -620,7 +622,10 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
         setRangeRevision(value => value + 1)
         const revision = allEntriesRevisionRef.current
         void diaryRepo.listActive().then(rows => {
-          if (allEntriesRevisionRef.current === revision) setAllEntries(rows)
+          if (!mounted.current || allEntriesRevisionRef.current !== revision) return
+          setAllEntries(rows)
+          const original = rows.find(row => row.id === entryId)
+          if (original) notifyEditorCommit({ kind: 'diary', record: original })
         }).catch(() => setSaveError('failed'))
       } else {
         const replace = (rows: DiaryEntry[]) => rows.map(row => row.id === updated.id ? updated : row)
@@ -897,17 +902,22 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
           ? (language === 'zh' ? '日记保存失败，已保留本机草稿。重新打开日记时会重试。' : 'Diary save failed. A local draft will be retried when you reopen Diary.')
           : (language === 'zh' ? '日记读写失败，请保持页面打开并复制未保存的内容。' : 'Diary storage is unavailable. Keep this page open and copy any unsaved text.')}
       </p>}
-      {recovered && <div role="status" className="diary-page__recovery">
+      {recovered && <div role="status" className="diary-page__recovery fg-reveal">
         <span>{language === 'zh' ? '原文有变，已另存副本。' : 'The original entry changed. Your edit was saved separately.'}</span>
         {selectedId !== recovered.id && <button type="button" onClick={() => {
           setSearchParams(new URLSearchParams({ entry: recovered.id, view: 'day', date: recovered.dateKey }))
         }}>{language === 'zh' ? '打开副本' : 'Open copy'}</button>}
-        <button type="button" aria-label={language === 'zh' ? '关闭提示' : 'Dismiss'} onClick={() => setRecovered(null)}>
+        <button type="button" aria-label={language === 'zh' ? '关闭提示' : 'Dismiss'} onClick={event => {
+          setRecovered(null)
+          if (event.detail === 0) {
+            restoreEditorFocus(document.querySelector<HTMLElement>('.diary-page .ProseMirror') ?? document.querySelector<HTMLButtonElement>('.diary-page__new'))
+          }
+        }}>
           <X size={15} aria-hidden="true" />
         </button>
       </div>}
       {rangeFailed && (
-        <div role="alert" className="diary-page__recovery">
+        <div role="alert" className="diary-page__recovery fg-reveal">
           <span>{language === 'zh' ? '这个时段的日记没能加载。' : 'Could not load entries for this period.'}</span>
           <button type="button" onClick={() => {
             setRangeResult(null)
@@ -1210,6 +1220,7 @@ const DiaryPage = ({ requestedKey, onSaving }: DiaryPageProps) => {
                 onImagePaste={handleImagePaste}
                 placeholder={t('diary.pagePlaceholder')}
                 onChange={(next) => handleEditorChange(selectedEntry, next)}
+                copyFocus={copyFocus}
                 autoFocusKey={selectedId === focusEntryId ? focusEntryId : null}
               />
             </>

@@ -1,3 +1,4 @@
+import { restoreCopyFocus, type CopyFocus } from '../../../shared/util/restoreEditorFocus'
 import type { RefObject } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extension-placeholder'
@@ -47,6 +48,7 @@ type DiaryEditorProps = {
   onChange: (next: DiaryEditorValue) => void
   onFlush?: () => void
   onImagePaste?: (done: Promise<boolean>) => void
+  copyFocus?: RefObject<CopyFocus | null>
   flushRef?: RefObject<(() => void) | null>
   /** Changes to a new id when a freshly created entry should take the caret. */
   autoFocusKey?: string | null
@@ -67,7 +69,7 @@ const uploadImageAsDataUrl = async (file: File): Promise<string> => {
   })
 }
 
-const DiaryEditor = ({ value, placeholder, onChange, onFlush, onImagePaste, flushRef, autoFocusKey = null }: DiaryEditorProps) => {
+const DiaryEditor = ({ value, placeholder, onChange, onFlush, onImagePaste, flushRef, copyFocus, autoFocusKey = null }: DiaryEditorProps) => {
   const { t, language } = useI18n()
   const [readingImages, setReadingImages] = useState(false)
   const [pasteError, setPasteError] = useState(false)
@@ -235,8 +237,9 @@ const DiaryEditor = ({ value, placeholder, onChange, onFlush, onImagePaste, flus
 
   // Declared after the content sync so the caret lands in the new entry's document.
   useEffect(() => {
+    if (editor && restoreCopyFocus(copyFocus, autoFocusKey, editor)) return
     if (autoFocusKey && editor) editor.commands.focus('end')
-  }, [autoFocusKey, editor])
+  }, [autoFocusKey, editor, copyFocus])
 
   return (
     <div className="note-editor diary-editor">
