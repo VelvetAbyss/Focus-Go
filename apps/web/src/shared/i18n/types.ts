@@ -298,6 +298,7 @@ export type TranslationKey =
   | 'settings.data.import.compareDevice'
   | 'settings.data.import.safetyNote'
   | 'settings.data.import.safetyFailed'
+  | 'settings.data.import.pendingNotes'
   | 'settings.data.import.stepSaving'
   | 'settings.data.import.stepRestoring'
   | 'settings.data.import.kind.tasks'

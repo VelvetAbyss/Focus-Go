@@ -44,6 +44,41 @@ describe('localBackup', () => {
     expect(storage.entries).toEqual({ theme: 'dark' })
   })
 
+  it.each(['sync_conflicts', 'local_symbolic', 'pending_sync_changes'])('rejects %s alone as a workspace backup', async name => {
+    const db = createDbAdapter({ notes: [{ id: 'keep' }] })
+    const storage = createStorageAdapter()
+    const payload = {
+      format: 'focus-go-local-backup' as const, schemaVersion: 1, createdAt: 1,
+      db: { name: 'test', version: 1, tables: { [name]: [] } }, localStorage: {},
+    }
+    await expect(readBackupFile(new File([JSON.stringify(payload)], 'test.json'))).rejects.toThrow('Invalid backup file')
+    await expect(importLocalBackup(payload, { db, storage, tableNames: ['notes', name] })).rejects.toThrow('Invalid backup file')
+    expect(db.tables.notes).toEqual([{ id: 'keep' }])
+  })
+
+  it.each(['???', 'YQ=='])('checks trip attachment bytes before preview and restore (%s)', async base64 => {
+    const db = createDbAdapter({ trip_attachments: [{ id: 'keep' }] })
+    const storage = createStorageAdapter()
+    const tableNames = ['trip_attachments']
+    const tables = { trip_attachments: [{ id: 'image', size: 5, blob: { __type: 'blob', mimeType: 'image/png', base64 } }] }
+    const manifest = { format: 'focus-go-local-backup-v2' as const, schemaVersion: 2, createdAt: 1, db: { name: 'test', version: 1, tables }, blobs: {} }
+    const zip = new JSZip().file('manifest.json', JSON.stringify(manifest)).file('localStorage/settings.json', '{}')
+    const file = new File([await zip.generateAsync({ type: 'arraybuffer' })], 'test.zip')
+    await expect(readBackupFile(file)).rejects.toThrow('Missing backup content')
+    await expect(importLocalBackup({ manifest, localStorage: {}, blobs: {} }, { db, storage, tableNames })).rejects.toThrow('Missing backup content')
+    expect(db.tables.trip_attachments).toEqual([{ id: 'keep' }])
+  })
+
+  it('allows empty trip files but refuses to build a truncated safety copy', async () => {
+    const db = createDbAdapter({ trip_attachments: [{ id: 'empty', size: 0, blob: new Blob([]) }] })
+    const options = { db, storage: createStorageAdapter(), tableNames: ['trip_attachments'], dbName: 'test', dbVersion: 49 }
+    const payload = await exportLocalBackup(options)
+    await importLocalBackup(payload, options)
+    expect(db.tables.trip_attachments[0]).toMatchObject({ id: 'empty', size: 0 })
+    db.tables.trip_attachments = [{ id: 'short', size: 3, blob: new Blob(['a']) }]
+    await expect(exportLocalBackup(options)).rejects.toThrow('Missing backup content')
+  })
+
   it('rolls back earlier writes and keeps preferences if another table fails', async () => {
     const database = new Dexie('restore-rollback-test')
     database.version(1).stores({ tasks: 'id', notes: 'id, &title' })
