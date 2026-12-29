@@ -1,9 +1,10 @@
 import { PolicyConfirmationFields } from '../../shared/legal/PolicyConfirmationFields'
 import { policyConfirmation } from '../../shared/legal/policies'
 import { X, LogIn, UserPlus, Mail, KeyRound, Eye, EyeOff } from 'lucide-react'
-import type { FormEvent } from 'react'
-import { useRef, useState } from 'react'
+import type { FormEvent, RefObject } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
+import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { navigateTabs } from '../../shared/ui/tabNavigation'
 import { authClient, desktopOAuthCallbackURL } from '../../config/authClient'
 import { finishBetterAuthSession, getGoogleAuthCallbackURL } from '../../config/authRuntime'
@@ -14,6 +15,8 @@ type LoginModalProps = {
   onClose: () => void
   /** Opened because the session expired: say so, and that nothing local was lost. */
   reason?: 'expired'
+  /** The triggering action may disappear with its parent popover. */
+  returnFocusRef?: RefObject<HTMLButtonElement | null>
 }
 
 type Mode = 'login' | 'signup'
@@ -22,7 +25,7 @@ const looksLikeEmail = (value: string) => /\S+@\S+\.\S+/.test(value)
 
 const REMEMBER_KEY = 'fg_remembered_account'
 
-const LoginModal = ({ onClose, reason }: LoginModalProps) => {
+const LoginModal = ({ onClose, reason, returnFocusRef }: LoginModalProps) => {
   const { language } = useI18n()
   const [policyAccepted, setPolicyAccepted] = useState(false)
   const [mode, setMode] = useState<Mode>('login')
@@ -34,9 +37,26 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(() => localStorage.getItem(REMEMBER_KEY) !== null)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [pending, setPending] = useState<'form' | 'google' | null>(null)
+  const loading = pending !== null
+
+  const selectMode = (next: Mode) => {
+    if (mode === next || loading) return
+    setError(null)
+    setMode(next)
+  }
 
   const triggerRef = useRef<HTMLElement | null>(null)
+  const errorRef = useRef<HTMLParagraphElement>(null)
+
+  useLayoutEffect(() => {
+    const alert = errorRef.current
+    if (!alert) return
+    // In short dialogs the message can push the focused action below the fold.
+    const action = alert.closest('.login-modal__content')?.querySelector('.login-modal__cta:focus, .login-modal__google:focus')
+    action?.scrollIntoView?.({ block: 'nearest' })
+    alert.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
 
   const copy = {
     eyebrow: 'Focus&go',
@@ -72,7 +92,7 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
     event.preventDefault()
     if (loading) return
     setError(null)
-    setLoading(true)
+    setPending('form')
     try {
       if (mode === 'signup') {
         if (!policyAccepted) throw new Error(language === 'zh' ? '请先阅读并确认当前条款和隐私告知。' : 'Please read and confirm the current terms and privacy notice.')
@@ -104,7 +124,7 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
     } catch (err) {
       setError(err instanceof Error && err.message === 'POLICY_CONFIRMATION_REQUIRED' ? (language === 'zh' ? '政策版本已变化，请刷新页面、阅读新版后重新确认。' : 'The policy edition changed. Refresh, review the new edition and confirm again.') : err instanceof Error ? err.message : (language === 'zh' ? '登录失败。' : 'Sign in failed.'))
     } finally {
-      setLoading(false)
+      setPending(null)
     }
   }
 
@@ -112,7 +132,7 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
     if (loading) return
     if (!policyAccepted) { setError(language === 'zh' ? 'Google 首次登录可能创建账号，请先阅读并确认条款和隐私告知。' : 'Google may create an account on first sign-in. Read and confirm the terms and privacy notice first.'); return }
     setError(null)
-    setLoading(true)
+    setPending('google')
     try {
       // Desktop: route the callback to the server endpoint that deep-links back,
       // and open the provider in the system browser (Google blocks embedded
@@ -123,7 +143,7 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
       if (result.url) {
         if (platform.isDesktop) {
           await platform.openExternal(result.url)
-          setLoading(false)
+          setPending(null)
           return
         }
         window.location.href = result.url
@@ -132,7 +152,7 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
       await finishAuth(result.token, result.user)
     } catch (err) {
       setError(err instanceof Error && err.message === 'POLICY_CONFIRMATION_REQUIRED' ? (language === 'zh' ? '政策版本已变化，请刷新页面、阅读新版后重新确认。' : 'The policy edition changed. Refresh, review the new edition and confirm again.') : err instanceof Error ? err.message : (language === 'zh' ? 'Google 登录失败。' : 'Google sign in failed.'))
-      setLoading(false)
+      setPending(null)
     }
   }
 
@@ -149,7 +169,7 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
             onCloseAutoFocus={event => {
               event.preventDefault()
               // Focusing a restricted guest action would immediately open the same dialog.
-              const trigger = triggerRef.current
+              const trigger = returnFocusRef?.current ?? triggerRef.current
               const gated = trigger?.closest('[data-auth-gated]') && !trigger.closest('[data-auth-preview-allowed="true"]')
               const target = gated || trigger?.closest('[inert]') || !trigger?.isConnected || trigger === document.body
                 ? document.querySelector<HTMLElement>('.focus-shell__mobile-bar [aria-controls="workspace-navigation"], .sidebar-user-panel--guest')
@@ -157,22 +177,25 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
               target?.focus({ preventScroll: true })
             }}
           >
-        <button type="button" className="login-modal__close" onClick={onClose} aria-label={language === 'zh' ? '关闭' : 'Close'}>
-          <X size={13} strokeWidth={2.5} />
-        </button>
+        <div className="login-modal__bar">
+          <p className="login-modal__eyebrow">{copy.eyebrow}</p>
+          <button type="button" className="login-modal__close" onClick={onClose} aria-label={language === 'zh' ? '关闭' : 'Close'}>
+            <X size={15} />
+          </button>
+        </div>
 
         <div className="login-modal__content">
           <div className="login-modal__header">
-            <p className="login-modal__eyebrow">{copy.eyebrow}</p>
             <Dialog.Title className="login-modal__title">{copy.title}</Dialog.Title>
             <Dialog.Description className="login-modal__subtitle">{copy.subtitle}</Dialog.Description>
           </div>
 
           <div className="login-modal__tabs" role="tablist" aria-label={copy.title} onKeyDown={navigateTabs}>
-            <button type="button" role="tab" aria-selected={mode === 'login'} tabIndex={mode === 'login' ? 0 : -1} className={mode === 'login' ? 'is-active' : ''} onClick={() => setMode('login')}>
+            <ActiveIndicator />
+            <button type="button" role="tab" aria-selected={mode === 'login'} tabIndex={mode === 'login' ? 0 : -1} className={mode === 'login' ? 'is-active' : ''} disabled={loading} onClick={() => selectMode('login')}>
               {copy.login}
             </button>
-            <button type="button" role="tab" aria-selected={mode === 'signup'} tabIndex={mode === 'signup' ? 0 : -1} className={mode === 'signup' ? 'is-active' : ''} onClick={() => setMode('signup')}>
+            <button type="button" role="tab" aria-selected={mode === 'signup'} tabIndex={mode === 'signup' ? 0 : -1} className={mode === 'signup' ? 'is-active' : ''} disabled={loading} onClick={() => selectMode('signup')}>
               {copy.signup}
             </button>
           </div>
@@ -180,21 +203,21 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
           <form className="login-modal__form" onSubmit={(event) => void handleSubmit(event)}>
             {mode === 'signup' ? (
               <>
-                <label className="login-modal__field">
+                <label className="login-modal__field fg-reveal">
                   <span>{copy.email}</span>
                   <div>
                     <Mail size={14} />
                     <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" required />
                   </div>
                 </label>
-                <label className="login-modal__field">
+                <label className="login-modal__field fg-reveal">
                   <span>{copy.username}</span>
                   <div>
                     <UserPlus size={14} />
                     <input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required minLength={3} maxLength={30} />
                   </div>
                 </label>
-                <label className="login-modal__field">
+                <label className="login-modal__field fg-reveal">
                   <span>{copy.name}</span>
                   <div>
                     <LogIn size={14} />
@@ -203,7 +226,7 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
                 </label>
               </>
             ) : (
-              <label className="login-modal__field">
+              <label className="login-modal__field fg-reveal">
                 <span>{copy.account}</span>
                 <div>
                   <Mail size={14} />
@@ -233,7 +256,6 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
                   className="login-modal__pw-toggle"
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? copy.hidePassword : copy.showPassword}
-                  tabIndex={-1}
                 >
                   {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
@@ -252,17 +274,18 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
             )}
 
             <PolicyConfirmationFields language={language} checked={policyAccepted} onChange={setPolicyAccepted} required={mode === 'signup'} disabled={loading} />
-            {error ? <p className="login-modal__error">{error}</p> : null}
+            {error ? <p ref={errorRef} role="alert" className="login-modal__error fg-reveal">{error}</p> : null}
 
-            <button type="submit" className="login-modal__cta" disabled={loading || (mode === 'signup' && !policyAccepted)}>
-              {loading ? (
+            <button type="submit" className="login-modal__cta" aria-busy={pending === 'form'}
+              aria-disabled={pending === 'form' || undefined} disabled={pending === 'google' || (mode === 'signup' && !policyAccepted)}>
+              {pending === 'form' ? (
                 <span className="login-modal__spinner" />
               ) : mode === 'signup' ? (
                 <UserPlus size={14} />
               ) : (
                 <LogIn size={14} />
               )}
-              {loading ? (language === 'zh' ? '请稍候…' : 'Please wait…') : (mode === 'signup' ? copy.signup : copy.login)}
+              {pending === 'form' ? (language === 'zh' ? '请稍候…' : 'Please wait…') : (mode === 'signup' ? copy.signup : copy.login)}
             </button>
           </form>
 
@@ -270,7 +293,8 @@ const LoginModal = ({ onClose, reason }: LoginModalProps) => {
             <span>{language === 'zh' ? '或' : 'or'}</span>
           </div>
 
-          <button type="button" className="login-modal__google" onClick={() => void handleGoogle()} disabled={loading}>
+          <button type="button" className="login-modal__google fg-action" aria-busy={pending === 'google'}
+            aria-disabled={pending === 'google' || undefined} disabled={pending === 'form'} onClick={() => void handleGoogle()}>
             <GoogleIcon />
             {copy.google}
           </button>

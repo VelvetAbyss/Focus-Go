@@ -171,6 +171,78 @@ test('small diary keeps a writable surface and saves an immediate return to the 
   await expect(entry).toBeInViewport()
 })
 
+test('guest login can be cancelled on first open without waiting for another script', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/workspace/settings/legal')
+  const menu = page.getByRole('button', { name: 'Open navigation' })
+  const account = page.locator('.sidebar-user-panel--guest')
+  const dialog = page.getByRole('dialog', { name: 'Sign in to your account' })
+  await menu.click()
+  // A slow connection must not consume Escape in the drawer, then open a late dialog.
+  let resume!: () => void
+  const held = new Promise<void>(resolve => { resume = resolve })
+  await page.route(/\/LoginModal[^/]*\.(tsx|js)(\?.*)?$/, async route => {
+    await held
+    await route.continue()
+  })
+  try {
+    await account.click()
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+    await page.keyboard.press('Escape')
+  } finally {
+    resume()
+  }
+  await expect(menu).toBeFocused()
+  await expect(dialog).toHaveCount(0)
+  await menu.click()
+  await account.click()
+  await dialog.getByRole('button', { name: 'Continue with Google' }).scrollIntoViewIfNeeded()
+  const close = dialog.getByRole('button', { name: 'Close' })
+  await expect(close).toBeInViewport({ ratio: 0.99 })
+  await close.click()
+  await expect(menu).toBeFocused()
+})
+
+test('login tabs keep their position and keyboard focus when the fields change', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/workspace/settings/legal')
+  const account = page.locator('.sidebar-user-panel--guest')
+  await account.click()
+  const dialog = page.getByRole('dialog')
+  const signIn = dialog.getByRole('tab', { name: 'Sign in' })
+  const signUp = dialog.getByRole('tab', { name: 'Create account' })
+  const pill = dialog.locator('.ui-active-indicator')
+  await expect(pill).toHaveCSS('opacity', '1')
+  const position = () => signIn.evaluate(async el => {
+    const panel = el.closest('[role=dialog]')!
+    await Promise.allSettled(panel.getAnimations().map(animation => animation.finished))
+    return el.getBoundingClientRect().top
+  })
+  const top = await position()
+  const matches = () => pill.evaluate(el => {
+    const active = el.parentElement!.querySelector<HTMLElement>('[aria-selected=true]')!
+    return Math.abs(el.getBoundingClientRect().left - active.getBoundingClientRect().left) < 1
+  })
+  await signIn.press('ArrowRight')
+  await expect(signUp).toBeFocused()
+  await expect(signUp).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(matches).toBe(true)
+  expect(await position()).toBe(top)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await signUp.press('ArrowLeft')
+  await expect(signIn).toBeFocused()
+  await expect.poll(matches).toBe(true)
+  await expect.poll(() => pill.evaluate(el => parseFloat(getComputedStyle(el).transitionDuration))).toBeLessThan(0.01)
+  await dialog.locator('input[autocomplete=current-password]').focus()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Show password' })).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(dialog.locator('input[autocomplete=current-password]')).toHaveAttribute('type', 'text')
+  await page.keyboard.press('Escape')
+  await expect(account).toBeFocused()
+})
+
 test('mobile navigation and calendar dismiss without tabbing into a hidden panel', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/calendar')

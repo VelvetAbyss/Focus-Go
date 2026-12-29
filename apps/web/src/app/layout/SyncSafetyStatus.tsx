@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowUpRight, Cloud, CloudCheck, CloudOff, LoaderCircle, Pause, RefreshCw, TriangleAlert } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../shared/ui/popover'
 import './syncSafetyStatus.css'
@@ -10,8 +10,7 @@ import { useSyncActions } from '../../data/sync/service'
 import { useSyncSafety } from '../../data/sync/useSyncSafety'
 import { useI18n } from '../../shared/i18n/useI18n'
 import { Button } from '@/components/ui/button'
-
-const LoginModal = lazy(() => import('./LoginModal'))
+import LoginModal from './LoginModal'
 
 export default function SyncSafetyStatus() {
   const [showLogin, setShowLogin] = useState(false)
@@ -33,6 +32,7 @@ export default function SyncSafetyStatus() {
   const [retrying, setRetrying] = useState(false)
   const [retryFailed, setRetryFailed] = useState(false)
   const headingId = useId()
+  const syncTrigger = useRef<HTMLButtonElement>(null)
   const settingsLink = useRef<HTMLAnchorElement>(null)
   const loggedIn = useIsLoggedIn()
   const authRequired = useSyncAuthRequired()
@@ -93,7 +93,7 @@ export default function SyncSafetyStatus() {
       <span className="sidebar-sync" data-tone={tone}>
         <span className="sr-only" data-testid="sync-safety-status" role={problem ? 'alert' : 'status'}>{summary}</span>
         <PopoverTrigger asChild>
-          <button type="button" className="sidebar-sync__trigger" data-testid="sync-status-trigger"
+          <button ref={syncTrigger} type="button" className="sidebar-sync__trigger" data-testid="sync-status-trigger"
             aria-label={summary} title={summary}>
             <Icon className={syncing ? 'sidebar-sync__spinner' : ''} size={17} strokeWidth={1.7} aria-hidden="true" />
             {(pending > 0 || problem) && <span className="sidebar-sync__dot" aria-hidden="true" />}
@@ -138,9 +138,7 @@ export default function SyncSafetyStatus() {
   return (
     <>
       {panel}
-      {showLogin && <Suspense fallback={null}>
-        <LoginModal reason="expired" onClose={() => setShowLogin(false)} />
-      </Suspense>}
+      {showLogin && <LoginModal reason="expired" returnFocusRef={syncTrigger} onClose={() => setShowLogin(false)} />}
     </>
   )
 }

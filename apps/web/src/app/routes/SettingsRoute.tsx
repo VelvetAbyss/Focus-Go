@@ -2,7 +2,7 @@ import { liveQuery } from 'dexie'
 import AnonymousCountsSetting from '../../shared/metrics/AnonymousCountsSetting'
 import { useSyncAuthRequired } from '../../data/sync/auth'
 import { LEGAL_DOCUMENTS, policyUrl, type LegalDocument, type LegalDocumentKey } from '../../shared/legal/policies'
-import { Suspense, lazy, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -119,8 +119,7 @@ import {
   writePersonalApiKey,
   type PersonalApiKeyService,
 } from '../../shared/integrations/personalApiKeys'
-
-const LoginModal = lazy(() => import('../layout/LoginModal'))
+import LoginModal from '../layout/LoginModal'
 import { appIntlLocale } from '../../shared/i18n/format'
 import ActiveIndicator from '../../shared/motion/ActiveIndicator'
 import { DURATION, EASE } from '../../shared/motion/tokens'
@@ -2074,11 +2073,7 @@ const SettingsRoute = () => {
           </Card>
         </Tabs>
       </div>
-      {showLoginModal ? (
-        <Suspense fallback={null}>
-          <LoginModal onClose={() => setShowLoginModal(false)} />
-        </Suspense>
-      ) : null}
+      {showLoginModal && <LoginModal onClose={() => setShowLoginModal(false)} />}
     </div>
   )
 }
