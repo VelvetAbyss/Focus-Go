@@ -8,6 +8,7 @@ import LabsPage from './LabsPage'
 import type { FeatureCatalogItem } from '../labsApi'
 
 const mockPushToast = vi.fn()
+const dismissByKey = vi.fn()
 const mockInstall = vi.fn(async () => undefined)
 const mockRemove = vi.fn(async () => undefined)
 const mockRestore = vi.fn(async () => undefined)
@@ -19,7 +20,7 @@ vi.mock('../LabsContext', () => ({
 }))
 
 vi.mock('../../../shared/ui/toast/toast', () => ({
-  useToast: () => ({ push: mockPushToast }),
+  useToast: () => ({ push: mockPushToast, dismissByKey }),
 }))
 
 const i18n = {
@@ -105,6 +106,7 @@ const renderPage = () =>
 describe('LabsPage', () => {
   beforeEach(() => {
     mockPushToast.mockReset()
+    dismissByKey.mockClear()
     mockInstall.mockClear()
     mockRemove.mockClear()
     mockRestore.mockClear()
@@ -178,6 +180,20 @@ describe('LabsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: i18n.labs.install }))
 
     await waitFor(() => expect(mockInstall).toHaveBeenCalledWith('habit-tracker'))
+  })
+
+  it('clears only the Labs notice on exit and ignores late completion', async () => {
+    let finish!: () => void
+    mockInstall.mockImplementationOnce(() => new Promise<undefined>(resolve => { finish = () => resolve(undefined) }))
+    mockUseLabs.mockReturnValue({ ready: true, catalog: [makeFeature('available')], install: mockInstall })
+    const { unmount } = renderPage()
+    await userEvent.click(screen.getByRole('button', { name: i18n.labs.install }))
+    dismissByKey.mockClear()
+    unmount()
+    expect(dismissByKey).toHaveBeenCalledWith('labs-change')
+    finish()
+    await Promise.resolve()
+    expect(mockPushToast).not.toHaveBeenCalled()
   })
 
   it('installs a feature even when legacy metadata marks it premium', async () => {

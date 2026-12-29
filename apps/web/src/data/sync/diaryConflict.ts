@@ -1,20 +1,15 @@
 import Dexie from 'dexie'
 import { diaryDisplayText } from '../../features/diary/diaryText'
-import { diaryOwner } from '../../features/diary/unsavedDiaryEdits'
 import { toDateKey } from '../../shared/utils/time'
-import { getAuth } from '../../store/auth'
 import { db } from '../db'
 import type { WeatherSnapshot } from '../models/types'
 import { diaryRepo } from '../repositories/diaryRepo'
-import type { SyncConflictRecord } from './conflicts'
+import { isConflictAccount, type SyncConflictRecord } from './conflicts'
 
 type Snapshot = Record<string, unknown>
 const isObject = (value: unknown): value is Snapshot => !!value && typeof value === 'object' && !Array.isArray(value)
 const validTime = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(new Date(value).getTime())
-
-export const isDiaryAccount = (accountId: string) =>
-  !!accountId && diaryOwner() === accountId && getAuth()?.user?.id === accountId
 
 export const diaryConflictDate = (doc: Snapshot) => {
   const dateKey = doc.dateKey
@@ -73,7 +68,7 @@ const weather = (value: unknown): WeatherSnapshot | null => {
 export const restoreDiaryConflictAsCopy = (accountId: string, id: string, side: 'local' | 'remote') =>
   db.transaction('rw', [db.syncConflicts, db.diaryEntries, db.domainEvents, db.pendingSyncChanges, db.syncState], async () => {
     const item = await db.syncConflicts.get(id)
-    if (!item || item.accountId !== accountId || !isDiaryAccount(accountId) || diaryRecoverySide(item) !== side) {
+    if (!item || item.accountId !== accountId || !isConflictAccount(accountId) || diaryRecoverySide(item) !== side) {
       throw new Error('Diary conflict unavailable')
     }
     const source = side === 'local' ? item.localDocument : item.remoteDocument
@@ -102,6 +97,6 @@ export const restoreDiaryConflictAsCopy = (accountId: string, id: string, side: 
       weatherSnapshot: weather(source.weatherSnapshot),
     })
     const updated = await db.syncConflicts.update(id, { restoredEntityId: copy.id, resolvedAt: Date.now() })
-    if (!updated || !isDiaryAccount(accountId)) throw new Error('Diary account or conflict changed')
+    if (!updated || !isConflictAccount(accountId)) throw new Error('Diary account or conflict changed')
     return copy.id
   })

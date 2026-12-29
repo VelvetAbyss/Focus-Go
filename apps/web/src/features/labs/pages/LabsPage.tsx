@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Users, ArrowLeftRight, Languages, Columns3, Orbit, Layers, Archive, LayoutGrid, Sparkles, Brain, Zap, Target, RotateCcw, PanelsTopLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
@@ -34,7 +34,9 @@ function showTools(id: string) {
 
 const LabsPage = () => {
   const i18n = useLabsI18n()
-  const toast = useToast()
+  const { push, dismissByKey } = useToast()
+  const pageRef = useRef<HTMLDivElement>(null)
+  useEffect(() => () => dismissByKey?.(CHANGE_NOTICE), [dismissByKey])
   const { ready, catalog, install, remove, restore } = useLabs()
   const [removingFeature, setRemovingFeature] = useState<FeatureCatalogItem | null>(null)
 
@@ -47,13 +49,14 @@ const LabsPage = () => {
     if (pending) return
     const key = feature.featureKey
     const trigger = document.activeElement
-    if (operation !== 'remove') toast.dismissByKey?.(CHANGE_NOTICE)
+    if (operation !== 'remove') dismissByKey?.(CHANGE_NOTICE)
     setPending(key)
     setFailed(null)
     try {
       await { install, remove, restore }[operation](key)
+      if (!pageRef.current?.isConnected) return
       const message = { install: i18n.toast.installed, remove: i18n.toast.removed, restore: i18n.toast.restored }[operation]
-      toast.push({ variant: operation === 'remove' ? 'info' : 'success', message, replaceKey: CHANGE_NOTICE })
+      push({ variant: operation === 'remove' ? 'info' : 'success', message, replaceKey: CHANGE_NOTICE })
       if (operation === 'remove') setConfirmOpen(false)
       else if (keyboard) {
         requestAnimationFrame(() => {
@@ -64,6 +67,7 @@ const LabsPage = () => {
         })
       }
     } catch {
+      if (!pageRef.current?.isConnected) return
       setFailed(key)
       if (operation !== 'remove') {
         requestAnimationFrame(() => {
@@ -94,7 +98,7 @@ const LabsPage = () => {
   ]
 
   return (
-    <div className="labs-page">
+    <div ref={pageRef} className="labs-page">
       <header className="labs-page__header">
         <h1 className="labs-page__title">{i18n.labs.title}</h1>
         <nav className="labs-page__stats" aria-label={i18n.labs.title}>
@@ -160,7 +164,7 @@ const LabsPage = () => {
                     )}
                     <details className="labs-row-menu"><summary aria-label={i18n.labs.remove}>•••</summary>
                     <Button size="sm" variant="outline" disabled={!!pending} onClick={() => {
-                      toast.dismissByKey?.(CHANGE_NOTICE)
+                      dismissByKey?.(CHANGE_NOTICE)
                       setFailed(null)
                       setRemovingFeature(feature)
                       setConfirmOpen(true)

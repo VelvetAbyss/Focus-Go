@@ -317,7 +317,25 @@ test('Chinese narrow dark conflict recovery works with keyboard and reduced moti
     await restore.focus()
     await restore.press('Enter')
     const openCopy = page.getByRole('button', { name: '打开恢复的笔记' })
-    await expect(openCopy).toBeVisible()
+    await expect(openCopy).toBeFocused()
+    await openCopy.evaluate(async button => {
+      const { db } = await import('/src/data/db/index.ts')
+      const item = (await db.syncConflicts.toArray()).find(row => row.entityId === 'mobile-conflict')
+      if (!item?.restoredEntityId) throw new Error('Expected a recovered copy')
+      // Fail just the Open action, leaving background sync reads untouched.
+      button.addEventListener('click', () => {
+        const get = IDBObjectStore.prototype.get
+        IDBObjectStore.prototype.get = function (key) {
+          if (this.name !== 'notes' || key !== item.restoredEntityId) return get.call(this, key)
+          IDBObjectStore.prototype.get = get
+          throw new DOMException('Temporary read failure', 'UnknownError')
+        }
+      }, { capture: true, once: true })
+    })
+    await openCopy.press('Enter')
+    await expect(page.getByText('暂时无法读取副本，请再次尝试打开。')).toBeInViewport({ ratio: 1 })
+    await expect(openCopy).toBeFocused()
+    await expect(restore).toHaveCount(0)
     await page.evaluate(async () => {
       const { db } = await import('/src/data/db/index.ts')
       const item = (await db.syncConflicts.toArray()).find(row => row.entityId === 'mobile-conflict')
@@ -329,7 +347,22 @@ test('Chinese narrow dark conflict recovery works with keyboard and reduced moti
     await expect(page.getByText(/暂时无法打开恢复的笔记/).first()).toBeVisible()
     await expect(page).toHaveURL(before)
     await expect(page.getByRole('button', { name: '下载两份内容' })).toBeEnabled()
+    await expect(restore).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+    await restore.press('Enter')
+    await expect(openCopy).toBeFocused()
+    await openCopy.press('Enter')
+    await expect(page.locator('.note-editor .ProseMirror')).toContainText('本机保留的段落')
+    await page.reload()
+    await expect(page.locator('.note-editor .ProseMirror')).toContainText('本机保留的段落')
+    const copies = await page.evaluate(async () => {
+      const { db } = await import('/src/data/db/index.ts')
+      return (await db.notes.toArray()).filter(note => note.contentMd.includes('本机保留的段落'))
+        .map(note => ({ id: note.id, trashed: Boolean(note.deletedAt) }))
+    })
+    expect(copies).toHaveLength(2)
+    expect(copies.find(copy => !copy.trashed)?.id).toBe(new URL(page.url()).searchParams.get('note'))
+    expect(copies.some(copy => copy.trashed)).toBe(true)
   } finally {
     await context.close().catch(() => {})
   }
