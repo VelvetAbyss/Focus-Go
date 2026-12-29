@@ -563,6 +563,37 @@ const SettingRow = ({ icon: Icon, title, description, children, stacked }: Setti
   </motion.div>
 )
 
+// The first failure may be prefixed with a collection name. Everything after
+// it can include server responses, document IDs and more failures. Only show
+// trusted copy and a leading HTTP status, never interpolate the stored text.
+const SyncFailureDetails = ({ message }: { message: string }) => {
+  const { t } = useI18n()
+  const first = message.replace(/^[a-zA-Z]+: /, '')
+  const code = /^Sync request failed: ([45]\d{2})(?: |;|$)/.exec(first)?.[1]
+  const hint = first.startsWith('云空间已满 / Cloud storage limit reached') ? 'quota'
+    : code === '413' || /^(?:单条笔记或附件超过|同步内容过大|同步请求超过服务器大小限制|Blob-only sync request too large)/.test(first) ? 'content'
+    : /^(?:Sync paused while offline|Sync request blocked by browser or network|Sync request failed before reaching authenticated API flow|Failed to fetch)/.test(first) ? 'network'
+    : first === 'Local save is still pending' ? 'pending' : 'fallback'
+
+  return (
+    <details
+      className="settings-sync-issue scroll-my-3 text-sm sm:text-right"
+      onToggle={({ currentTarget }) => {
+        if (currentTarget.open) currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+      }}
+    >
+      <summary className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md text-foreground">
+        {t('settings.data.sync.issue.details')}
+        <ChevronDown size={14} className="fg-turn" aria-hidden="true" />
+      </summary>
+      <p className="fg-reveal mt-1 leading-relaxed text-muted-foreground">
+        {t(`settings.data.sync.issue.${hint}`)}
+        {code && <span className="ms-1 whitespace-nowrap text-xs tabular-nums">HTTP {code}</span>}
+      </p>
+    </details>
+  )
+}
+
 const LegalEntryCard = ({
   icon: Icon,
   title,
@@ -682,6 +713,16 @@ const SettingsRoute = () => {
   const [syncConflicts, setSyncConflicts] = useState<SyncConflictRecord[]>([])
   const { enabled: cloudSyncEnabled, setEnabled: setCloudSyncEnabled, syncNow, retryAt = 0 } = useSyncActions()
   const waitingForSync = cloudSyncEnabled && !syncAuthRequired && retryAt > Date.now()
+  // A manual cycle first flushes editor drafts, before the sync store is busy.
+  const [preparingSync, setPreparingSync] = useState(false)
+  const syncBusy = cloudSyncEnabled && !syncAuthRequired && !waitingForSync && (preparingSync || syncState?.status === 'syncing')
+  const syncDisabled = !syncAuthRequired && (!cloudSyncEnabled || waitingForSync)
+  const requestSync = async () => {
+    if (syncAuthRequired) return setShowLoginModal(true)
+    if (syncDisabled || syncBusy) return
+    setPreparingSync(true)
+    try { await syncNow() } finally { setPreparingSync(false) }
+  }
   const sectionParam = new URLSearchParams(location.search).get('section')
   const activeSection = SECTION_META_KEYS.find(({ key }) => key !== 'legal' && key === sectionParam)?.key
     ?? (location.hash === '#sounds' ? 'experience' : 'appearance')
@@ -835,9 +876,12 @@ const SettingsRoute = () => {
   const [showAllSections, setShowAllSections] = useState(false)
   const { listRef, railRef, orientation } = useSettingsNavigation(resolvedSection, language)
   const legalDocument = legalDocumentKey ? LEGAL_DOCUMENTS[language][legalDocumentKey] : null
-  const syncStatusLabel = !cloudSyncEnabled
-    ? t('settings.data.sync.status.paused')
-    : syncState ? t(`settings.data.sync.status.${syncState.status}`) : t('settings.data.sync.status.idle')
+  const syncStatusLabel = syncAuthRequired ? t('settings.data.sync.authStatus')
+    : !cloudSyncEnabled ? t('settings.data.sync.status.paused')
+    : waitingForSync ? syncRetryMessage(retryAt, language === 'zh')
+    : syncBusy ? t('settings.data.sync.status.syncing')
+    : t(`settings.data.sync.status.${syncState?.status ?? 'idle'}`)
+  const showSyncError = !syncDisabled && !syncBusy && !syncAuthRequired && syncState?.status === 'error'
   const lastSyncedLabel = syncState?.lastCloudConfirmedAt && syncState.cloudConfirmedAccountId === getAuth()?.user?.id
     ? `${language === 'zh' ? '最近云端确认：' : 'Last cloud confirmation: '}${new Date(syncState.lastCloudConfirmedAt).toLocaleString(appIntlLocale())}`
     : (language === 'zh' ? '尚未获得云端确认' : 'Awaiting cloud confirmation')
@@ -1763,35 +1807,41 @@ const SettingsRoute = () => {
                                 </Button>
                               </div>
                             ) : (
-                            <div className="flex w-full flex-col gap-3 sm:items-end">
-                              <label className="flex items-center gap-3 text-sm font-medium">
-                                <span>{cloudSyncEnabled ? t('settings.data.sync.enabled') : t('settings.data.sync.disabled')}</span>
-                                <Switch
-                                  checked={cloudSyncEnabled}
-                                  onCheckedChange={(checked) => setCloudSyncEnabled(checked)}
-                                  aria-label={t('settings.data.sync.toggle')}
-                                />
-                              </label>
-                              <div className="text-sm text-muted-foreground">{syncAuthRequired ? t('settings.data.sync.authStatus') : waitingForSync ? syncRetryMessage(retryAt, language === 'zh') : syncStatusLabel}</div>
+                            <div className="flex w-full flex-col gap-2 sm:items-end lg:w-[clamp(14rem,23vw,20rem)]">
+                              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:flex-row-reverse sm:justify-start">
+                                <label className="flex items-center gap-3 text-sm font-medium">
+                                  <span>{cloudSyncEnabled ? t('settings.data.sync.enabled') : t('settings.data.sync.disabled')}</span>
+                                  <Switch
+                                    checked={cloudSyncEnabled}
+                                    onCheckedChange={(checked) => setCloudSyncEnabled(checked)}
+                                    aria-label={t('settings.data.sync.toggle')}
+                                  />
+                                </label>
+                                <span key={syncStatusLabel} className={`fg-reveal text-xs ${showSyncError ? 'font-medium text-[var(--tone-warn)]' : 'text-muted-foreground'}`}>
+                                  {syncStatusLabel}
+                                </span>
+                              </div>
                               <div className="text-xs text-muted-foreground">{lastSyncedLabel}</div>
                               {cloudSyncQuota ? <div className="text-xs text-muted-foreground">{t('settings.data.sync.quota', { used: (cloudSyncQuota.usedBytes / 1024 / 1024).toFixed(1), limit: (cloudSyncQuota.limitBytes / 1024 / 1024).toFixed(0) })}</div> : null}
                               {cloudSyncEnabled && syncState?.status === 'blocked' && syncConflicts.some((item) => item.accountId === accountId && !item.resolvedAt) ? (
                                 <div className="max-w-[360px] text-right text-xs text-destructive">
                                   {t('settings.data.sync.conflicts.attention', { count: String(syncConflicts.filter((item) => item.accountId === accountId && !item.resolvedAt).length) })}
                                 </div>
-                              ) : cloudSyncEnabled && !waitingForSync && syncState?.status === 'error' && syncState.lastError ? (
-                                <div className="max-w-[360px] text-right text-xs text-destructive">
-                                  {syncAuthRequired ? t('settings.data.sync.authRequired') : t('settings.data.sync.error', { message: syncState.lastError })}
-                                </div>
+                              ) : syncAuthRequired && cloudSyncEnabled ? (
+                                <div className="text-xs text-destructive sm:text-right">{t('settings.data.sync.authRequired')}</div>
                               ) : null}
                               <Button
                                 variant="outline"
-                                aria-busy={!syncAuthRequired && cloudSyncEnabled && syncState?.status === 'syncing'}
-                                disabled={!syncAuthRequired && (!cloudSyncEnabled || waitingForSync || syncState?.status === 'syncing')}
-                                onClick={() => { if (syncAuthRequired) setShowLoginModal(true); else void syncNow() }}
+                                aria-busy={syncBusy}
+                                aria-disabled={syncDisabled || syncBusy}
+                                disabled={syncDisabled}
+                                onClick={() => void requestSync()}
                               >
                                 {syncAuthRequired ? t('settings.data.sync.signInAgain') : t('settings.data.sync.action')}
                               </Button>
+                              {showSyncError && (
+                                <SyncFailureDetails message={syncState.lastError ?? ''} />
+                              )}
                             </div>
                             )}
                           </SettingRow>

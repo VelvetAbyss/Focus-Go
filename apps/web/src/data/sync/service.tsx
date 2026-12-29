@@ -230,6 +230,11 @@ export const SyncProvider = ({ children }: { children: ReactNode }) => {
           if (previous && !current && !runningRef.current && value?.cloudConfirmedAccountId === accountId) {
             dispatchSyncDataUpdated('all')
           }
+        } else if (value && value.status !== 'syncing') {
+          // Our final read can overlap another tab acquiring the sync lock.
+          // Only settle that busy snapshot. Other tabs' intermediate writes
+          // must not start a local cycle or refresh an active editor.
+          setState(prior => prior?.status === 'syncing' && value.updatedAt >= prior.updatedAt ? value : prior)
         }
         previous = current
       },
