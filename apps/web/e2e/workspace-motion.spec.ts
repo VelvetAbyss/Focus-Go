@@ -1308,6 +1308,8 @@ test('discarding a custom view draft before creating another view resets the edi
 })
 
 test('long custom view names leave room for the toolbar and deletion controls', async ({ page }) => {
+  // Include a long quote attribution beside all three header controls.
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 11))
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.addInitScript(() => localStorage.setItem('focusgo.dashboard.customViews.v1', JSON.stringify([
@@ -1325,11 +1327,16 @@ test('long custom view names leave room for the toolbar and deletion controls', 
       const el = (selector: string) => document.querySelector<HTMLElement>(selector)!
       const picker = el('.dash-toolbar__select')
       const add = el('.dash-toolbar__add')
-      return picker.offsetWidth <= 200 && add.offsetWidth >= 30 &&
+      const quote = el('.dash-hero__quote')
+      const byline = el('.dash-hero__quote-by')
+      return byline.getBoundingClientRect().right <= quote.getBoundingClientRect().right + 1 &&
+        [...byline.querySelectorAll('button')].every(button => button.offsetWidth >= 28) &&
+        picker.offsetWidth <= 200 && add.offsetWidth >= 30 &&
         ['.custom-view__confirm', '.custom-view', '.focus-shell__route-layer'].every(selector =>
           el(selector).scrollWidth <= el(selector).clientWidth + 1)
     }), { message: `long name at ${width} × ${height}` }).toBe(true)
   }
+  await expect(page.locator('.dash-hero__quote-by button')).toHaveCount(3)
   await page.keyboard.press('Escape')
   await expect(actions.getByRole('button', { name: 'Delete view' })).toBeFocused()
   await expect(page.locator('.custom-view__confirm')).toBeHidden()
@@ -1353,6 +1360,7 @@ test('calendar note previews stay on screen and let readers reach the last note'
   })))
   await page.goto('/calendar')
   const day = page.locator('.calendar-month-grid__cell.is-today')
+  const dayButton = day.locator('.calendar-grid-day')
   const peek = page.locator('.day-note-peek')
   const checkLines = async () => {
     const lines = day.locator('.calendar-chip--note')
@@ -1370,20 +1378,21 @@ test('calendar note previews stay on screen and let readers reach the last note'
   await expect(peek.locator('li').last()).toBeInViewport({ ratio: 0.98 })
   await page.keyboard.press('Escape')
   await expect(peek).toHaveCount(0)
-  await page.mouse.move(20, 20)
-  await day.press('Shift+Tab')
+  await page.mouse.move(14, 14)
+  await dayButton.press('Shift+Tab')
   await page.keyboard.press('Tab')
-  await expect(day).toBeFocused()
+  await expect(dayButton).toBeFocused()
+  await expect(peek).toBeVisible()
   await expect(peek).toBeInViewport({ ratio: 0.99 })
   await page.setViewportSize({ width: 1321, height: 600 })
   await expect(peek).toBeInViewport({ ratio: 0.99 })
   await checkLines()
-  await day.press('End')
+  await dayButton.press('End')
   await expect(peek.locator('li').last()).toBeInViewport({ ratio: 0.98 })
-  await day.press('Escape')
+  await dayButton.press('Escape')
   await expect(peek).toHaveCount(0)
-  await expect(day).toBeFocused()
-  await day.click()
+  await expect(dayButton).toBeFocused()
+  await dayButton.click()
   await expect(peek).toHaveCount(0)
 })
 

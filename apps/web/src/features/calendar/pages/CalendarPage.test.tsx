@@ -299,7 +299,7 @@ describe('CalendarPage', () => {
     ])
   })
 
-  it("peeks at a day's notes when its folded cell is hovered", () => {
+  it("peeks at a day's notes when its folded cell is hovered", async () => {
     const todayKey = toDateKey(new Date())
     window.localStorage.setItem(
       'focusgo.calendar.dayNotes.v1',
@@ -308,11 +308,22 @@ describe('CalendarPage', () => {
     const view = renderCalendar()
     const todayCell = view.container.querySelector('.calendar-month-grid__cell.is-today') as HTMLElement
 
-    expect(screen.queryByRole('tooltip')).toBeNull()
-    fireEvent.mouseEnter(todayCell)
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Bring umbrella')
-    fireEvent.mouseLeave(todayCell)
-    expect(screen.queryByRole('tooltip')).toBeNull()
+    // jsdom gives the viewport and anchor zero area. The preview waits for
+    // placement, and Floating UI dismisses it if its anchor is fully clipped.
+    const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280)
+    const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(720)
+    const cell = vi.spyOn(todayCell, 'getBoundingClientRect').mockReturnValue(new DOMRect(300, 200, 90, 80))
+    try {
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      fireEvent.mouseEnter(todayCell)
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('Bring umbrella')
+      fireEvent.mouseLeave(todayCell)
+      expect(screen.queryByRole('tooltip')).toBeNull()
+    } finally {
+      cell.mockRestore()
+      width.mockRestore()
+      height.mockRestore()
+    }
   })
 
   it('renders added selected-day task in month grid cell', async () => {

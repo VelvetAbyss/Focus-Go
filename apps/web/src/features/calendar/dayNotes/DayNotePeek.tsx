@@ -21,7 +21,7 @@ type DayNotePeekProps = {
 // can move straight onto a long list without crossing another date.
 const DayNotePeek = ({ anchor, heading, notes, tone, onDismiss }: DayNotePeekProps) => {
   const list = useRef<HTMLUListElement>(null)
-  const { refs, floatingStyles, middlewareData } = useFloating({
+  const { refs, floatingStyles, isPositioned, middlewareData } = useFloating({
     elements: { reference: anchor.cell },
     strategy: 'fixed',
     placement: 'bottom-end',
@@ -57,7 +57,9 @@ const DayNotePeek = ({ anchor, heading, notes, tone, onDismiss }: DayNotePeekPro
         return
       }
       const node = list.current
-      if (event.target !== anchor.cell || !node || node.scrollHeight <= node.clientHeight) return
+      if (!node || node.scrollHeight <= node.clientHeight) return
+      // The cell also contains interactive task chips with their own shortcuts.
+      if (event.target !== anchor.cell.querySelector(':scope > .calendar-grid-day')) return
       const step = Math.max(1, node.clientHeight - 24)
       switch (event.key) {
         case 'PageDown': node.scrollTop += step; break
@@ -78,7 +80,9 @@ const DayNotePeek = ({ anchor, heading, notes, tone, onDismiss }: DayNotePeekPro
       ref={refs.setFloating}
       className="day-note-peek"
       role="tooltip"
-      style={floatingStyles}
+      // A stationary pointer near (0, 0) must not enter and leave the
+      // measuring element while a keyboard preview moves into place.
+      style={{ ...floatingStyles, visibility: isPositioned ? 'visible' : 'hidden' }}
       onMouseDown={event => event.preventDefault()}
       data-note-tone={tone}
       onMouseLeave={event => {

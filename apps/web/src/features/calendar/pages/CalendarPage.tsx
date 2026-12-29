@@ -633,6 +633,9 @@ const CalendarPage = () => {
   // Day notes (便签): reminders pinned to a day, never tasks.
   const dayNotes = useDayNotes()
   const [notePeek, setNotePeek] = useState<DayNotePeekAnchor | null>(null)
+  // Clearing the task selection can re-render this page during the same Escape
+  // event. Keep the preview listener subscribed until it handles that event.
+  const dismissNotePeek = useCallback(() => setNotePeek(null), [])
 
   const [subscriptions, setSubscriptions] = useState<CalendarSubscription[]>(readStoredSubscriptions)
   const [icsEventsBySubscription, setIcsEventsBySubscription] = useState<Record<string, CalendarEvent[]>>(readStoredIcsEvents)
@@ -1414,7 +1417,7 @@ const CalendarPage = () => {
                   },
                   // Keyboard focus only: a click selects the day, and the panel lists its notes.
                   onFocus: (event: React.FocusEvent<HTMLDivElement>) => {
-                    if (event.currentTarget.matches(':focus-visible'))
+                    if (event.target.matches('.calendar-grid-day:focus-visible'))
                       setNotePeek({ dateKey, cell: event.currentTarget })
                   },
                   onBlur: () => setNotePeek(null),
@@ -1506,7 +1509,7 @@ const CalendarPage = () => {
           <DayNotePeek
             key={notePeek.dateKey}
             anchor={notePeek}
-            onDismiss={() => setNotePeek(null)}
+            onDismiss={dismissNotePeek}
             heading={`${formatPanelDateKey(notePeek.dateKey)} · ${t('calendar.notes.title')}`}
             notes={dayNotes.byDate.get(notePeek.dateKey) ?? []}
             tone={dayNoteTone(notePeek.dateKey, todayDateKey)}
