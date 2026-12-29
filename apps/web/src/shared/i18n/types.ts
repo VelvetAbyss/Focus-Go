@@ -344,6 +344,8 @@ export type TranslationKey =
   | 'settings.data.sync.conflicts.permanent'
   | 'settings.data.sync.conflicts.trashed'
   | 'settings.data.sync.conflicts.unavailable'
+  | 'settings.data.sync.conflicts.readFailed'
+  | 'settings.data.sync.conflicts.reviewFailed'
   | 'settings.data.sync.conflicts.remote'
   | 'settings.data.sync.conflicts.previewHint'
   | 'settings.data.sync.conflicts.restoreCopy'

@@ -1,3 +1,6 @@
+import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
+import { createId } from '../../shared/utils/ids'
+import { getAuth } from '../../store/auth'
 import { getNoteListText } from '../../features/notes/model/noteListText'
 import { db } from '../db'
 import { notesRepo } from '../repositories/notesRepo'
@@ -185,37 +188,52 @@ export const listSyncConflicts = (accountId: string) =>
   db.syncConflicts.where('accountId').equals(accountId).toArray()
     .then((items) => items.sort((left, right) => right.createdAt - left.createdAt))
 
-export const markSyncConflictReviewed = async (accountId: string, id: string) => {
-  const item = await db.syncConflicts.get(id)
-  if (!item || item.accountId !== accountId) return false
-  await db.syncConflicts.update(id, { resolvedAt: Date.now() })
-  return true
+export const isConflictAccount = (accountId: string) => {
+  try {
+    return !!accountId && getAuth()?.user?.id === accountId && localStorage.getItem(LOCAL_ACCOUNT_OWNER_KEY) === accountId
+  } catch { return false }
 }
+
+export const markSyncConflictReviewed = (accountId: string, id: string) =>
+  db.transaction('rw', db.syncConflicts, async () => {
+    const item = await db.syncConflicts.get(id)
+    if (!item || item.accountId !== accountId || !isConflictAccount(accountId)) return false
+    const updated = await db.syncConflicts.update(id, { resolvedAt: Date.now() })
+    if (!updated || !isConflictAccount(accountId)) throw new Error('Account or conflict changed')
+    return true
+  })
 
 const noteCollections: NoteCollection[] = ['all-notes', 'work', 'personal', 'ideas']
 
 /** Keep the cloud winner intact; recovery creates a separate note with a new ID. */
-export const restoreNoteConflictAsCopy = async (accountId: string, id: string, fallbackTitle: string, suffix: string) => {
-  const item = await db.syncConflicts.get(id)
-  if (!item || item.accountId !== accountId || item.entityType !== 'notes') {
-    throw new Error('Conflict copy is unavailable for this account')
-  }
-  if (item.restoredEntityId) return item.restoredEntityId
-  const source = item.localDocument
-  if (source._deleted === true) throw new Error('A deleted note has no local content to restore')
-  const recoveryId = `recovered-${item.id}`
-  const title = typeof source.title === 'string' && source.title.trim() ? source.title.trim() : fallbackTitle
-  const collection = noteCollections.includes(source.collection as NoteCollection)
-    ? source.collection as NoteCollection
-    : 'all-notes'
-  const contentJson = source.contentJson && typeof source.contentJson === 'object' && !Array.isArray(source.contentJson)
-    ? source.contentJson as Record<string, unknown>
-    : null
-  if (typeof source.contentMd !== 'string' && !contentJson) {
-    throw new Error('Conflict copy has no readable note body')
-  }
-  if (!(await db.notes.get(recoveryId))) {
-    try {
+export const restoreNoteConflictAsCopy = (accountId: string, id: string, fallbackTitle: string, suffix: string) =>
+  db.transaction('rw', [db.syncConflicts, db.notes, db.domainEvents, db.pendingSyncChanges, db.syncState], async () => {
+    const item = await db.syncConflicts.get(id)
+    if (!item || item.accountId !== accountId || !isConflictAccount(accountId) || item.entityType !== 'notes') {
+      throw new Error('Conflict copy is unavailable for this account')
+    }
+    // The write lock serializes retries across tabs. Older clients could write the
+    // deterministic copy before recording its ID on the conflict.
+    const legacyId = `recovered-${item.id}`
+    const previous = await db.notes.get(item.restoredEntityId ?? legacyId)
+    const reusable = previous && !previous.deletedAt && previous.id !== item.entityId
+    if (reusable && item.restoredEntityId) return previous.id
+    const source = item.localDocument
+    if (source._deleted === true) throw new Error('A deleted note has no local content to restore')
+    const title = typeof source.title === 'string' && source.title.trim() ? source.title.trim() : fallbackTitle
+    const collection = noteCollections.includes(source.collection as NoteCollection)
+      ? source.collection as NoteCollection
+      : 'all-notes'
+    const contentJson = source.contentJson && typeof source.contentJson === 'object' && !Array.isArray(source.contentJson)
+      ? source.contentJson as Record<string, unknown>
+      : null
+    if (typeof source.contentMd !== 'string' && !contentJson) {
+      throw new Error('Conflict copy has no readable note body')
+    }
+    // Never untrash a user's edits or reuse a tombstoned ID.
+    const needsFreshId = item.restoredEntityId || previous || legacyId === item.entityId
+    const recoveryId = reusable ? previous.id : needsFreshId ? createId() : legacyId
+    if (!reusable) {
       await notesRepo.create({
         id: recoveryId,
         title: `${title} ${suffix}`,
@@ -225,11 +243,8 @@ export const restoreNoteConflictAsCopy = async (accountId: string, id: string, f
         tags: Array.isArray(source.tags) ? source.tags.filter((tag): tag is string => typeof tag === 'string') : [],
         pinned: false,
       })
-    } catch (error) {
-      // Another tab may have created the same deterministic recovery ID first.
-      if (!(await db.notes.get(recoveryId))) throw error
     }
-  }
-  await db.syncConflicts.update(id, { restoredEntityId: recoveryId, resolvedAt: Date.now() })
-  return recoveryId
-}
+    const updated = await db.syncConflicts.update(id, { restoredEntityId: recoveryId, resolvedAt: Date.now() })
+    if (!updated || !isConflictAccount(accountId)) throw new Error('Note account or conflict changed')
+    return recoveryId
+  })

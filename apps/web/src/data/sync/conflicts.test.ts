@@ -2,7 +2,9 @@
 import { generatedTitleLanguage, syncNoteMetadataDiffer } from './conflicts'
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LOCAL_ACCOUNT_OWNER_KEY } from '../../config/accountOwnership'
+import { setAuth } from '../../store/auth'
 import { db } from '../db'
 import { DB_NAME, schemaV44 } from '../db/schema'
 import { listOpenSyncConflicts, listSyncConflicts, markSyncConflictReviewed, recordSyncConflict, restoreNoteConflictAsCopy, syncDocumentsDiffer } from './conflicts'
@@ -11,9 +13,14 @@ describe('sync conflict recovery copies', () => {
   beforeEach(async () => {
     await db.delete({ disableAutoOpen: false })
     await db.open()
+    localStorage.setItem(LOCAL_ACCOUNT_OWNER_KEY, 'account-a')
+    setAuth({ user: { id: 'account-a' } })
   })
 
   afterEach(async () => {
+    vi.restoreAllMocks()
+    setAuth(null)
+    localStorage.removeItem(LOCAL_ACCOUNT_OWNER_KEY)
     await db.delete({ disableAutoOpen: false })
   })
 
@@ -87,6 +94,59 @@ describe('sync conflict recovery copies', () => {
     expect(await restoreNoteConflictAsCopy('account-a', conflict.id, 'Untitled', '(restored)')).toBe(restoredId)
     expect(await db.notes.where('id').startsWith('recovered-').count()).toBe(1)
     expect((await listSyncConflicts('account-a'))[0].resolvedAt).toBeGreaterThan(0)
+  })
+
+  const noteConflict = async () => {
+    const note = { id: 'lake', title: 'Lake', contentMd: 'Sunrise' }
+    await recordSyncConflict('account-a', 'notes', note, { ...note, contentMd: 'Dusk' })
+    return (await listOpenSyncConflicts('account-a'))[0]
+  }
+  const save = (id: string) => restoreNoteConflictAsCopy('account-a', id, 'Untitled', '(restored)')
+
+  it('reuses concurrent recoveries and never overwrites or revives a discarded copy', async () => {
+    const item = await noteConflict()
+    const [first, second] = await Promise.all([save(item.id), save(item.id)])
+    expect(second).toBe(first)
+    await db.notes.update(first, { contentMd: 'A later draft' })
+    expect(await save(item.id)).toBe(first)
+    await db.notes.update(first, { deletedAt: 500 })
+    const [fresh, retry] = await Promise.all([save(item.id), save(item.id)])
+    expect(retry).toBe(fresh)
+    expect(fresh).not.toBe(first)
+    expect(await db.notes.get(first)).toMatchObject({ contentMd: 'A later draft', deletedAt: 500 })
+    expect(await db.notes.get(fresh)).toMatchObject({ contentMd: 'Sunrise', deletedAt: null })
+    expect(await db.domainEvents.where('dedupeKey').equals('note.created:' + fresh).count()).toBe(1)
+    expect((await db.pendingSyncChanges.toArray()).filter(row => row.entityId === fresh))
+      .toMatchObject([{ accountId: 'account-a', op: 'upsert' }])
+    await db.notes.delete(fresh)
+    const next = await save(item.id)
+    expect([first, fresh]).not.toContain(next)
+    expect(await db.syncConflicts.get(item.id)).toMatchObject({ ...item, restoredEntityId: next, resolvedAt: expect.any(Number) })
+    expect(await db.notes.count()).toBe(2)
+  })
+
+  it('rolls back the note, event and queued change if recording the copy or checking ownership fails', async () => {
+    const item = await noteConflict()
+    const update = db.syncConflicts.update.bind(db.syncConflicts)
+    const spy = vi.spyOn(db.syncConflicts, 'update').mockRejectedValueOnce(new Error('Disk full'))
+    await expect(save(item.id)).rejects.toThrow('Disk full')
+    spy.mockImplementationOnce((...args) => {
+      const result = update(...args)
+      localStorage.setItem(LOCAL_ACCOUNT_OWNER_KEY, 'account-b')
+      return result
+    })
+    await expect(save(item.id)).rejects.toThrow()
+    await expect(markSyncConflictReviewed('account-a', item.id)).resolves.toBe(false)
+    expect(await db.notes.count()).toBe(0)
+    expect(await db.domainEvents.count()).toBe(0)
+    expect(await db.pendingSyncChanges.count()).toBe(0)
+    expect(await listOpenSyncConflicts('account-a')).toEqual([item])
+    localStorage.setItem(LOCAL_ACCOUNT_OWNER_KEY, 'account-a')
+    setAuth(null)
+    await expect(save(item.id)).rejects.toThrow()
+    setAuth({ user: { id: 'account-a' } })
+    await save(item.id)
+    expect(await db.notes.count()).toBe(1)
   })
 
   it('keeps an unreadable local copy pending instead of creating an empty note', async () => {
