@@ -277,6 +277,8 @@ export const zhMessages: TranslationMessages = {
   'settings.data.import.compareDevice': '这台设备',
   'settings.data.import.safetyNote': '恢复前会先下载一份本机备份，文件名以 focus-go-before-restore 开头。',
   'settings.data.import.safetyFailed': '没能先保存当前数据，已取消恢复，什么都没改。',
+  'settings.data.accountChanged': '此设备上的账号已切换。请核对当前账号后再试。',
+  'settings.data.import.changed': '备份期间有新修改，已取消恢复。请核对最新内容后再试。',
   'settings.data.import.pendingNotes': '还有未保存的笔记。请先打开笔记保存草稿，再重试恢复。',
   'settings.data.import.stepSaving': '正在保存当前数据…',
   'settings.data.import.stepRestoring': '正在恢复…',

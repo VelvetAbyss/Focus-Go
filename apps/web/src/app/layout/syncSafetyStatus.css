@@ -14,6 +14,8 @@
 @keyframes sidebar-sync-turn { to { transform: rotate(360deg); } }
 .sidebar-sync__popover {
   width: min(304px, calc(100vw - 24px)); padding: 18px; font: 400 var(--fs-ui)/1.6 var(--font-body);
+  max-height: min(100dvh - 24px, var(--radix-popover-content-available-height, 100dvh));
+  overflow-y: auto; overscroll-behavior: contain;
   transform-origin: var(--radix-popover-content-transform-origin);
 }
 .sidebar-sync__popover[data-state='open'] { animation: sidebar-sync-reveal 180ms var(--ease-emphasized) both; }
@@ -22,7 +24,7 @@
 .sidebar-sync__seal { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--rule); border-radius: 50%; flex-shrink: 0; }
 .sidebar-sync__heading h2 { margin: 0; font-size: var(--fs-ui); font-weight: 600; color: var(--ink-1); }
 .sidebar-sync__heading p { margin: 1px 0 0; color: var(--ink-3); font-size: var(--fs-meta); }
-.sidebar-sync__details { margin-top: 14px; color: var(--ink-2); }
+.sidebar-sync__details { display: flow-root; margin-top: 14px; color: var(--ink-2); }
 .sidebar-sync__details p { margin: 0 0 6px; }
 .sidebar-sync__details .sidebar-sync__warning { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--tone-warn); font-size: var(--fs-label); }
 .sidebar-sync__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }

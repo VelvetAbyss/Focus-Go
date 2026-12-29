@@ -107,7 +107,16 @@ type TableDatabaseLike = {
 
 type StorageLike = Pick<Storage, 'length' | 'key' | 'getItem' | 'removeItem' | 'setItem'>
 
+export class EditorChangedDuringRestoreError extends Error {
+  constructor() { super('Editors changed after the safety backup') }
+}
+
+// Kept only for the duration of a restore. The ZIP uses transport versions
+// of notes, so compare the original rows, including edits with equal timestamps.
+export type EditorSnapshot = Map<string, unknown[]>
+
 type ExportOptions = {
+  editorSnapshot?: EditorSnapshot
   db: LocalBackupDatabaseAdapter
   storage: LocalBackupStorageAdapter
   tableNames: string[]
@@ -121,6 +130,7 @@ type ImportOptions = {
   storage: LocalBackupStorageAdapter
   tableNames: string[]
   isCurrent?: () => boolean
+  assertAccount?: () => void
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -261,6 +271,11 @@ const captureBackup = async (options: ExportOptions, retry: boolean): Promise<Lo
     if (retry) return captureBackup(options, false)
     throw new Error('Edits changed during backup')
   }
+  if (options.editorSnapshot) {
+    for (const name of [TABLES.notes, TABLES.diaryEntries, TABLES.tasks]) {
+      if (rawTables[name]) options.editorSnapshot.set(name, rawTables[name])
+    }
+  }
   const targets = new Set((rawTables[TABLES.notes] ?? []).flatMap(row =>
     isPlainObject(row) && typeof row.id === 'string' ? [row.id] : []))
   const localStorage = Object.fromEntries(Object.entries(after).flatMap(([key, value]) => {
@@ -392,7 +407,7 @@ export const readBackupFile = async (file: File, tableNames: string[] = Object.v
   return payload
 }
 
-export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storage, tableNames, isCurrent }: ImportOptions) => {
+export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storage, tableNames, isCurrent, assertAccount }: ImportOptions) => {
   validateBackup(payload, tableNames)
   const owner = getAuth()?.user?.id
   if (tableNames.includes(TABLES.diaryEntries)) {
@@ -447,6 +462,9 @@ export const importLocalBackup = async (payload: ParsedLocalBackup, { db, storag
   const protectedStorageEntries = Object.fromEntries(
     Object.entries(currentStorageEntries).filter(([key, value]) => keepLocalEntry(key) && typeof value === 'string'),
   ) as Record<string, string>
+  // A peer may have claimed the device while IndexedDB was committing.
+  // Closing the view alone should not prevent completing a committed restore.
+  assertAccount?.()
   storage.replaceAll({
     ...Object.fromEntries(Object.entries(payload.localStorage).filter(([key, value]) => !isProtectedStorageKey(key) && typeof value === 'string' && canTransferDiaryJournal(key, value))),
     ...protectedStorageEntries,
@@ -491,6 +509,7 @@ const belongsToConflictOwner = (row: unknown, owner: string): row is Record<stri
 export const createTableDatabaseAdapter = (
   database: TableDatabaseLike,
   tableNames: string[],
+  restore?: { isCurrent: () => boolean; editors: EditorSnapshot },
 ): LocalBackupDatabaseAdapter => ({
   async exportTables(names) {
     const owner = getAuth()?.user?.id || 'guest'
@@ -522,10 +541,23 @@ export const createTableDatabaseAdapter = (
     // a Dexie transaction can let IndexedDB commit before the remaining writes.
     const privateStore = replacement?.length ? await import('../../features/symbolic/storage') : null
     const assertOwner = () => {
-      if (owner !== (getAuth()?.user?.id || 'guest')) throw new Error('Account changed during restore')
+      if (owner !== (getAuth()?.user?.id || 'guest') || (restore && !restore.isCurrent())) {
+        throw new Error('Account changed during restore')
+      }
     }
     const replace = async () => {
       assertOwner()
+      // Another tab may have written and cleared a draft during ZIP creation.
+      // Compare in the same read/write transaction as the first destructive write.
+      if (restore) {
+        for (const [name, before] of restore.editors) {
+          const rows = await database.table(name).toArray()
+          if (rows.length !== before.length || rows.some((row, i) => JSON.stringify(row) !== JSON.stringify(before[i]))) {
+            throw new EditorChangedDuringRestoreError()
+          }
+        }
+        assertOwner()
+      }
       for (const name of tableNames) {
         if (name === TABLES.localSymbolic) continue
         const table = database.table(name)

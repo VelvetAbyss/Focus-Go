@@ -112,10 +112,11 @@ export const seedOutboxFromSnapshot = async () => {
   await reseedRxdbFromSnapshot(snapshot)
 }
 
-export const restampLocalSnapshotForRestore = async () => {
+export const restampLocalSnapshotForRestore = async (assertCurrent?: () => void) => {
   const tableObjects = Object.values(SYNC_ENTITY_TABLES).map((name) => db.table(name))
   let timestamp = Date.now()
   await db.transaction('rw', tableObjects, async () => {
+    assertCurrent?.()
     for (const tableName of Object.values(SYNC_ENTITY_TABLES)) {
       const table = db.table(tableName)
       const rows = await table.toArray()
@@ -126,6 +127,7 @@ export const restampLocalSnapshotForRestore = async () => {
       }))
       await table.bulkPut(nextRows)
     }
+    assertCurrent?.()
   })
 }
 
