@@ -54,6 +54,13 @@ describe('rxdb sync migration', () => {
     await db.delete({ disableAutoOpen: false })
   })
 
+  it('checks ownership again inside a queued reset and between collections', async () => {
+    const guard = vi.fn().mockImplementationOnce(() => {}).mockImplementationOnce(() => {})
+      .mockImplementation(() => { throw new Error('owner changed') })
+    await expect(resetRxdbSyncDatabase(guard)).rejects.toThrow('owner changed')
+    expect(guard).toHaveBeenCalledTimes(3)
+  })
+
   it('stops a limited cycle and a queued tab without clearing the outbox or advancing confirmation', async () => {
     const service = createDexieDatabaseService()
     const note = await service.notes.create({ title: 'Keep', contentMd: 'Local change' })

@@ -108,6 +108,20 @@ describe('removal safety barrier', () => {
     await syncStateRepo.patch({ lastCloudConfirmedAt: 1, cloudConfirmedAccountId: 'account-a', status: 'syncing' })
     await expect(clearLocalUserData()).rejects.toThrow('local_data_not_cloud_confirmed')
   })
+  it('rolls back a reset if ownership changes inside the clear transaction', async () => {
+    await db.tasks.put(task())
+    await db.pendingSyncChanges.clear()
+    await syncStateRepo.patch({ lastCloudConfirmedAt: Date.now(), cloudConfirmedAccountId: 'account-a' })
+    const onCleared = vi.fn()
+    const assertCurrent = vi.fn().mockImplementationOnce(() => {}).mockImplementation(() => {
+      throw new Error('owner changed')
+    })
+    await expect(clearLocalUserData(true, { assertCurrent, onCleared })).rejects.toThrow('owner changed')
+    expect(onCleared).not.toHaveBeenCalled()
+    expect(await db.tasks.count()).toBe(1)
+    expect((await syncStateRepo.get()).cloudConfirmedAccountId).toBe('account-a')
+  })
+
   it('clears a cloud-confirmed snapshot atomically once all edits have been acknowledged', async () => {
     await db.tasks.put(task())
     await db.pendingSyncChanges.clear()

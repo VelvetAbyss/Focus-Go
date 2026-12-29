@@ -158,7 +158,7 @@ export const createUserRouter = ({ database = db, authMiddleware = requireAuth }
 
   // DELETE /user/data — wipe all sync rows + blobs for the authenticated user
   // and reset initial_seeded_at so a fresh "重置应用" returns to onboarding.
-  // Keeps the user row, account, sync data, and audit logs.
+  // Keeps the user row, account and audit logs.
   router.delete('/data', requireAuth, (req, res) => {
     try {
       // Explicit confirmation token. Prevents a stray DELETE (CSRF surface, dev
@@ -168,21 +168,21 @@ export const createUserRouter = ({ database = db, authMiddleware = requireAuth }
         return res.status(400).json({ error: "missing confirmation: body must include { confirm: 'wipe-my-data' }" })
       }
       const userId = String(req.auth.user.id)
+      // A different session cookie may be active by the time the dialog is confirmed.
+      // Older clients only send the confirmation string.
+      if (req.body.accountId !== undefined && req.body.accountId !== userId) {
+        return res.status(409).json({ error: 'reset_account_changed' })
+      }
       const now = Date.now()
       let rowsDeleted = 0
 
       db.transaction(() => {
         rowsDeleted += resetSymbolic(db, userId)
-        for (const tableName of Object.values(SYNC_TABLES)) {
-          try {
-            const result = db.prepare(`DELETE FROM ${tableName} WHERE user_id = ?`).run(userId)
-            rowsDeleted += result.changes ?? 0
-          } catch { /* table may not exist on older deployments */ }
+        // Startup initializes every sync table. A failed delete must roll
+        // back the whole transaction, never authorize clearing the device.
+        for (const tableName of [...Object.values(SYNC_TABLES), 'sync_user_blobs']) {
+          rowsDeleted += db.prepare(`DELETE FROM ${tableName} WHERE user_id = ?`).run(userId).changes
         }
-        try {
-          const result = db.prepare('DELETE FROM sync_user_blobs WHERE user_id = ?').run(userId)
-          rowsDeleted += result.changes ?? 0
-        } catch { /* ignore */ }
         db.prepare('UPDATE users SET initial_seeded_at = NULL WHERE id = ?').run(req.auth.user.id)
       })()
 

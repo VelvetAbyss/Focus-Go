@@ -129,7 +129,9 @@ export const restampLocalSnapshotForRestore = async () => {
   })
 }
 
-export const clearLocalUserData = async (allTables = false) => {
+type ResetGuard = { assertCurrent: () => void; onCleared: () => void }
+
+export const clearLocalUserData = async (allTables = false, reset?: ResetGuard) => {
   const authOwner = getAuth()?.user?.id
   const symbolicOwner = typeof authOwner === 'string' && authOwner ? authOwner : null
   // Do not close the connection until the safety check and clear succeed.
@@ -137,9 +139,12 @@ export const clearLocalUserData = async (allTables = false) => {
   const entityTableObjects = allTables ? db.tables : Object.values(SYNC_ENTITY_TABLES).map((name) => db.table(name))
   await db.transaction('rw', [...entityTableObjects, db.syncState, db.syncConflicts, db.syncBlobCache, db.taskTrash, db.pendingSyncChanges, db.localSymbolic], async () => {
     await assertLocalDataSafeToRemove(allTables)
+    reset?.assertCurrent()
     suppressSyncCapture()
     if (allTables) {
       for (const table of db.tables) await table.clear()
+      // An owner change while the transaction was open must roll it back.
+      reset?.assertCurrent()
       return
     }
     for (const tableName of Object.values(SYNC_ENTITY_TABLES)) {
@@ -152,18 +157,22 @@ export const clearLocalUserData = async (allTables = false) => {
     await db.taskTrash.clear()
     if (symbolicOwner) await db.localSymbolic.where('ownerId').equals(symbolicOwner).delete()
   })
+  // Failures after this commit may no longer promise that records were kept.
+  reset?.onCleared()
   if (symbolicOwner) {
     const { clearAstrologySelection } = await import('../../features/astrology/useAstrologySelection')
     clearAstrologySelection(symbolicOwner)
   }
   const { resetRxdbSyncDatabase } = await import('./rxdb')
-  await resetRxdbSyncDatabase()
+  await resetRxdbSyncDatabase(reset?.assertCurrent)
+  reset?.assertCurrent()
   localStorage.removeItem(LOCAL_ACCOUNT_OWNER_KEY)
 }
 
 /** A remote wipe was attempted but a new local edit prevented the final local clear. */
-export const recoverAfterInterruptedReset = async () => {
+export const recoverAfterInterruptedReset = async (assertCurrent?: () => void) => {
   await db.transaction('rw', [db.syncState, db.localSymbolic], async () => {
+    assertCurrent?.()
     await syncStateRepo.patch({ lastCloudConfirmedAt: null, cloudConfirmedAccountId: null, status: 'error',
       pendingRemoteApplies: {}, pendingRemoteRecordCount: 0,
       lastError: 'Data reset interrupted; local records retained and full upload required' })
@@ -176,9 +185,10 @@ export const recoverAfterInterruptedReset = async () => {
         }
       }
     }
+    assertCurrent?.()
   })
   // Forget replication assumptions, never the durable outbox or local entities.
   // The next full cycle seeds every collection again against the now-empty server.
   const { resetRxdbSyncDatabase } = await import('./rxdb')
-  await resetRxdbSyncDatabase()
+  await resetRxdbSyncDatabase(assertCurrent)
 }

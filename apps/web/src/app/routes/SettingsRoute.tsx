@@ -46,12 +46,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { fetchApi } from '../../shared/apiBase'
-import { pauseSymbolicSyncForReset, resumeSymbolicSyncAfterResetFailure } from '../../features/symbolic/sync'
 import { dashboardRepo } from '../../data/repositories/dashboardRepo'
-import { db, requestCrossTabDbReset } from '../../data/db'
+import { db } from '../../data/db'
 import { DB_NAME, DB_VERSION, TABLES } from '../../data/db/schema'
 import { applyTheme, readStoredThemePreference, resolveTheme, subscribeTheme, writeStoredThemePreference } from '../../shared/theme/theme'
 import {
@@ -90,11 +88,8 @@ import { BACKUP_SUMMARY_KINDS, countLocalData, summarizeBackup, type BackupCount
 import { syncRetryMessage } from '../../data/sync/rateLimit'
 import { useSyncActions, useSyncStatus } from '../../data/sync/service'
 import { restampLocalSnapshotForRestore } from '../../data/sync/repository'
-import DataSafetyNotice from '../layout/DataSafetyNotice'
-import { prepareLocalDataRemoval } from '../../data/sync/safety'
-import { clearLocalUserData, recoverAfterInterruptedReset } from '../../data/sync/repository'
+import ResetDataControl from './ResetDataControl'
 import { resetRxdbSyncDatabase } from '../../data/sync/rxdb'
-import { wipeServerData } from '../../data/sync/wipeServerData'
 import { listSyncConflicts, type SyncConflictRecord } from '../../data/sync/conflicts'
 import { getAuth, subscribeAuth, useCloudSyncQuota, useIsLoggedIn } from '../../store/auth'
 import SyncConflictCard from './SyncConflictCard'
@@ -1022,53 +1017,6 @@ const SettingsRoute = () => {
     setWeatherManualCity(committed)
   }
 
-  const [showDataSafety, setShowDataSafety] = useState(false)
-
-  const resetApp = async () => {
-    let wipeAttempted = false
-    setIsResetting(true)
-    try {
-      await prepareLocalDataRemoval(true)
-      pauseSymbolicSyncForReset()
-      // If signed in, wipe the server copy FIRST. Otherwise the next sync cycle
-      // after the local reset pulls every "old" row back down and the user sees
-      // their reset undone. Bail loudly on failure rather than silently leaving
-      // local + server out of sync.
-      if (getAuth()?.user) {
-        try {
-          wipeAttempted = true
-          await wipeServerData()
-        } catch (err) {
-          throw new Error(
-            language === 'zh'
-              ? `云端数据清除失败，已中止重置（本地数据未改动）：${err instanceof Error ? err.message : '未知错误'}`
-              : `Failed to wipe cloud data; reset aborted (local data untouched): ${err instanceof Error ? err.message : 'Unknown error'}`,
-          )
-        }
-      }
-      await clearLocalUserData(true)
-      requestCrossTabDbReset()
-      localStorage.clear()
-      sessionStorage.clear()
-      window.location.reload()
-    } catch (error) {
-      setShowDataSafety(true)
-      if (wipeAttempted) {
-        try { await recoverAfterInterruptedReset(); void syncNow() }
-        catch { /* The confirmation was invalidated; the retained data remains available for export. */ }
-      }
-      resumeSymbolicSyncAfterResetFailure()
-      toast.push({
-        variant: 'error',
-        message: error instanceof Error
-          ? (error.message === 'local_data_not_cloud_confirmed' ? (language === 'zh' ? '重置已暂停：请先核对同步或导出本机备份。' : 'Reset paused. Review sync or export a device backup first.') : error.message)
-          : (language === 'zh' ? '重置失败，请稍后重试。' : 'Reset failed. Please try again.'),
-      })
-    } finally {
-      setIsResetting(false)
-    }
-  }
-
   const backupTableNames = useMemo(() => Object.values(TABLES), [])
 
   const buildCurrentBackup = async () => createBackupDownload(await exportLocalBackup({
@@ -1801,7 +1749,6 @@ const SettingsRoute = () => {
 
                       {resolvedSection === 'data' ? (
                         <>
-                          {showDataSafety ? <DataSafetyNotice onClose={() => setShowDataSafety(false)} /> : null}
                           <SettingRow
                             icon={Database}
                             title={t('settings.data.sync.title')}
@@ -1945,33 +1892,13 @@ const SettingsRoute = () => {
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: DURATION.slow, delay: 0.06, ease: EASE.emphasized }}
                           >
-                            <div className="flex items-start gap-3">
-                              <AlertTriangle className="mt-0.5 h-5 w-5 text-destructive" />
-                              <div>
-                                <h3 className="type-label text-foreground">{t('settings.data.danger.title')}</h3>
-                                <p className="text-sm text-muted-foreground">{t('settings.data.danger.description')}</p>
-                              </div>
-                            </div>
-
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button variant="outline" className="border-destructive/60 text-destructive hover:bg-destructive/5 hover:text-destructive" disabled={isResetting || isExporting || isImporting || checkingBackup}>
-                                  {isResetting ? t('settings.data.resetting') : t('settings.data.reset')}
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>{t('settings.data.resetDialog.title')}</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    {t('settings.data.resetDialog.description')}
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>{t('settings.data.resetDialog.cancel')}</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => void resetApp()}>{t('settings.data.resetDialog.confirm')}</AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
+                            <ResetDataControl
+                              key={accountId}
+                              accountId={accountId}
+                              disabled={isExporting || isImporting || checkingBackup}
+                              busy={isResetting}
+                              onBusyChange={setIsResetting}
+                            />
                           </motion.div>
 
                           <AlertDialog open={importOpen} onOpenChange={(open) => {

@@ -16,6 +16,39 @@ const request = async (token, path, method = 'GET', body) => {
 }
 test.before(async () => { server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}/user` })
 test.after(() => server.close())
+test('reset stops when a different account is active at confirmation', async () => {
+  const a = await signup(), b = await signup()
+  const id = String((await request(a.token, '/profile')).data.id)
+  const otherId = String((await request(b.token, '/profile')).data.id)
+  db.prepare('UPDATE users SET initial_seeded_at = 42 WHERE id = ?').run(otherId)
+  const body = { confirm: 'wipe-my-data', accountId: id }
+  const changed = await request(b.token, '/data', 'DELETE', body)
+  assert.equal(changed.status, 409)
+  assert.equal(changed.data.error, 'reset_account_changed')
+  assert.equal(db.prepare('SELECT initial_seeded_at FROM users WHERE id = ?').get(otherId).initial_seeded_at, 42)
+  const confirmed = await request(a.token, '/data', 'DELETE', body)
+  assert.equal(confirmed.status, 200)
+  assert.equal(confirmed.data.ok, true)
+  assert.ok(confirmed.data.wipedAt > 0 && confirmed.data.rowsDeleted >= 0)
+})
+
+test('a failed reset rolls back prior deletes and never acknowledges a partial wipe', async () => {
+  const a = await signup()
+  const accountId = String((await request(a.token, '/profile')).data.id)
+  db.prepare("INSERT INTO sync_tasks (id, user_id, payload, updated_at) VALUES ('keep', ?, '{}', 1)").run(accountId)
+  db.prepare("INSERT INTO sync_notes (id, user_id, payload, updated_at) VALUES ('block', ?, '{}', 1)").run(accountId)
+  db.exec(`CREATE TEMP TRIGGER reject_reset BEFORE DELETE ON sync_notes
+           WHEN OLD.id = 'block' BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`)
+  try {
+    const result = await request(a.token, '/data', 'DELETE', { confirm: 'wipe-my-data', accountId })
+    assert.equal(result.status, 500)
+    assert.notEqual(result.data.ok, true)
+    assert.equal(db.prepare('SELECT id FROM sync_tasks WHERE user_id = ?').get(accountId).id, 'keep')
+  } finally {
+    db.exec('DROP TRIGGER reject_reset')
+  }
+})
+
 test('profile persists native name, extended fields, revisions and isolates owners', async () => {
   const a = await signup(), b = await signup()
   const initial = await request(a.token, '/profile'); assert.equal(initial.data.account.name, 'Original')
