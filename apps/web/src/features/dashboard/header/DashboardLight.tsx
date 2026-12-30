@@ -1,17 +1,24 @@
-import { useId } from 'react'
+import { type ReactNode, useId } from 'react'
 import { RotateCcw } from 'lucide-react'
-import type { useDashboardLight } from './useDashboardLight'
+import { WorkspaceLightContext, useWorkspaceLight, type useDashboardLight } from './useDashboardLight'
 import './dashboard-light.css'
+
+// The shell owns the light across routes. The scene popover is only its editor.
+export function WorkspaceLightProvider({ children }: { children: ReactNode }) {
+  const light = useWorkspaceLight()
+  return <WorkspaceLightContext.Provider value={light}>{children}</WorkspaceLightContext.Provider>
+}
 
 export function DashboardLightControls({ light, zh }: { light: ReturnType<typeof useDashboardLight>; zh: boolean }) {
   const id = useId()
+  if (!light) return null
   const { value: { angle, strength }, change, reset } = light
   const direction = angle === 0 ? (zh ? '正上方' : 'Overhead')
     : (angle < 0 ? (zh ? '左 ' : 'Left ') : (zh ? '右 ' : 'Right ')) + Math.abs(angle) + '°'
   const intensity = strength ? strength + '%' : (zh ? '关闭' : 'Off')
   return (
     <details className="dash-scene-section dashboard-light-controls">
-      <summary>{zh ? '仪表盘光影' : 'Dashboard lighting'}</summary>
+      <summary>{zh ? '工作区光影' : 'Workspace lighting'}</summary>
       <div className="dash-scene-slider" data-centered="true">
         <span><label htmlFor={id + '-angle'}>{zh ? '来光方向' : 'Direction'}</label><output htmlFor={id + '-angle'}>{direction}</output></span>
         <input id={id + '-angle'} type="range" min={-75} max={75} value={angle} aria-valuetext={direction}

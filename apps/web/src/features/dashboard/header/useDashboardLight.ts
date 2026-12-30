@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useState } from 'react'
 import type { ThemeMode } from '../../../shared/theme/theme'
 import { useThemeMode } from '../../../shared/theme/useThemeMode'
 
@@ -22,9 +22,14 @@ function readLight(theme: ThemeMode): Light {
   } catch { return fallback }
 }
 
-// The scene picker stays mounted while its popover is closed. Only its owning
-// dashboard lights the shell, so switching routes restores the normal workspace.
+// Keep the original preference keys so both themes retain their saved light.
+export const WorkspaceLightContext = createContext<ReturnType<typeof useWorkspaceLight> | null>(null)
+
 export function useDashboardLight() {
+  return useContext(WorkspaceLightContext)
+}
+
+export function useWorkspaceLight() {
   const theme = useThemeMode()
   const [lights, setLights] = useState(() => ({ light: readLight('light'), dark: readLight('dark') }))
   const value = lights[theme]

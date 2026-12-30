@@ -6,8 +6,8 @@ html:is([data-theme-pack-preview], :has(.focus-shell:not([data-ambient-scene='id
 .dashboard-light-controls { margin-bottom: 16px; }
 .dashboard-light-controls .dash-scene-footer { border: 0; padding-top: 0; margin-top: 8px; }
 
-/* One directional light for the whole dashboard. Scope it to the mounted
-   dashboard so routes, overlays, and explicit ambient scenes keep their own ink. */
+/* Keep the same light as routes change. Explicit scenes and temporary theme
+   previews own their palette, and body portals remain outside the shell. */
 html:not([data-theme-pack-preview]) .focus-shell[data-dashboard-light][data-ambient-scene='idle']:not(:has(> .focus-shell__scene-backdrop)) {
   /* At zero the shell returns to the user's original theme. Blend the opaque
      surfaces as well as the light so the first slider step stays subtle. */
@@ -86,6 +86,82 @@ html:not([data-theme-pack-preview]) .focus-shell[data-dashboard-light][data-ambi
   }
   & .adaptive-widget[data-widget='tasks'] { --lift: 8px; }
   & .adaptive-widget[data-widget='weather'][data-mode='full'] { border-radius: 24px; }
+
+  /* Resolve the original paper colors here, before mapping each route's
+     existing surface roles. Scope them away from user art and the dashboard. */
+  --desk-page: color-mix(in srgb, transparent var(--desk-mix), var(--paper-desk));
+  --desk-neutral: color-mix(in srgb, var(--desk-base) var(--desk-mix), var(--paper-desk));
+  --desk-label: color-mix(in srgb, var(--ink-2) var(--desk-mix), var(--ink-3));
+  --desk-paper: color-mix(in srgb, var(--desk-sheet) var(--desk-mix), var(--paper-raised));
+  --desk-muted: color-mix(in srgb, var(--desk-shade) var(--desk-mix), var(--paper-sunken));
+  --desk-panel: color-mix(in srgb,
+    color-mix(in srgb, var(--desk-base) 40%, var(--desk-shade)) var(--desk-mix), var(--workspace-panel));
+  --desk-contact: 0 1px 2px rgb(var(--desk-shadow) / var(--desk-depth)),
+    calc(5px * var(--desk-cast)) 5px 10px -3px rgb(var(--desk-shadow) / var(--desk-depth)),
+    inset calc(1.2px * var(--desk-cast)) 1px var(--desk-rim);
+  & :where(.tasks-page, .calendar-v2, .diary-page, .pj-page, .pd-page, .timeline-page,
+      .trips-journal, .trip-detail-page, .focus-zip-app, .settings-page, .habits-page-design, .labs-page,
+      .admin-deck, .translation-page, .currency-page, .crm-page, .support-page) {
+    --paper-desk: var(--desk-neutral);
+    --paper-raised: var(--desk-paper);
+    --paper-sunken: var(--desk-muted);
+    --workspace-panel: var(--desk-panel);
+    --ink-3: var(--desk-label);
+    --text-tertiary: var(--desk-label);
+  }
+  & :is(.tasks-page, .calendar-v2, .pj-page, .timeline-page, .habits-page-design, .focus-zip-app) {
+    background-color: var(--desk-page);
+  }
+  /* Trip details use inline paper on both the page and its sticky sidebar. */
+  & .trip-detail-page { --paper-desk: var(--desk-page); }
+  & .trip-detail-page > * { --paper-desk: var(--desk-neutral); }
+  & .symbolic-page {
+    background-color: color-mix(in srgb, transparent calc(var(--desk-mix) * .65), var(--symbolic-paper));
+  }
+  & .translation-page__workspace { background-color: var(--desk-paper); }
+  & .focus-page--zip-bleed::before { opacity: max(0, 1 - var(--desk-power)); }
+
+  /* Lift whole surfaces, not individual dates or lines of text. Keep the
+     calendar's sliding side panels opaque when they overlay the grid. */
+  & .calendar-v2__main { background-color: color-mix(in srgb, transparent var(--desk-mix), var(--paper-raised)); }
+  & .calendar-month-grid { background-color: var(--paper-raised); }
+  @media (width > 1320px) {
+    & .calendar-v2__left {
+      background-color: color-mix(in srgb, transparent calc(var(--desk-mix) * .5), var(--desk-panel));
+    }
+  }
+  & :is(.flow-today-main, .flow-planning-shelf, .calendar-month-grid, .timeline-page__toolbar,
+      .timeline-empty, .trips-journal__empty, .settings-page__content, .settings-page__navigation,
+      .translation-page__workspace, .currency-panel, .crm-list-pane, .crm-detail, .admin-panel, .pd-panel) {
+    box-shadow: var(--desk-contact);
+  }
+  & :is(.labs-card, .habit-card-design, .pj-card-hero, .trips-journal__card),
+  & .focus-zip-app__panel,
+  & .tasks-page :is(.task-card-shell, .tasks-workspace-composer-field) {
+    --elev-1: var(--desk-contact);
+  }
+
+  /* Preserve custom note paper and the graphite option in light mode. */
+  & .note-page-shell[data-note-theme='paper'],
+  &[data-dashboard-light='dark'] .note-page-shell[data-note-theme='graphite'] {
+    &:not(:has(.note-page[data-fullscreen='true'])) {
+      background-color: transparent;
+      & .note-page { background-color: transparent; }
+      & .note-page-column--sidebar {
+        background-color: color-mix(in srgb, transparent calc(var(--desk-mix) * .42), var(--desk-panel));
+      }
+      & .note-page-column--browser { background-color: var(--desk-page); }
+      & .note-page-column--editor {
+        --note-workspace-bg: var(--desk-paper);
+        background-color: var(--desk-paper);
+        box-shadow: var(--desk-contact);
+      }
+    }
+  }
+  & .diary-page__rail {
+    background-color: color-mix(in srgb, transparent calc(var(--desk-mix) * .48), var(--desk-panel));
+  }
+  & .diary-page__editor-pane { box-shadow: var(--desk-contact); }
 
   /* Clip the shared pool of light to each card at its existing fitted location.
      Shadows stay on the outer widget, outside the clipped inline host. */
