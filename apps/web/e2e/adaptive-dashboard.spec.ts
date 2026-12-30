@@ -456,3 +456,102 @@ test('News pages through whole sources without scrolling the dashboard', async (
   await next.click()
   await expect(cards.nth(1)).toBeInViewport({ ratio: .99 })
 })
+
+test('dashboard lighting follows the theme without moving widgets or overriding ambient scenes', async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 748 })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await seedForecast(page)
+  const shell = page.locator('.focus-shell')
+  const tile = page.locator('.adaptive-widget').first()
+  const shadows = () => tile.evaluate(el => getComputedStyle(el).boxShadow)
+  const boxes = () => page.locator('.dash-header, .adaptive-widget').evaluateAll(nodes =>
+    nodes.map(el => el.getBoundingClientRect().toJSON()))
+  const chooseTheme = (mode: 'light' | 'dark') => page.evaluate(async theme => {
+    const path = '/src/shared/theme/theme.ts'
+    const { applyTheme } = await import(/* @vite-ignore */ path)
+    applyTheme(theme)
+  }, mode)
+  const openLight = async () => {
+    await page.locator('.dash-scene-picker').click()
+    await page.getByText('仪表盘光影', { exact: true }).click()
+  }
+  const angle = page.getByRole('slider', { name: '来光方向' })
+  const strength = page.getByRole('slider', { name: '光照强度' })
+  const saved = await savedLayouts(page)
+  const before = await boxes()
+  const dayShadow = await shadows()
+  expect(dayShadow).not.toBe('none')
+  await openLight()
+  await angle.press('End')
+  await expect(angle).toHaveValue('75')
+  expect(await shadows()).not.toBe(dayShadow)
+  await strength.press('Home')
+  await expect(shell).not.toHaveAttribute('data-dashboard-light')
+  expect(await shadows()).toBe('none')
+  expect(await boxes()).toEqual(before)
+  const deskColor = () => page.locator('.focus-shell__main').evaluate(el => {
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.fillStyle = getComputedStyle(el).backgroundColor
+    ctx.fillRect(0, 0, 1, 1)
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+  })
+  const flat = await deskColor()
+  await strength.press('ArrowRight')
+  await expect(strength).toHaveValue('1')
+  await expect(shell).toHaveAttribute('data-dashboard-light', 'light')
+  expect((await deskColor()).every((v, i) => Math.abs(v - flat[i]) <= 2)).toBe(true)
+  await strength.press('End')
+  await page.keyboard.press('Escape')
+  await chooseTheme('dark')
+  await expect(shell).toHaveAttribute('data-dashboard-light', 'dark')
+  await openLight()
+  await expect(angle).toHaveValue('-38')
+  await expect(strength).toHaveValue('108')
+  await page.getByRole('button', { name: '重置光影' }).click()
+  await page.keyboard.press('Escape')
+  expect(await boxes()).toEqual(before)
+
+  await page.reload()
+  await expect(shell).toHaveAttribute('data-dashboard-light', 'light')
+  await openLight()
+  await expect(angle).toHaveValue('75')
+  await expect(strength).toHaveValue('135')
+  await page.getByRole('button', { name: '重置光影' }).click()
+  await page.keyboard.press('Escape')
+  expect(await shadows()).toBe(dayShadow)
+  expect(await savedLayouts(page)).toEqual(saved)
+  await shell.evaluate(el => el.setAttribute('data-ambient-scene', 'window-light'))
+  expect(await shadows()).toBe('none')
+  await shell.evaluate(el => el.setAttribute('data-ambient-scene', 'idle'))
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme-pack-preview', 'preview'))
+  expect(await shadows()).toBe('none')
+})
+
+test('default dashboard keeps the weekly legend and the input shimmer inside their surfaces', async ({ page }) => {
+  await page.setViewportSize({ width: 1408, height: 1060 })
+  await page.addInitScript(() => {
+    localStorage.setItem('workbench.ui.language', 'zh')
+    localStorage.setItem('workbench.weather.autoLocation', 'false')
+  })
+  await page.route('**/api/auth/**', route => route.fulfill({ json: null }))
+  await page.route('https://**', route => route.abort())
+  await page.goto('/')
+  const legend = page.locator('.recap-legend')
+  const shimmer = page.locator('.tasks-fg__hero-shimmer')
+  for (const [width, height] of [[1408, 1060], [1512, 748], [1920, 928]]) {
+    await page.setViewportSize({ width, height })
+    await expect(legend).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => legend.evaluate(el => {
+      const body = el.closest('.recap-card__scroll')!
+      return body.scrollHeight - body.clientHeight
+    })).toBeLessThanOrEqual(1)
+    expect(await shimmer.evaluate(el => {
+      const field = el.closest('.tasks-workspace-composer-field')
+      if (!field) return false
+      const outline = field.getBoundingClientRect()
+      const sheen = el.getBoundingClientRect()
+      return sheen.top >= outline.top && sheen.right <= outline.right && sheen.bottom <= outline.bottom &&
+        sheen.left >= outline.left && parseFloat(getComputedStyle(el).borderRadius) > 0
+    })).toBe(true)
+  }
+})

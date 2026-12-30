@@ -1,0 +1,120 @@
+/* Preserve the existing scene compositor and temporary theme previews.
+   The controls themselves live in a portaled popover. */
+html:is([data-theme-pack-preview], :has(.focus-shell:not([data-ambient-scene='idle']), .focus-shell__scene-backdrop)) .dashboard-light-controls {
+  display: none;
+}
+.dashboard-light-controls { margin-bottom: 16px; }
+.dashboard-light-controls .dash-scene-footer { border: 0; padding-top: 0; margin-top: 8px; }
+
+/* One directional light for the whole dashboard. Scope it to the mounted
+   dashboard so routes, overlays, and explicit ambient scenes keep their own ink. */
+html:not([data-theme-pack-preview]) .focus-shell[data-dashboard-light][data-ambient-scene='idle']:not(:has(> .focus-shell__scene-backdrop)) {
+  /* At zero the shell returns to the user's original theme. Blend the opaque
+     surfaces as well as the light so the first slider step stays subtle. */
+  --desk-mix: min(100%, calc(var(--desk-power) * 100%));
+  --desk-pool: 57% 85% at var(--desk-source) -15%;
+  --desk-shadow: 46 44 41;
+  --desk-depth: calc(.29 * var(--desk-power));
+  --desk-rim: rgb(255 255 255 / calc(.85 * var(--desk-power)));
+  --desk-edge: #49474020;
+  --desk-outer: #b5b5b3;
+  --desk-room: 217 216 211;
+  --desk-base: #d8d8d5;
+  --desk-lamp: 255 253 246;
+  --desk-wash: calc(.9 * var(--desk-power));
+  --desk-sheet: #fdfdfb;
+  --desk-shade: #f6f6f4;
+  --desk-glint: rgb(255 255 255 / calc(.82 * var(--desk-power)));
+  --desk-rail: #343332;
+  --desk-window: linear-gradient(calc(90deg - var(--desk-cast) * 47deg),
+    transparent 2%, rgb(255 255 253 / calc(.39 * var(--desk-power))) 16% 26%, transparent 35%,
+    rgb(255 255 250 / calc(.21 * var(--desk-power))) 44%, transparent 60%);
+  background: radial-gradient(ellipse 86% 126% at var(--desk-source) -22%,
+    rgb(var(--desk-room) / var(--desk-power)), transparent 85%),
+    color-mix(in srgb, var(--desk-outer) var(--desk-mix), var(--paper-desk));
+
+  &[data-dashboard-light='dark'] {
+    --desk-pool: 47% 67% at var(--desk-source) -12%;
+    --desk-shadow: 1 3 6;
+    --desk-depth: calc(.7 * var(--desk-power));
+    --desk-rim: rgb(255 238 216 / calc(.21 * var(--desk-power)));
+    --desk-edge: #fffaf31a;
+    --desk-outer: #0f1114;
+    --desk-room: 49 47 44;
+    & .dashboard {
+      --ink-3: #c8c1b7;
+      --text-tertiary: var(--ink-3);
+    }
+    & .dash-hero__day { --accent: #ffd1a2; }
+    --desk-base: #202327;
+    --desk-lamp: 154 132 111;
+    --desk-wash: calc(.47 * var(--desk-power));
+    --desk-sheet: #353638;
+    --desk-shade: #2d2e31;
+    --desk-glint: rgb(162 143 122 / calc(.18 * var(--desk-power)));
+    --desk-rail: #191b1f;
+    --desk-window: linear-gradient(135deg,
+      color-mix(in srgb, #212326 var(--desk-mix), transparent),
+      color-mix(in srgb, #1e2125 var(--desk-mix), transparent));
+  }
+
+  /* Long cast beneath the two panels, short contact edges beneath widgets.
+     Do not move the hit boxes or add overlaid pointer targets. */
+  & :is(.focus-shell__main, .adaptive-widget),
+  &:not([data-layout='drawer']) .focus-sidebar {
+    --lift: 6px;
+    --offset: calc(var(--desk-cast) * var(--lift));
+    box-shadow:
+      0 1px 2px rgb(var(--desk-shadow) / var(--desk-depth)),
+      var(--offset) var(--lift) calc(1.55 * var(--lift)) calc(-.43 * var(--lift)) rgb(var(--desk-shadow) / var(--desk-depth)),
+      inset calc(1.6px * var(--desk-cast)) 1px 0 var(--desk-rim);
+  }
+  & .focus-shell__main {
+    --lift: 13px;
+    border-color: color-mix(in srgb, var(--desk-edge) var(--desk-mix), var(--rule));
+    background:
+      radial-gradient(ellipse var(--desk-pool), rgb(var(--desk-lamp) / var(--desk-wash)), transparent 96%),
+      var(--desk-window),
+      color-mix(in srgb, var(--desk-base) var(--desk-mix), var(--paper-desk));
+  }
+  &:not([data-layout='drawer']) .focus-sidebar {
+    --lift: 15px;
+    --desk-rim: rgb(255 255 248 / calc(.22 * var(--desk-power)));
+    background: radial-gradient(ellipse 510px 720px at var(--desk-source) -5%,
+      rgb(var(--desk-lamp) / calc(.17 * var(--desk-power))), transparent 94%),
+      color-mix(in srgb, var(--desk-rail) var(--desk-mix), var(--workspace-rail));
+  }
+  & .adaptive-widget[data-widget='tasks'] { --lift: 8px; }
+  & .adaptive-widget[data-widget='weather'][data-mode='full'] { border-radius: 24px; }
+
+  /* Clip the shared pool of light to each card at its existing fitted location.
+     Shadows stay on the outer widget, outside the clipped inline host. */
+  & .adaptive-widget__inline .adaptive-widget__host > .card:not(.dashboard-widget-card--weather) {
+    --card-base: var(--paper-raised);
+    &:is(.dashboard-widget-card--worldclock, .dashboard-widget-card--todo) { --card-base: var(--workspace-panel); }
+    --pool-x: calc((1 - var(--desk-cast)) * .5 * var(--desk-grid-width) - var(--desk-x));
+    --pool-y: calc(-42px - var(--desk-y));
+    background:
+      radial-gradient(ellipse 65vw 82vh at var(--pool-x) var(--pool-y), var(--desk-glint), transparent 93%),
+      linear-gradient(152deg,
+        color-mix(in srgb, var(--desk-sheet) var(--desk-mix), var(--card-base)),
+        color-mix(in srgb, var(--desk-shade) var(--desk-mix), var(--card-base)));
+    border-color: color-mix(in srgb, var(--desk-edge) var(--desk-mix), var(--rule));
+    box-shadow: inset calc(1.6px * var(--desk-cast)) 1px 0 var(--desk-rim);
+  }
+  & .adaptive-widget__inline .dashboard-widget-card--tasks .task-card-shell:not(:hover, :focus-within) {
+    background: color-mix(in srgb, color-mix(in srgb, var(--paper-sunken) 60%, transparent) var(--desk-mix),
+      color-mix(in srgb, var(--paper-raised) 65%, var(--workspace-panel)));
+    border-color: color-mix(in srgb, var(--desk-edge) var(--desk-mix), var(--rule));
+  }
+  & .scenic-art[data-shape='stamp'] {
+    filter: drop-shadow(0 1px 1px rgb(var(--desk-shadow) / calc(.28 * var(--desk-power))))
+      drop-shadow(calc(3px * var(--desk-cast)) 2px 3px rgb(var(--desk-shadow) / var(--desk-depth)));
+  }
+  /* The existing hanging paper is scaled down by its physics renderer. */
+  & .dashboard-notes .paper-stack .paper-front {
+    box-shadow: 0 2px 3px rgb(var(--desk-shadow) / calc(.18 * var(--desk-power))),
+      calc(20px * var(--desk-cast)) 16px 22px -7px rgb(var(--desk-shadow) / var(--desk-depth)),
+      inset 0 1px var(--desk-rim);
+  }
+}

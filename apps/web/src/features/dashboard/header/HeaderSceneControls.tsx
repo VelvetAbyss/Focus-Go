@@ -2,6 +2,8 @@ import { useId, useLayoutEffect, useRef } from 'react'
 import { Columns3, Stamp, CloudSun, Image, LampDesk, Pause, Play, RotateCcw, TrainFront, Flower2 } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../../shared/ui/popover'
 import { useI18n } from '../../../shared/i18n/useI18n'
+import { DashboardLightControls } from './DashboardLight'
+import { useDashboardLight } from './useDashboardLight'
 import type { HeaderScene } from './useHeaderScene'
 import { TRAIN_DEFAULTS, TRAIN_RANGES, SPRING_DEFAULTS, SPRING_RANGES, type TrainSetting, type SpringNumericSetting, type HeaderScenePatch, DEFAULT_HEADER_SCENE } from './sceneSettings'
 
@@ -19,6 +21,7 @@ export default function HeaderSceneControls({ scene, update, reduced, deskFits, 
   }, [wide])
   const spring = scene.mode === 'spring'
   const active = spring ? scene.spring : scene
+  const light = useDashboardLight()
   // All numeric fields have explicit ranges; only the active scene's controls render.
   const values = spring ? { ...scene, ...scene.spring } : { ...scene.spring, ...scene }
   const ranges = spring ? { ...TRAIN_RANGES, ...SPRING_RANGES } : { ...SPRING_RANGES, ...TRAIN_RANGES }
@@ -71,6 +74,7 @@ export default function HeaderSceneControls({ scene, update, reduced, deskFits, 
             <button type="button" aria-pressed={spring} onClick={() => update({ mode: 'spring' })}><Flower2 size={18} aria-hidden="true" /><span>{zh ? '春日田野' : 'Spring fields'}</span></button>
             <button type="button" aria-pressed={scene.mode === 'desk'} onClick={() => update({ mode: 'desk' })}><LampDesk size={18} aria-hidden="true" /><span>{zh ? '桌面摆件' : 'Desk objects'}</span></button>
           </div>
+          <DashboardLightControls light={light} zh={zh} />
           {scene.mode === 'desk' && !deskFits && (
             <p role="status" className="dash-scene-space-hint">
               {zh ? '已选桌面摆件。顶栏空间不足，放大窗口后会自动显示。' : 'Desk objects selected. They’ll appear when the header has more room.'}
