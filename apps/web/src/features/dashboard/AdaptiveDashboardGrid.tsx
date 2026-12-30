@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpRight, Maximize2, X } from 'lucide-react'
 import Doodle from '../../shared/ui/Doodle'
@@ -107,7 +107,10 @@ function AdaptiveWidget({ card, rect, overview }: { card: DashboardCard; rect: W
   const openLabel = zh ? `展开${title}` : `Open ${title}`
   return (
     <article className="adaptive-widget" data-widget={card.id} data-mode={compact ? 'summary' : 'full'} data-dense={dense || undefined} data-density={density} data-narrow={rect.width < 100} data-tone={profile?.tone ?? 'neutral'}
-      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }} aria-label={title}>
+      style={{
+        left: rect.x, top: rect.y, width: rect.width, height: rect.height,
+        '--desk-x': rect.x + 'px', '--desk-y': rect.y + 'px',
+      } as CSSProperties} aria-label={title}>
       <div ref={inlineRef} className="adaptive-widget__inline" hidden={compact || expanded} />
       {compact ? (
         <button ref={triggerRef} type="button" className="widget-glance" data-task-list={showTaskList || undefined} title={title} onClick={() => setExpanded(true)} aria-label={openLabel} aria-description={[summary.value, summary.detail, ...(summary.items ?? [])].filter(Boolean).join(' · ')} data-auth-preview-allowed="true">
@@ -154,7 +157,8 @@ export default function AdaptiveDashboardGrid({ layout, cards, columns, label }:
   const visible = useMemo(() => layout.filter(item => byId.has(item.key)), [layout, byId])
   const fit = cards.every(card => card.pageScope === 'life') ? fitLifeDashboardLayout : fitDashboardLayout
   const rects = useMemo(() => fit(visible, size.width, size.height, columns), [fit, visible, size, columns])
-  return <section className="dashboard-overview" aria-label={label}><div ref={ref} className="dashboard-overview__canvas">
+  return <section className="dashboard-overview" aria-label={label}><div ref={ref} className="dashboard-overview__canvas"
+      style={{ '--desk-grid-width': size.width + 'px' } as CSSProperties}>
     {rects.map(rect => <AdaptiveWidget key={rect.key} card={byId.get(rect.key)!} rect={rect} overview={size.width < 1100} />)}
   </div></section>
 }

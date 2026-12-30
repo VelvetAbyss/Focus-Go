@@ -258,6 +258,8 @@
     padding: 0 var(--tile-pad) clamp(7px, 12cqh - 12px, 16px);
   }
   & :is(.salary-icon-btn, .wc-add-icon-btn):not(:hover) { background: none; border-color: transparent; }
+  /* Keep the 44px touch target inside the card when its header is shorter. */
+  &[data-widget="salary-earned"] .adaptive-widget__inline .card__actions { align-self: safe center; }
 }
 
 @container adaptive-widget (width < 208px) {
@@ -328,6 +330,13 @@
     & .weather-card__days { padding: 2px; }
     & .weather-card__day { height: 26px; font-size: 12px; gap: 3px; }
   }
+}
+
+/* The regular recap already has a padded body. At intermediate heights the
+   generic header's second inset pushes the week legend below the scrollport. */
+@container adaptive-widget (height < 320px) {
+  .adaptive-widget:not([data-dense]) .adaptive-widget__inline .recap-card__masthead { padding: 0 34px 0 0; }
+  .adaptive-widget:not([data-dense]) .adaptive-widget__inline .recap-card__controls { margin-top: 8px; }
 }
 
 /* On a wide short recap the selectors fit between the headline and copy action. */

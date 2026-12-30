@@ -319,7 +319,6 @@ const TaskAddComposer = forwardRef<TaskAddComposerHandle, TaskAddComposerProps>(
       onDragLeave={attachmentsEnabled ? handleDragLeave : undefined}
       onDrop={attachmentsEnabled ? handleDrop : undefined}
     >
-      {hero ? <div className="tasks-fg__hero-shimmer" aria-hidden="true" /> : null}
       {attachmentsEnabled && attachments.length > 0 ? (
         <div className="tasks-fg__chip-strip relative z-[1] mb-2 flex gap-2 overflow-x-auto pb-1">
           {attachments.map((attachment) => (
@@ -353,6 +352,7 @@ const TaskAddComposer = forwardRef<TaskAddComposerHandle, TaskAddComposerProps>(
           isFocused && hero && 'border-[color:color-mix(in_srgb,var(--accent-action)_60%,transparent)] shadow-[0_0_0_4px_color-mix(in_srgb,var(--ink-1)_16%,transparent)]',
         )}
       >
+        {hero && <div className="tasks-fg__hero-shimmer" aria-hidden="true" />}
         <span
           className={cn(
             'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-tertiary)] shadow-sm transition-all duration-300',
