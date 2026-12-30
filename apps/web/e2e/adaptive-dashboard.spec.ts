@@ -473,7 +473,7 @@ test('dashboard lighting follows the theme without moving widgets or overriding 
   }, mode)
   const openLight = async () => {
     await page.locator('.dash-scene-picker').click()
-    await page.getByText('仪表盘光影', { exact: true }).click()
+    await page.getByText('工作区光影', { exact: true }).click()
   }
   const angle = page.getByRole('slider', { name: '来光方向' })
   const strength = page.getByRole('slider', { name: '光照强度' })
@@ -484,10 +484,10 @@ test('dashboard lighting follows the theme without moving widgets or overriding 
   await openLight()
   await angle.press('End')
   await expect(angle).toHaveValue('75')
-  expect(await shadows()).not.toBe(dayShadow)
+  await expect.poll(shadows).not.toBe(dayShadow)
   await strength.press('Home')
   await expect(shell).not.toHaveAttribute('data-dashboard-light')
-  expect(await shadows()).toBe('none')
+  await expect.poll(shadows).toBe('none')
   expect(await boxes()).toEqual(before)
   const deskColor = () => page.locator('.focus-shell__main').evaluate(el => {
     const ctx = document.createElement('canvas').getContext('2d')!
@@ -518,13 +518,13 @@ test('dashboard lighting follows the theme without moving widgets or overriding 
   await expect(strength).toHaveValue('135')
   await page.getByRole('button', { name: '重置光影' }).click()
   await page.keyboard.press('Escape')
-  expect(await shadows()).toBe(dayShadow)
+  await expect.poll(shadows).toBe(dayShadow)
   expect(await savedLayouts(page)).toEqual(saved)
   await shell.evaluate(el => el.setAttribute('data-ambient-scene', 'window-light'))
-  expect(await shadows()).toBe('none')
+  await expect.poll(shadows).toBe('none')
   await shell.evaluate(el => el.setAttribute('data-ambient-scene', 'idle'))
   await page.evaluate(() => document.documentElement.setAttribute('data-theme-pack-preview', 'preview'))
-  expect(await shadows()).toBe('none')
+  await expect.poll(shadows).toBe('none')
 })
 
 test('default dashboard keeps the weekly legend and the input shimmer inside their surfaces', async ({ page }) => {
@@ -554,4 +554,64 @@ test('default dashboard keeps the weekly legend and the input shimmer inside the
         sheen.left >= outline.left && parseFloat(getComputedStyle(el).borderRadius) > 0
     })).toBe(true)
   }
+})
+
+test('workspace lighting survives direct entry, navigation and a theme change away from the dashboard', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 866 })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await context.route('**/api/auth/**', route => route.fulfill({ json: null }))
+  await context.route('https://**', route => route.abort())
+  await page.addInitScript(() => {
+    localStorage.setItem('workbench.ui.language', 'zh')
+    localStorage.setItem('focusgo.theme', 'light')
+    localStorage.setItem('focusgo.dashboard.light.light', JSON.stringify({ angle: 45, strength: 88 }))
+  })
+
+  // Enter a lazy route without first loading the dashboard bundle.
+  await page.goto('/tasks')
+  const shell = page.locator('.focus-shell')
+  const main = page.locator('.focus-shell__main')
+  const tasks = page.locator('.tasks-page')
+  await expect(tasks).toBeVisible()
+  await expect(shell).toHaveAttribute('data-dashboard-light', 'light')
+  await expect(shell).toHaveCSS('--desk-power', '0.88')
+  await expect(main).toHaveCSS('background-image', /radial-gradient/)
+  const initial = await main.evaluate(el => getComputedStyle(el).backgroundImage)
+  const go = async (url: string, selector: string) => {
+    await page.locator('.focus-sidebar a[href="' + url + '"]').click()
+    await expect(page.locator(selector).first()).toBeVisible()
+    await expect(main).toHaveCSS('background-image', initial)
+  }
+  await go('/', '.dash-scene-picker')
+  await go('/calendar', '.calendar-month-grid')
+  await expect(page.locator('.calendar-month-grid')).not.toHaveCSS('box-shadow', 'none')
+  await go('/note', '.note-page')
+  await go('/diary', '.diary-page')
+  await go('/focus', '.focus-zip-app')
+  await go('/trips', '.trips-journal')
+  await go('/timeline', '.timeline-page')
+  await go('/tasks', '.tasks-page')
+
+  await page.getByRole('switch', { name: '夜间模式' }).click()
+  await expect(shell).toHaveAttribute('data-dashboard-light', 'dark')
+  await expect(shell).toHaveCSS('--desk-power', '1.08')
+  await expect(main).not.toHaveCSS('background-image', initial)
+  await expect(main).toHaveCSS('background-image', /radial-gradient/)
+
+  // The route can hide the entire gradient even when the shell is illuminated.
+  await expect(tasks).toHaveCSS('background-color', /(?:rgba\(0, 0, 0, 0\)|\/ 0\))$/)
+
+  // An adjustment in a second window must reach an already open task list.
+  const other = await context.newPage()
+  await other.goto('/')
+  await other.locator('.dash-scene-picker').click()
+  await other.getByText('工作区光影', { exact: true }).click()
+  const strength = other.getByRole('slider', { name: '光照强度' })
+  await strength.press('Home')
+  await expect(shell).not.toHaveAttribute('data-dashboard-light')
+  await expect(main).not.toHaveCSS('background-image', /radial-gradient/)
+  await other.getByRole('button', { name: '重置光影' }).click()
+  await expect(shell).toHaveAttribute('data-dashboard-light', 'dark')
+  await expect(main).toHaveCSS('background-image', /radial-gradient/)
+  await other.close()
 })

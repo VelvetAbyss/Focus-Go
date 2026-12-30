@@ -1,5 +1,6 @@
 import { useEffect, lazy, Suspense, type ReactNode } from 'react'
 import AppShell from './app/layout/AppShell'
+import { WorkspaceLightProvider } from './features/dashboard/header/DashboardLight'
 import AppRoutes from './app/routes/AppRoutes'
 import AppBootGate from './app/AppBootGate'
 import ErrorBoundary from './shared/ui/ErrorBoundary'
@@ -28,7 +29,8 @@ import './shared/theme/charts.css'
 const PublicLegalPage = lazy(() => import('./shared/legal/PublicLegalPage'))
 const AppSurface = ({ children }: { children: ReactNode }) => {
   const { pathname } = useLocation()
-  return pathname.startsWith('/legal/') ? <Suspense fallback={<p>…</p>}><PublicLegalPage /></Suspense> : <AppShell>{children}</AppShell>
+  if (pathname.startsWith('/legal/')) return <Suspense fallback={<p>…</p>}><PublicLegalPage /></Suspense>
+  return <WorkspaceLightProvider><AppShell>{children}</AppShell></WorkspaceLightProvider>
 }
 
 const App = () => {
