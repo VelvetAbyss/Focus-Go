@@ -110,6 +110,11 @@ html .dashboard.dashboard--fixed { position: relative; display: flex; flex-direc
 .adaptive-widget:is([data-widget='weather'], [data-widget='salary-earned']) > .adaptive-widget__inline {
   container: focus-widget / size;
 }
+/* Match the card's responsive corners on both the shadow and its clip. */
+.adaptive-widget[data-widget='weather'][data-mode='full'] {
+  @apply rounded-2xl;
+  & > .adaptive-widget__inline { border-radius: inherit; }
+}
 .adaptive-widget__inline .weather-card__head { padding-inline-end: 44px; }
 .dashboard .adaptive-widget__inline .salary-card--earned > .card__header { padding-inline-end: 64px; }
 .adaptive-widget__inline .salary-card--earned > .card__body {

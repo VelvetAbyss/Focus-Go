@@ -261,6 +261,23 @@ test('short desktop weather and pay cards keep their own controls and content', 
   await tomorrow.click()
   await expect(tomorrow).toHaveAttribute('aria-selected', 'true')
   await expect(weather.locator('.weather-card__temp-value')).toHaveText('17')
+  // A composited sky can repaint independently of the card's overflow clip.
+  const corners = await weather.evaluate(widget => {
+    const radius = (el: Element, pseudo?: string) => getComputedStyle(el, pseudo).borderRadius
+    const sky = widget.querySelector('.weather-sky')!
+    return {
+      card: radius(widget.querySelector('.weather-card')!),
+      layers: [
+        radius(widget),
+        radius(widget.querySelector('.adaptive-widget__inline')!),
+        radius(sky),
+        radius(sky.querySelector('canvas')!),
+        radius(sky, '::after'),
+      ],
+    }
+  })
+  expect(parseFloat(corners.card)).toBeGreaterThan(0)
+  expect(new Set(corners.layers)).toEqual(new Set([corners.card]))
   await Promise.all([page.waitForResponse(forecastURL), refreshWeather.click()])
   await paySettings.click()
   const payDialog = page.getByRole('dialog').filter({
