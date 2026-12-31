@@ -30,6 +30,7 @@
 
 .weather-card > .card__body {
   position: relative;
+  border-radius: inherit;
   padding: 0;
 }
 
@@ -58,6 +59,12 @@
 
 .weather-sky[data-status='failed'] {
   transition: --weather-top var(--motion-duration-slow) ease-out, --weather-bottom var(--motion-duration-slow) ease-out;
+}
+
+/* Keep the canvas and the text wash rounded even when composited separately. */
+.weather-sky__canvas,
+.weather-sky::after {
+  border-radius: inherit;
 }
 
 .weather-sky__canvas {

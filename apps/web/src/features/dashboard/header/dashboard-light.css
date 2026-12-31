@@ -85,7 +85,6 @@ html:not([data-theme-pack-preview]) .focus-shell[data-dashboard-light][data-ambi
       color-mix(in srgb, var(--desk-rail) var(--desk-mix), var(--workspace-rail));
   }
   & .adaptive-widget[data-widget='tasks'] { --lift: 8px; }
-  & .adaptive-widget[data-widget='weather'][data-mode='full'] { border-radius: 24px; }
 
   /* Resolve the original paper colors here, before mapping each route's
      existing surface roles. Scope them away from user art and the dashboard. */
